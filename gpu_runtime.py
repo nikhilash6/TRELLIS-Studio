@@ -39,6 +39,13 @@ def saved_gpu(root=ROOT):
     return settings
 
 
+def saved_torch_plan(root=ROOT):
+    """An opt-in package plan saved by the installer; applies to guided and source installs."""
+    config = root / 'config' / 'runtime.json'
+    plan = json.loads(config.read_text(encoding='utf-8-sig')).get('torch_plan') if config.is_file() else None
+    return plan if isinstance(plan, str) else None
+
+
 def select_gpu(root=ROOT):
     """Use the installer's GPU on every CUDA subprocess before importing Torch."""
     if uuid := saved_gpu(root).get('gpu_uuid'):
@@ -61,10 +68,20 @@ def windows_package_plan(capability, driver, root=ROOT):
     manifest = load_profiles(root)
     system = 'windows' if os.name == 'nt' else 'linux'
     gpu = manifest['gpus'].get(capability, {})
-    plan_id = gpu.get(system)
-    if not plan_id:
+    plan_id = os.environ.get('TRELLIS_TORCH_PLAN') or saved_torch_plan(root) or gpu.get(system)
+    if plan_id == 'default':
+        plan_id = gpu.get(system)
+    # A GPU with no standard plan on this OS (Pascal) gets Workshop, whatever plan is named or saved.
+    if not gpu or not gpu.get(system) or not plan_id:
         raise RuntimeError(f'No {system.capitalize()} GPU package plan for CUDA capability {capability}. Workshop is available.')
-    plan = manifest[system][plan_id]
+    plan = manifest[system].get(plan_id)
+    if plan is None:
+        other = 'linux' if system == 'windows' else 'windows'
+        if plan_id in manifest.get(other, {}):
+            raise RuntimeError(f'{plan_id} is a {other.capitalize()} package plan; it is not available on {system.capitalize()}. Set TRELLIS_TORCH_PLAN=default or remove torch_plan from config/runtime.json.')
+        raise RuntimeError(f'Unknown {system.capitalize()} package plan {plan_id}. Check TRELLIS_TORCH_PLAN or torch_plan in config/runtime.json.')
+    if 'compute_capabilities' in plan and capability not in plan['compute_capabilities']:
+        raise RuntimeError(f'{plan_id} does not support CUDA capability {capability}.')
     if not re.fullmatch(r'\d+\.\d+(\.\d+)?', driver) or tuple(map(int, driver.split('.')[:2])) < tuple(map(int, plan['driver_min'].split('.'))):
         raise RuntimeError(f"Update the {system.capitalize()} NVIDIA driver to {plan['driver_min']} or newer for {plan_id}.")
     return gpu['id'], plan_id, plan
@@ -109,9 +126,17 @@ def configure_attention(torch):
     if torch.cuda.is_available():
         capability = '.'.join(map(str, torch.cuda.get_device_capability()))
         profile = load_profiles()['gpus'].get(capability, {})
-        if profile.get('disable_xformers_fa3') and importlib.metadata.version('xformers') == '0.0.32.post2':
+        try:
+            version = importlib.metadata.version('xformers')
+        except importlib.metadata.PackageNotFoundError:
+            return
+        if profile.get('disable_xformers_fa3') and version == '0.0.32.post2':
             from xformers.ops.fmha.dispatch import _set_use_fa3
             _set_use_fa3(False)
+        elif profile.get('xformers_torch_cutlass') and version == '0.0.35':
+            # xformers 0.0.35 ships no sm120 kernels; Torch's own memory-efficient kernel runs there, but xformers caps it at sm90.
+            from xformers.ops.fmha import cutlass
+            cutlass.FwOp.CUDA_MAXIMUM_COMPUTE_CAPABILITY = max(cutlass.FwOp.CUDA_MAXIMUM_COMPUTE_CAPABILITY, torch.cuda.get_device_capability())
 
 
 def verify_installed_packages(torch):

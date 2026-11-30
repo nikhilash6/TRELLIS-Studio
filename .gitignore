@@ -455,6 +455,7 @@
 !/tests/setup_download_tls.py
 !/tests/topos_download.py
 !/tests/setup_rig_profile.py
+!/tests/setup_torch_plan.py
 !/tests/unimate_windows.ps1
 
 !/gpu_runtime.py
