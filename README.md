@@ -11,7 +11,7 @@
 
 Generate textured characters, props and architecture. Refine materials and geometry, rig humanoids and creatures, then export to Blender, Unity or Unreal Engine. TRELLIS Studio is an independent community application built around **Microsoft TRELLIS.2** and **UniRig**. The Studio code is [MIT licensed](LICENSE).
 
-> **New in 3.16.0.** Try 17 animated presets on eight creature families. Preview a walk, swim or flight on your own rig before saving it. UniMate remains experimental for creatures. This update also fixes a Windows certificate error during component downloads. [Full release notes](docs/RELEASE_3.16.0.md)
+> **New in 3.16.1.** Install Studio from source on Linux, keep UniRig on the GPU selected in Windows Setup, and recover TOPOS downloads when Google Drive reaches its quota. The legacy 1024 Game Default workflow also uses less system memory during mesh extraction and texture baking. [Full release notes](docs/RELEASE_3.16.1.md)
 
 ## Get started
 
@@ -350,7 +350,7 @@ Back up your collection before upgrading. For an existing packaged installation,
 
 Studio's original code is released under the **[MIT License](LICENSE)** by **[yoslo59](https://github.com/yoslo59)**. Third-party code, weights, animation sources and tools retain their own licenses; installing this application does not relicense them.
 
-Thanks to **an80sPWNstar** for the native Linux installer and multi-GPU UniRig support, and to **The-Apeiron-Project** for reducing memory use in the legacy 1024 generation profile. [Linux installer](https://github.com/yoslo59/TRELLIS-Studio/pull/35) · [UniRig GPU selection](https://github.com/yoslo59/TRELLIS-Studio/pull/36) · [1024 memory optimization](https://github.com/yoslo59/TRELLIS-Studio/pull/39)
+Thanks to **an80sPWNstar** for the native Linux installer, multi-GPU UniRig support and optional CUDA 13 profile, and to **The-Apeiron-Project** for reducing memory use in the legacy 1024 generation profile. [Linux installer](https://github.com/yoslo59/TRELLIS-Studio/pull/35) · [UniRig GPU selection](https://github.com/yoslo59/TRELLIS-Studio/pull/36) · [Linux CUDA 13 profile](https://github.com/yoslo59/TRELLIS-Studio/pull/43) · [1024 memory optimization](https://github.com/yoslo59/TRELLIS-Studio/pull/39)
 
 | Project / authors | Role | License / source |
 | --- | --- | --- |
