@@ -36,6 +36,7 @@ jobs:
         run: |
           python -S -B tests/public_packaging.py
           python -S -B tests/setup_download_tls.py
+          python -S -B tests/topos_download.py
           python -S -B tests/setup_rig_profile.py
           python -S -B tests/studio_release.py
           python -S -B tests/hi3d_weights.py

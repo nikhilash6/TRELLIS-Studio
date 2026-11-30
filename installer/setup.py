@@ -1,8 +1,10 @@
 """Resumable Windows and Linux installation. Uses only the standard library until venvs exist."""
 from pathlib import Path,PurePosixPath
 import argparse,hashlib,json,os,platform,shutil,subprocess,sys,tempfile,time,urllib.request,zipfile
+import re
 import ssl
-from urllib.error import URLError
+from contextlib import nullcontext
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -32,6 +34,105 @@ class DownloadCertificateError(RuntimeError):
     """An HTTPS peer's certificate could not be verified."""
 
 
+class DownloadSourceError(RuntimeError):
+    """The source returned a service page instead of the requested asset."""
+
+
+def validate_download_headers(status, headers, offset, expected_size):
+    """Return the expected response length before allowing any partial-file writes."""
+    length = headers.get('Content-Length')
+    if length is not None:
+        if not re.fullmatch(r'[0-9]+', length):
+            raise RuntimeError('Invalid download Content-Length.')
+        length = int(length)
+    if status == 200:
+        if expected_size is not None and length is not None and expected_size != length:
+            raise RuntimeError(f'Incomplete download response: expected {expected_size} bytes, received a Content-Length of {length}.')
+        return expected_size if expected_size is not None else length
+    if status != 206:
+        raise RuntimeError(f'Unexpected download response (HTTP {status}).')
+    match = re.fullmatch(r'bytes ([0-9]+)-([0-9]+)/([0-9]+|\*)', headers.get('Content-Range', ''), re.I)
+    if match is None:
+        raise RuntimeError('Missing or invalid download Content-Range.')
+    first, last = int(match[1]), int(match[2])
+    total = None if match[3] == '*' else int(match[3])
+    if first != offset or last < first or (total is not None and last >= total) or (expected_size is not None and total != expected_size):
+        raise RuntimeError('The download source returned a different byte range than requested.')
+    range_size = last - first + 1
+    if length is not None and length != range_size:
+        raise RuntimeError('The download response length does not match its byte range.')
+    return range_size
+
+
+def html_prefix(data):
+    return data.removeprefix(b'\xef\xbb\xbf').lstrip().lower().startswith((b'<!doctype html', b'<html'))
+
+
+def download_offset(part, entry):
+    if not part.is_file():
+        return 0
+    size = part.stat().st_size
+    if entry.get('bytes') is not None and size >= entry['bytes']:
+        return 0  # A complete verified partial is promoted before any request.
+    if part.with_suffix('').suffix.lower() not in ('.htm', '.html', '.xhtml'):
+        with part.open('rb') as saved:
+            if html_prefix(saved.read(512)):
+                return 0  # Older installers could save a service page as the start of a model.
+    return size
+
+
+def validate_download_response(status, headers, prefix, part, offset, entry):
+    name = part.with_suffix('').name
+    content_type = headers.get('Content-Type', '').split(';', 1)[0].strip().lower()
+    if part.with_suffix('').suffix.lower() not in ('.htm', '.html', '.xhtml'):
+        if content_type in ('text/html', 'application/xhtml+xml') or ((status == 200 or not offset) and html_prefix(prefix)):
+            host = urlsplit(entry['url']).hostname
+            if host in ('drive.usercontent.google.com', 'drive.google.com') and b'quota exceeded' in prefix.lower():
+                raise DownloadSourceError(f'Google Drive download quota exceeded for {name}.')
+            raise DownloadSourceError(f'The download service returned an HTML page instead of {name}.')
+    return validate_download_headers(status, headers, offset, entry.get('bytes'))
+
+
+def store_download_response(status, headers, stream, part, offset, entry, *, range_requested):
+    """Validate and store an HTTP response without replacing a useful prefix on failure."""
+    name = part.with_suffix('').name
+    prefix = stream.read(8192)
+    start = offset if range_requested else 0
+    expected = validate_download_response(status, headers, prefix, part, start, entry)
+    append = status == 206 and start > 0
+    print('Downloading:', name, '(resuming)' if append else '', flush=True)
+    # A server can ignore Range or decline it with 416. Verify any restart before replacing the prefix.
+    restart = offset > 0 and not append
+    with tempfile.TemporaryDirectory(dir=part.parent) if restart else nullcontext() as staging:
+        output = Path(staging) / 'restart' if restart else part
+        received = 0
+        with output.open('ab' if append else 'wb') as out:
+            block = prefix
+            while block:
+                received += len(block)
+                if expected is not None and received > expected:
+                    raise RuntimeError(f'The response for {name} exceeded the expected size.')
+                out.write(block)
+                block = stream.read(8 * 1024**2)
+        if expected is not None and received != expected:
+            raise RuntimeError(f'Incomplete download: {name} (received {received} of {expected} response bytes).')
+        if restart:
+            if digest(output) != entry['sha256']:
+                raise RuntimeError(f'Checksum mismatch for the restarted download of {name}.')
+            output.replace(part)
+
+
+def open_download(request):
+    try:
+        return urllib.request.urlopen(request, timeout=120)
+    except HTTPError as error:
+        if error.code != 416 or not request.has_header('Range'):
+            raise
+        error.close()
+    request.remove_header('Range')
+    return urllib.request.urlopen(request, timeout=120)
+
+
 def windows_tls_curl():
     if sys.platform != 'win32' or not os.environ.get('SystemRoot'):
         return None
@@ -50,7 +151,27 @@ def windows_tls_curl():
     return None
 
 
-def download_with_schannel(curl, request, part, offset):
+def _curl_response(stream):
+    from http.client import parse_headers
+
+    # Redirects and informational responses precede the final headers. Ignore
+    # trailers after the final header block; curl keeps them out of the body file.
+    while line := stream.readline(8192):
+        fields = line.split(None, 2)
+        if (not line.endswith(b'\n') or len(fields) < 2 or not fields[0].startswith(b'HTTP/')
+                or len(fields[1]) != 3 or not fields[1].isdigit()):
+            raise RuntimeError('Windows curl returned invalid HTTPS response headers.')
+        status = int(fields[1])
+        headers = parse_headers(stream)
+        if 100 <= status < 200 or (300 <= status < 400 and headers.get('Location')):
+            continue
+        return status, headers
+    return 0, None  # Connection or certificate failure before a final response.
+
+
+def download_with_schannel(curl, request, part, offset, entry):
+    from io import BytesIO
+
     origin = urlsplit(request.full_url)
     if origin.scheme != 'https' or not origin.hostname:
         raise DownloadCertificateError('Windows certificate verification requires an HTTPS download.')
@@ -62,20 +183,43 @@ def download_with_schannel(curl, request, part, offset):
     command = [str(curl), '--disable', '--silent', '--fail', '--location', '--max-redirs', '10',
                '--proto', '=https', '--proto-redir', '=https', '--globoff', '--connect-timeout', '120',
                '--speed-time', '120', '--speed-limit', '1', '--user-agent', request.get_header('User-agent', 'TRELLIS-Studio/3.1'),
-               '--output', str(part), '--write-out', '%{http_code}', '--url', request.full_url]
-
-    def transfer(extra):
-        return subprocess.run(command + extra, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment,
-                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-
-    result = transfer(['--continue-at', '-'] if offset else [])
-    if offset and (result.returncode in (33, 36) or (result.returncode == 22 and result.stdout == b'416')):
-        # The server declined the saved byte range. Let curl restart after the HTTPS connection succeeds.
-        result = transfer([])
-    if result.returncode == 60:
-        raise DownloadCertificateError(f'Windows could not verify the HTTPS certificate for {origin.hostname}.')
-    if result.returncode:
-        raise RuntimeError(f'HTTPS download failed for {origin.hostname} (Windows curl exit {result.returncode}).')
+               '--suppress-connect-headers', '--dump-header', '-', '--url', request.full_url]
+    with tempfile.TemporaryDirectory(dir=part.parent) as work:
+        body = Path(work) / 'response'
+        for start in ((offset, 0) if offset else (0,)):
+            range_args = ['--range', f'{start}-'] if start else []
+            result = subprocess.run(command + ['--output', str(body)] + range_args, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, env=environment, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            code = result.returncode
+            if code == 60:
+                raise DownloadCertificateError(f'Windows could not verify the HTTPS certificate for {origin.hostname}.')
+            status, headers = _curl_response(BytesIO(result.stdout))
+            if start and status == 416:
+                continue  # Retry once without Range when the server declines it.
+            if status in (403, 404, 429) or 500 <= status <= 599:
+                host = f'[{origin.hostname}]' if ':' in origin.hostname else origin.hostname
+                raise HTTPError(f'https://{host}', status, f'Download source {host} unavailable', {}, BytesIO())
+            # curl 18, 28, 56 and 92 can leave useful data after a remote interruption.
+            if status not in (200, 206) or code not in (0, 18, 28, 56, 92) or not body.is_file():
+                raise RuntimeError(f'HTTPS download failed for {origin.hostname} (HTTP {status}, Windows curl exit {code}).')
+            received = body.stat().st_size
+            with body.open('rb') as stream:
+                expected = validate_download_response(status, headers, stream.read(8192), part, start, entry)
+                if expected is not None and received > expected:
+                    raise RuntimeError('The download response exceeded the expected size.')
+                append = status == 206 and start > 0
+                if append:
+                    stream.seek(0)
+                    with part.open('ab') as out:
+                        shutil.copyfileobj(stream, out, 8 * 1024**2)
+            complete = not code and (expected is None or received == expected)
+            if not append and (not offset or complete):
+                if offset and digest(body) != entry['sha256']:
+                    raise RuntimeError('Checksum mismatch for the restarted HTTPS download.')
+                body.replace(part)
+            if not complete:
+                raise RuntimeError(f'Incomplete HTTPS download of {part.with_suffix("").name} (received {received} response bytes).')
+            return
 
 
 def fetch(entry,target,*,root=ROOT):
@@ -91,15 +235,13 @@ def fetch(entry,target,*,root=ROOT):
     curl = None
     for attempt in range(4):
         try:
-            offset=part.stat().st_size if part.exists() else 0
+            offset=download_offset(part, entry)
             request=urllib.request.Request(entry['url'],headers={'User-Agent':'TRELLIS-Studio/3.1','Range':f'bytes={offset}-'})
             if curl is None:
                 try:
-                    with urllib.request.urlopen(request,timeout=120) as response:
-                        append=offset>0 and response.status==206
-                        print('Downloading:',target.name,('(resuming)' if append else ''),flush=True)
-                        with part.open('ab' if append else 'wb') as out:
-                            shutil.copyfileobj(response,out,8*1024**2)
+                    with open_download(request) as response:
+                        store_download_response(response.status, response.headers, response, part, offset, entry,
+                                                range_requested=request.has_header('Range'))
                 except (URLError, ssl.SSLCertVerificationError) as error:
                     if not isinstance(getattr(error, 'reason', error), ssl.SSLCertVerificationError):
                         raise
@@ -110,11 +252,13 @@ def fetch(entry,target,*,root=ROOT):
                                                        'Check Windows certificate trust and see the Windows Setup guide.') from None
                     print(f'Trying Windows certificate verification for {target.name} ({host}).', flush=True)
             if curl is not None:
-                offset = part.stat().st_size if part.exists() else 0
-                download_with_schannel(curl, request, part, offset)
+                offset = download_offset(part, entry)
+                download_with_schannel(curl, request, part, offset, entry)
             if entry.get('bytes') and part.stat().st_size!=entry['bytes']:raise RuntimeError('Incomplete download: '+target.name)
             if digest(part)!=entry['sha256']:raise RuntimeError('Checksum mismatch. Remove this .part file before retrying: '+str(part))
             part.replace(target);return
+        except DownloadSourceError:
+            raise
         except DownloadCertificateError:
             print(f'Download certificate check failed: {target.name}.', flush=True)
             raise

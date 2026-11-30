@@ -453,6 +453,7 @@
 !/installer/requirements-unimate.lock.json
 !/tests/unimate_installer.py
 !/tests/setup_download_tls.py
+!/tests/topos_download.py
 !/tests/setup_rig_profile.py
 !/tests/unimate_windows.ps1
 

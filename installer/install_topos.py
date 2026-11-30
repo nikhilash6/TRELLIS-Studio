@@ -1,18 +1,21 @@
 """Provision the optional Windows TOPOS geometry runtime in an existing Studio installation."""
 import argparse
 from contextlib import nullcontext
+import gzip
 import hashlib
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from installer.native_workflow_install_common import fetch_asset, safe_path, verify_asset, verify_packages
 from installer.kimodo_install_common import lock
-from installer.setup import extract
+from installer.setup import DownloadSourceError, extract
 from gpu_runtime import select_gpu
 from pixal3d_runtime import load_manifest, runtime_root
 
@@ -29,15 +32,22 @@ SOURCES = (
      '0d97708926d39f88716ec91cd8d938459d0d7b59a2da3a027937a696c5ff21b1'),
 )
 DRIVE = 'https://drive.usercontent.google.com/download?export=download&confirm=t&id='
+DIT_NAME = 'TOPOS-DiT.model.pth'
 WEIGHTS = (
     ('TOPOS-VAE.model.pth', DRIVE + '1yEQIHQAXomgNVJ8chkuNc34RgF5rotoJ', 40033015,
      '6459f9704e1f93d50aebbc22221bfbbefa80d51b46531afc4315455118c77248'),
-    ('TOPOS-DiT.model.pth', DRIVE + '1VwiVdPYXJM4gnPbwo8SGCI4og2G1zeul', 2228761001,
+    (DIT_NAME, DRIVE + '1VwiVdPYXJM4gnPbwo8SGCI4og2G1zeul', 2228761001,
      '10143fd11c43651ecd3c8109256f47b9703b5eaf9b5ae50ee28545132424730d'),
     ('dinov2_vitl14_reg4_pretrain.pth',
      'https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_reg4_pretrain.pth', 1217607321,
      '36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51'),
 )
+
+DIT_MIRROR = {
+    'url': 'https://github.com/yoslo59/trellis-studio-models/releases/download/topos-dit-v1/TOPOS-DiT.model.pth.gz',
+    'bytes': 2071927053,
+    'sha256': '5300e7131f4e0c36b79838d224cc72d118b85c3026ada40ac04d6f2248ffe3b6',
+}
 
 
 def verify_source(folder, expected):
@@ -71,6 +81,47 @@ def sources(verify_only):
             verify_source(folder, tree_sha)
 
 
+def fetch_dit(root, entry, target):
+    """Resume from the same source. Both representations have pinned sizes and hashes."""
+    partial = safe_path(root, target.with_name(target.name + '.part'))
+    unpacked = safe_path(root, target.with_name(target.name + '.unpacking'))
+    archive = safe_path(root, Path('.downloads/topos') / (DIT_NAME + '.gz'))
+    archive_partial = safe_path(root, archive.with_name(archive.name + '.part'))
+    if target.exists():
+        verify_asset(target, entry)
+        # Repair can be resumed after the model was installed but before the cache was cleared.
+        archive.unlink(missing_ok=True)
+        archive_partial.unlink(missing_ok=True)
+        partial.unlink(missing_ok=True)
+        unpacked.unlink(missing_ok=True)
+        return target
+    if not (archive.exists() or archive_partial.exists()):
+        try:
+            return fetch_asset(root, entry, target)
+        except DownloadSourceError as error:
+            print(error, flush=True)
+        except HTTPError as error:
+            if error.code not in (403, 404, 429, 500, 502, 503, 504):
+                raise
+            print(f'Google Drive returned HTTP {error.code} for {DIT_NAME}.', flush=True)
+
+    print(f'Downloading {DIT_NAME} from the Studio mirror.', flush=True)
+    fetch_asset(root, DIT_MIRROR, archive)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Repair reuses one staging path even after a process or power interruption.
+    unpacked.unlink(missing_ok=True)
+    try:
+        with gzip.open(archive, 'rb') as source, unpacked.open('xb') as output:
+            shutil.copyfileobj(source, output, 4 * 1024**2)
+        verify_asset(unpacked, entry)
+        unpacked.replace(target)
+    finally:
+        unpacked.unlink(missing_ok=True)
+    partial.unlink(missing_ok=True)
+    archive.unlink()
+    return target
+
+
 def weights(verify_only):
     detector = load_manifest(ROOT)['face_detector']
     detector_root = runtime_root(ROOT).resolve()
@@ -81,6 +132,8 @@ def weights(verify_only):
         target = safe_path(base, target)
         if verify_only:
             verify_asset(target, entry)
+        elif target.name == DIT_NAME:
+            fetch_dit(base, entry, target)
         else:
             fetch_asset(base, entry, target)
 
