@@ -1,7 +1,7 @@
 <p align="center"><img src="web/trellis-mark.svg" width="64" alt=""></p>
 <h1 align="center">TRELLIS Studio</h1>
 <p align="center"><strong>Turn reference images into 3D assets on your own machine.</strong></p>
-<p align="center"><a href="https://github.com/yoslo59/TRELLIS-Studio/releases/latest"><strong>Download Windows Setup</strong></a> · <a href="docs/WINDOWS_SETUP.md">Setup guide</a> · <a href="#30-second-demo">Watch the demo</a></p>
+<p align="center"><a href="https://github.com/yoslo59/TRELLIS-Studio/releases/latest"><strong>Download Windows Setup</strong></a> · <a href="docs/WINDOWS_SETUP.md">Windows guide</a> · <a href="INSTALLATION.md#linux-native-nvidia">Linux source install</a> · <a href="#30-second-demo">Watch the demo</a></p>
 
 <p align="center">
   <a href="https://github.com/sponsors/yoslo59"><img src="docs/sponsor-button.png" width="320" alt="Sponsor development and help keep TRELLIS Studio free"></a>
@@ -25,7 +25,10 @@ Use **Repair or resume components** after an interrupted download. Setup verifie
 
 ### Install from source
 
-[Download the source ZIP](https://github.com/yoslo59/TRELLIS-Studio/archive/refs/heads/main.zip) or clone the repository. Follow the [source installation guide](INSTALLATION.md): run **Install TRELLIS Studio.cmd**, then **Open TRELLIS.cmd**. The source launcher uses ports 7860 and 7861. It needs Node.js to assemble the viewer dependencies. Read and accept the DINOv3 license only if you agree to the terms. Setup does not enable WSL features or replace GPU drivers.
+The source installers on `main` use Node.js for the viewer. The default local ports are 7860 for Studio and 7861 for MCP. Read and accept the DINOv3 license only if you agree to the terms.
+
+- **Windows.** Download the source ZIP or clone the repository. Run **Install TRELLIS Studio.cmd**, then **Open TRELLIS.cmd**. Setup does not enable WSL features or replace GPU drivers. On multi-GPU systems, UniRig can use the card selected in Setup or pinned by UUID when it runs in WSL2. UniMate still requires a single NVIDIA GPU visible to both Windows and WSL2. [Source ZIP](https://github.com/yoslo59/TRELLIS-Studio/archive/refs/heads/main.zip) · [Windows source guide](INSTALLATION.md)
+- **Linux.** On Ubuntu 24.04 x86_64 with an NVIDIA GPU, clone the repository, install the CUDA 12.8 toolkit and the other prerequisites, then run `./install-studio.sh`. Use `./start-studio.sh` for subsequent launches. On the RTX 2080 SUPER, the installer sets up generation and skips UniRig. [Native Linux guide](INSTALLATION.md#linux-native-nvidia)
 
 ## 30-second demo
 
@@ -135,8 +138,10 @@ provisioned QuadDC and MeshLib integration. [Figure Master release notes](docs/R
 
 Save a copy of a generation recipe or manage your saved profiles from Create.
 **Reset profile settings** restores the selected recipe. Historical presets remain
-available through saved models and the API. The API default (`game_d`) uses the
-1024 TRELLIS.2 cascade, a 28,000-triangle target and 2K textures. Dimensions and
+available through saved models and the API. **Game - Default** (`game_d`), the
+API default, uses the 1024 TRELLIS.2 cascade, a 28,000-triangle target and 2K
+textures. On `main`, this recipe releases sampling models before mesh extraction,
+reducing system memory use during extraction and texture baking. Dimensions and
 seeds belong to individual models.
 
 512 and 1024 generation are provided by the standard installer. Higher-resolution controls require separate local capability validation and sufficient memory. Texture resolution is independent of geometry resolution.
@@ -345,6 +350,8 @@ Back up your collection before upgrading. For an existing packaged installation,
 
 Studio's original code is released under the **[MIT License](LICENSE)** by **[yoslo59](https://github.com/yoslo59)**. Third-party code, weights, animation sources and tools retain their own licenses; installing this application does not relicense them.
 
+Thanks to **an80sPWNstar** for the native Linux installer and multi-GPU UniRig support, and to **The-Apeiron-Project** for reducing memory use in the legacy 1024 generation profile. [Linux installer](https://github.com/yoslo59/TRELLIS-Studio/pull/35) · [UniRig GPU selection](https://github.com/yoslo59/TRELLIS-Studio/pull/36) · [1024 memory optimization](https://github.com/yoslo59/TRELLIS-Studio/pull/39)
+
 | Project / authors | Role | License / source |
 | --- | --- | --- |
 | [Microsoft TRELLIS.2](https://github.com/microsoft/TRELLIS.2) | Image-to-3D engine and pretrained assets | MIT; [model card](https://huggingface.co/microsoft/TRELLIS.2-4B) |
@@ -367,7 +374,7 @@ TRELLIS Studio is free to use. Sponsorship helps keep it free and funds ongoing 
 
 [Sponsor TRELLIS Studio on GitHub](https://github.com/sponsors/yoslo59) with a one-time or monthly contribution.
 
-Use [GitHub Issues](https://github.com/yoslo59/TRELLIS-Studio/issues) for reproducible problems. Include Windows version, GPU/VRAM, driver, installer stage, relevant dependency versions and a redacted error excerpt. Avoid uploading tokens, personal files, the full library or unredacted configuration/logs. A minimal model can help only when you have the right to share it.
+Use [GitHub Issues](https://github.com/yoslo59/TRELLIS-Studio/issues) for reproducible problems. Include your Windows version or Linux distribution, GPU/VRAM, driver, installer stage, relevant dependency versions and a redacted error excerpt. Avoid uploading tokens, personal files, the full library or unredacted configuration/logs. A minimal model can help only when you have the right to share it.
 
 Documentation improvements and focused fixes are welcome. Follow the contribution guide for local checks and reproducible pull requests, and read the code of conduct before participating. [Contributing guide](https://github.com/yoslo59/TRELLIS-Studio/blob/main/CONTRIBUTING.md) · [Code of conduct](https://github.com/yoslo59/TRELLIS-Studio/blob/main/CODE_OF_CONDUCT.md)
 
