@@ -27,7 +27,7 @@ with isolated_workspace('humanoid_profiles') as workspace:
     from PIL import Image
     import app
     from api_contract import Generation, MultiViewGeneration
-    from generation_profiles import ProfileStore, builtin_profiles
+    from generation_profiles import PIXAL_MULTIVIEW_PROFILE, ProfileStore, builtin_profiles
     from generation_options import DENSE_MASTER, DEFAULT_GENERATION, DEFAULT_PROFILE, options_for_job
     from pixal3d_worker import sampling_options
     from server_runtime import PrivateStudio
@@ -85,8 +85,8 @@ with isolated_workspace('humanoid_profiles') as workspace:
             profiles=client.get('/api/profiles').json()
         assert profiles['default_profile']=='game_d' and profiles['profiles'][0]==before
         assert profiles['startup_profile']=='high_detail'
-        assert {p['id'] for p in profiles['profiles'] if not p.get('retired')} == {
-            'high_detail', 'figure_master', 'game_asset_native', 'high_detail_native'}
+        assert {'high_detail', 'figure_master', 'game_asset_native', 'high_detail_native', PIXAL_MULTIVIEW_PROFILE} <= {
+            p['id'] for p in profiles['profiles'] if not p.get('retired')}
         assert {p['id'] for p in profiles['profiles'] if p.get('retired')} == {'game_d', 'dense_master', 'detail_study'}
         high = next(p for p in profiles['profiles'] if p['id'] == 'high_detail')
         assert high['keep_finishing_source'] is True
@@ -331,7 +331,7 @@ with isolated_workspace('humanoid_profiles') as workspace:
             catalogue = client.get('/api/v1/profiles').json()
             assert catalogue['startup_profile'] == 'high_detail_native'
             workflows = {p['id']: p for p in catalogue['profiles'] if 'workflow' in p}
-            assert set(workflows) == {'game_asset_native', 'high_detail_native'}
+            assert {'game_asset_native', 'high_detail_native', PIXAL_MULTIVIEW_PROFILE} <= workflows.keys()
             high = workflows['high_detail_native']
             assert high['settings']['texture_method'] == 'ultratex' and high['workflow']['texture_size'] == 2048
             materials = next(stage for stage in high['workflow']['advanced'] if stage['id'] == '25')

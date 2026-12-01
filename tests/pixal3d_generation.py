@@ -273,6 +273,34 @@ app.SERVER.run()
             native_recipe = {'profile_id': native_profile['id'], 'asset_type': 'object', 'side_angle': 90,
                              'reference_edits': corrections, **native_refs}
             multiview_route = '/api/v1/generations/multiview'
+            builtin_id = 'high_detail_pixal3d_multiview'
+            catalogue = request('GET', '/api/profiles').json()
+            builtin_multi = next(p for p in catalogue['profiles'] if p['id'] == builtin_id)
+            assert builtin_multi['builtin'] and builtin_multi['settings']['multiview_only']
+            assert builtin_multi['workflow']['multiview_only']
+            assert builtin_multi['settings']['texture_method'] == 'ultratex'
+            assert builtin_multi['settings']['texture_size'] == 2048
+            assert builtin_multi['settings']['geometry_resolution'] == 1024
+            geometry_field = next(f for s in builtin_multi['workflow']['advanced'] if s['id'] == '44'
+                                  for f in s['fields'] if f['name'] == 'geometry_backend')
+            assert geometry_field['default'] == 'pixal3d' and geometry_field['locked']
+            request('PUT', '/api/profiles/' + builtin_id, 403, json={})
+            request('DELETE', '/api/profiles/' + builtin_id, 403)
+            request('POST', '/api/generate', 400, files={'image': upload()},
+                    data={'profile_id': builtin_id, 'queue_only': 'true'})
+            builtin_job = request('POST', multiview_route, 202, json={
+                **native_recipe, 'profile_id': builtin_id, 'workflow_options': {'22': {'target_face_num': 1750000}},
+            }).json()['id']
+            builtin_settings = request('GET', '/api/jobs/' + builtin_job).json()['settings']
+            assert builtin_settings['profile']['id'] == builtin_id
+            assert builtin_settings['view_mode'] == 'multi' and len(builtin_settings['views']) == 4
+            assert builtin_settings['workflow_options']['22']['target_face_num'] == 1750000
+            assert builtin_settings['texture_method'] == 'ultratex' and builtin_settings['texture_size'] == 2048
+            request('POST', '/api/jobs/' + builtin_job + '/cancel')
+            request('POST', multiview_route, 400, json={
+                **native_recipe, 'profile_id': builtin_id,
+                'workflow_options': {'20': {'shape_steps': 10**1000}},
+            })
             request('POST', multiview_route, 422, json={**native_recipe, 'profile_id': 'high_detail_native'})
             request('POST', multiview_route, 400, json={**native_recipe, 'triangles': 10_000})
             wrong_backend = request('POST', '/api/profiles', 201, json={
@@ -302,6 +330,12 @@ app.SERVER.run()
             native_retry = request('GET', retry_route).json()['settings']
             for key in ('workflow_id', 'workflow_options', 'view_mode', 'views', 'geometry_resolution', 'seed', 'reference_edits'):
                 assert native_retry[key] == native[key]
+            partial_retry = request('POST', f'/api/queue/{native_job}/retry', 202,
+                                    json={'workflow_options': {'20': {'shape_steps': 22}}}).json()['id']
+            partial_options = request('GET', f'/api/jobs/{partial_retry}').json()['settings']['workflow_options']
+            assert partial_options == {**native['workflow_options'],
+                                       '20': {**native['workflow_options']['20'], 'shape_steps': 22}}
+            request('POST', f'/api/jobs/{partial_retry}/cancel')
             files = [native['workflow_input'], *(v['file'] for v in native['views'])]
             files.extend(v['file'].replace('input', 'prepared', 1) for v in native['views'])
             for filename in files:

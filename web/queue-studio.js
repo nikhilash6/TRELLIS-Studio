@@ -1,6 +1,7 @@
 import {button, dialog, el, field, input, select, action} from './workbench-ui.js?v=3.4.0';
 import {faceSource, refinedFaceLabel} from './face-lineage.js';
 import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=studio-timing';
+import {highDetailMultiviewProfile, requiresMultiview} from './multiview-inputs.js?v=native-pixal-multiview';
 import {textureMethodAvailability,textureMethodChoices,textureMethodHelp,textureMethodOf,textureMethodRestriction} from './texture-methods.js?v=figure-master-ultratex';
 
 const PRIORITIES = [['2', 'Highest'], ['1', 'High'], ['0', 'Normal'], ['-1', 'Low'], ['-2', 'Lowest']];
@@ -67,7 +68,8 @@ export function createQueueStudio({api, refresh, canViewGraph, viewJobGraph, get
   };
 
   function profileOptions(control, currentId) {
-    control.replaceChildren(...profiles.filter(profile => !profile.retired || profile.id === currentId).map(profile => {
+    control.replaceChildren(...profiles.filter(profile => !requiresMultiview(profile) &&
+      (!profile.retired || profile.id === currentId)).map(profile => {
       const unavailable = unavailableWorkflow(profile.id);
       const option = el('option', '', profile.name + (unavailable ? ' · Unavailable' : ''));
       option.value = profile.id;
@@ -373,12 +375,15 @@ export function createQueueStudio({api, refresh, canViewGraph, viewJobGraph, get
   async function editRetry(item) {
     const saved = item.settings;
     if (saved.workflow_id) {
-      const profile = profileOf(saved.workflow_id);
+      const multiview = saved.view_mode === 'multi' && saved.workflow_id === 'high_detail_native';
+      const profile = (multiview && [profileOf(saved.profile?.id), profileOf(highDetailMultiviewProfile)]
+        .find(requiresMultiview)) || profileOf(saved.workflow_id);
       const workflow = profile?.workflow;
       const height = heightInput(saved.height_m);
       const priority = prioritySelect(item.priority);
       const unavailable = workflow?.available !== true;
-      const details = unavailable ? workflow?.reason || 'Choose a current profile to run a new generation.' : 'Reuses the saved reference image.';
+      const details = unavailable ? workflow?.reason || 'Choose a current profile to run a new generation.'
+        : multiview ? `Reuses all ${saved.views?.length || 0} saved views.` : 'Reuses the saved reference image.';
       const recorded = workflow && {...workflow, label: saved.profile?.name || workflow.label,
         resolution: saved.resolution ?? workflow.resolution,
         target_faces: saved.triangles ?? workflow.target_faces, texture_size: saved.texture_size ?? workflow.texture_size};
@@ -642,7 +647,7 @@ export function createQueueStudio({api, refresh, canViewGraph, viewJobGraph, get
       profileOptions(globalProfile);
       const selectable = id => {
         const profile = profileOf(id);
-        return profile && !profile.retired && !unavailableWorkflow(id);
+        return profile && !profile.retired && !requiresMultiview(profile) && !unavailableWorkflow(id);
       };
       globalProfile.value = [preferred, catalogue.startup_profile, ...profiles.map(profile => profile.id)]
         .find(selectable) || '';

@@ -1,4 +1,4 @@
-import {createQueueStudio} from './queue-studio.js?v=rig-refinement';
+import {createQueueStudio} from './queue-studio.js?v=native-pixal-multiview';
 import {createWorkspaceLibrary} from './workspace-library.js?v=3.4.0';
 import {createVersionHistory} from './version-history.js?v=studio-timing';
 import {createModelWorkbench} from './model-workbench.js?v=studio-timing';

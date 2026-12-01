@@ -557,7 +557,7 @@ class StudioServices:
             if any(not source.is_file() or source.is_symlink() for source in sources):
                 raise HTTPException(409, 'Restore the original workflow images before retrying.' if multiview
                                     else 'Restore the original workflow image before retrying.')
-            options = workflow_settings(workflow_id, changes.get('workflow_options', saved.get('workflow_options')))
+            options = workflow_settings(workflow_id, changes.get('workflow_options'), saved=saved.get('workflow_options'))
             if multiview:
                 self.g['require_workflow_options'](workflow_id, options, view_mode='multi')
             else:

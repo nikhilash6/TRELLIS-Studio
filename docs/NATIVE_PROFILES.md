@@ -4,6 +4,8 @@ Select **High Detail** or **Game Asset** in **Create → Generation profile**. B
 
 Create opens with **High Detail** when its local geometry runtime is ready, with **High Detail (Props)** as the fallback. **Use at startup** saves a browser-specific choice.
 
+**High Detail · Pixal3D Multi-view** is an additional built-in profile for every workspace in Desktop and Server. Selecting it opens multi-view input: supply a front image and at least one matching side or back image, with up to four views in total. Its 1024 Pixal3D geometry is followed by the native High Detail refinement and a 2K UltraTex material pass, targeting 2,000,000 triangles. The additional images guide the initial geometry; native refinement and UltraTex use the front reference. The default profile and startup selection remain unchanged. **Save a copy** creates an editable personal multi-view recipe.
+
 Select **Open workflow graph** to display connected nodes in the central workspace. Drag the grid to pan, scroll to zoom, and expand a node to edit its parameters directly. The graph and the form share the same values. Escape or **Close workflow graph** returns to the 3D preview. **Figure Master** and **High Detail (Props)** have a shorter graph with the sections used by Studio's standard pipeline. Their nodes edit the same settings as Advanced Settings, and **Save a copy** stores the resulting recipe.
 
 During generation, open **View generation graph** on the selected job or open its graph from the queue. The graph shows the job’s saved settings, the stage reported by the worker and overall progress. Phase buttons and **Follow stage** help navigate long workflows.

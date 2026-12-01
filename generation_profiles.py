@@ -14,6 +14,7 @@ DENSE_MASTER_DESCRIPTION = ('Keeps the complete decoded geometry and materials b
 DETAIL_STUDY = 'detail_study'
 PROPS_PROFILE = 'high_detail'
 STARTUP_PROFILE = 'high_detail_native'
+PIXAL_MULTIVIEW_PROFILE = 'high_detail_pixal3d_multiview'
 PIXAL_MULTIVIEW_SAMPLING_FIELDS = {
     'structure_steps', 'shape_steps', 'texture_steps',
     'structure_guidance', 'shape_guidance', 'texture_guidance',
@@ -92,6 +93,20 @@ def builtin_profiles():
                         texture_method=recipe['texture_method'], multiview_texture_refinement=False)
         profiles.append(dict(id=key, name=recipe['name'], builtin=True, settings=settings,
                              description=recipe['description'], workflow=workflow_descriptor(key)))
+    # This preset shares High Detail's finishing recipe and worker; only its
+    # initial geometry and reference mode differ from the original profile.
+    options = workflow_settings('high_detail_native', {
+        '44': {'geometry_backend': 'pixal3d'},
+        '25': {'texture_method': 'ultratex', 'ultratex_size': 2048},
+    })
+    for stage in options.values():
+        stage.pop('seed', None)
+    profiles.append(dict(id=PIXAL_MULTIVIEW_PROFILE, name='High Detail · Pixal3D Multi-view', builtin=True,
+                         settings=dict(preset='high_detail_native', resolution=1024, triangles=2_000_000,
+                                       texture_size=2048, remove_bg=True, advanced={}, texture_method='ultratex',
+                                       multiview_texture_refinement=False, workflow_options=options, multiview_only=True),
+                         description='Pixal3D geometry from matching views, High Detail refinement and UltraTex 2K materials.',
+                         workflow=workflow_descriptor('high_detail_native')))
     return profiles
 
 
@@ -106,13 +121,21 @@ def validate_recipe(data):
         raise ValueError('Incomplete or unknown profile settings.')
     preset = s.get('preset')
     if isinstance(preset, str) and preset in STANDALONE_PROFILES:
-        if set(s) != {'preset', 'workflow_options'} or not isinstance(s['workflow_options'], dict):
+        if not {'preset', 'workflow_options'} <= set(s) <= {'preset', 'workflow_options', 'multiview_only'} or not isinstance(s['workflow_options'], dict):
             raise ValueError('Choose only the settings from the workflow graph.')
         options = workflow_settings(preset, s['workflow_options'])
+        multiview_only = s.get('multiview_only', False)
+        if type(multiview_only) is not bool:
+            raise ValueError('Multi-view mode must be true or false.')
+        if multiview_only and (preset != 'high_detail_native' or options['44']['geometry_backend'] != 'pixal3d'):
+            raise ValueError('Multi-view requires High Detail with Pixal3D geometry.')
         # Like standard profiles, native presets leave seeds to each generation.
         for stage in options.values():
             stage.pop('seed', None)
-        return dict(name=name.strip(), settings=dict(preset=preset, workflow_options=options))
+        recipe = dict(preset=preset, workflow_options=options)
+        if multiview_only:
+            recipe['multiview_only'] = True
+        return dict(name=name.strip(), settings=recipe)
     keys = {'preset', 'resolution', 'triangles', 'texture_size', 'remove_bg', 'advanced'}
     optional = {'master_finishing', 'retexture_after_refinement', 'multiview_texture_refinement', 'texture_method',
                 'pixal3d_multiview_sampling'}

@@ -195,6 +195,11 @@ def install(app,g):
         reference_edits = recipe.pop('reference_edits', None)
         if reference_edits:
             recipe['reference_edits'] = json.dumps(reference_edits)
+        if 'workflow_options' in recipe:
+            try:
+                recipe['workflow_options'] = json.dumps(recipe['workflow_options'], allow_nan=False)
+            except (TypeError, ValueError) as error:
+                raise HTTPException(400, 'Invalid workflow settings.') from error
         with ExitStack() as stack:
             return accepted(await legacy('POST', '/api/generate-multiview',
                                          **recipe, **reference_files(data, stack)))

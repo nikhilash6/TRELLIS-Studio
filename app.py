@@ -23,7 +23,7 @@ from generation_options import (normalize_options, options_for_job, schema as ge
                                 validate_post_refinement_texturing)
 from asset_taxonomy import ASSET_TYPES, SYSTEM_TYPES, schema as taxonomy_schema
 from generation_profiles import (COMFY_INPUT_FILES, COMFY_PROFILES, STANDALONE_PROFILES, WORKFLOW_PROFILES,
-                                 DETAIL_STUDY, DENSE_MASTER_DESCRIPTION, PROPS_PROFILE, STARTUP_PROFILE, ProfileStore,
+                                 DETAIL_STUDY, DENSE_MASTER_DESCRIPTION, PROPS_PROFILE, STARTUP_PROFILE, PIXAL_MULTIVIEW_PROFILE, ProfileStore,
                                  builtin_profiles, workflow_descriptor)
 from native_workflow_options import geometry_backend as workflow_geometry, settings as workflow_settings, summary as workflow_summary
 from gpu_runtime import forward_gpu_to_wsl, guided_install, select_gpu
@@ -976,10 +976,26 @@ def profile_response(profile, descriptions, availability):
         settings.update(summary)
         workflow.update(resolution=summary['resolution'], target_faces=summary['triangles'],
                         texture_size=summary['texture_size'])
-        key = (preset, summary['geometry_backend'], summary['texture_method'])
+        mode = 'multi' if settings.get('multiview_only') else 'single'
+        key = (preset, summary['geometry_backend'], summary['texture_method'], mode)
         if key not in availability:
-            availability[key] = workflow_capability(*key)
+            availability[key] = workflow_capability(*key[:3], view_mode=mode)
         workflow.update(availability[key])
+        if settings.get('multiview_only'):
+            settings['geometry_resolution'] = 1024
+            workflow['multiview_only'] = True
+            from copy import deepcopy
+            workflow['advanced'] = deepcopy(workflow['advanced'])
+            for stage in workflow['advanced']:
+                for field in stage['fields']:
+                    if profile['builtin']:
+                        field['default'] = options[stage['id']][field['name']]
+                    if stage['id'] == '44' and field['name'] == 'geometry_backend':
+                        field['default'] = 'pixal3d'
+                        field['locked'] = True
+                        for choice in field['choices']:
+                            if choice['value'] == 'pixal3d':
+                                choice.update(workflow_capability(preset, 'pixal3d', view_mode='multi'))
     elif preset == 'high_detail_native':
         material = next(stage for stage in workflow['advanced'] if stage['id'] == '25')
         defaults = {field['name']: field['default'] for field in material['fields']}
@@ -992,6 +1008,10 @@ def profile_response(profile, descriptions, availability):
 def workflow_capability(profile_id, backend=None, texture_method=None, *, view_mode='single'):
     if profile_id == 'high_detail_native':
         from native_high_detail import TRELLIS_GEOMETRY, runtime_status, ultratex_status
+        if view_mode == 'multi':
+            pixal = pixal3d_capabilities()
+            if not pixal['ready']:
+                return dict(available=False, reason=pixal['message'])
         runtime_options = {'view_mode': 'multi'} if view_mode == 'multi' else {}
         capability = runtime_status(geometry_backend=backend or TRELLIS_GEOMETRY, **runtime_options)
         if capability['available'] and texture_method == 'ultratex':
@@ -1029,9 +1049,6 @@ def require_workflow_options(profile_id, options, *, view_mode='single'):
     if view_mode == 'multi':
         if profile_id != 'high_detail_native' or backend != 'pixal3d':
             raise HTTPException(400, 'Multi-view requires a High Detail copy with PiXal3D geometry.')
-        runtime = pixal3d_capabilities()
-        if not runtime['ready']:
-            raise HTTPException(503, runtime['message'])
         capability = workflow_capability(profile_id, backend, texture_method, view_mode='multi')
     else:
         capability = workflow_capability(profile_id, backend, texture_method)
@@ -1055,7 +1072,7 @@ def new_workflow_options(profile_id, overrides, *, saved=None):
 
 
 async def save_profile(request, identifier=None):
-    if identifier in GENERATION_PRESETS or identifier in WORKFLOW_PROFILES or identifier == DETAIL_STUDY:
+    if identifier in GENERATION_PRESETS or identifier in WORKFLOW_PROFILES or identifier in (DETAIL_STUDY, PIXAL_MULTIVIEW_PROFILE):
         raise HTTPException(403, 'This built-in profile is protected. Save a custom copy instead.')
     async with LOCK:
         try:
@@ -1075,7 +1092,7 @@ async def update_profile(identifier: str, request: Request):
 
 @app.delete('/api/profiles/{identifier}')
 async def delete_profile(identifier: str):
-    if identifier in GENERATION_PRESETS or identifier in WORKFLOW_PROFILES or identifier == DETAIL_STUDY:
+    if identifier in GENERATION_PRESETS or identifier in WORKFLOW_PROFILES or identifier in (DETAIL_STUDY, PIXAL_MULTIVIEW_PROFILE):
         raise HTTPException(403, 'This built-in profile is protected.')
     async with LOCK:
         try:
@@ -1553,6 +1570,7 @@ async def generate_multiview(
     asset_type: Annotated[str, Form()] = 'humanoid',
     master_finishing: Annotated[str | None, Form()] = None,
     texture_method: Annotated[str | None, Form()] = None,
+    workflow_options: Annotated[str, Form()] = '',
 ):
     profile = next((p for p in PIXAL_PROFILES if p['id'] == profile_id), None)
     if profile is None:
@@ -1564,8 +1582,9 @@ async def generate_multiview(
             raise HTTPException(400, 'Unknown generation profile. Choose a profile advertised by Studio.')
         saved_recipe = saved_profile['settings']
         if saved_recipe['preset'] in WORKFLOW_PROFILES:
-            if saved_profile['builtin'] or saved_recipe['preset'] != 'high_detail_native':
-                raise HTTPException(400, 'Choose a saved High Detail copy with PiXal3D geometry for native multi-view.')
+            if (saved_recipe['preset'] != 'high_detail_native'
+                    or (saved_profile['builtin'] and saved_profile['id'] != PIXAL_MULTIVIEW_PROFILE)):
+                raise HTTPException(400, 'Choose High Detail · Pixal3D Multi-view or a saved High Detail copy with Pixal3D geometry.')
             if (preset not in ('', 'high_detail_native') or triangles or texture_size or texture_method is not None
                     or keep_finishing_source is not None or any((repair_surface, hd_reconstruction, reproject_face,
                                                                 master_finishing))):
@@ -1574,7 +1593,13 @@ async def generate_multiview(
                 raise HTTPException(400, 'Invalid Pixal3D Multi-view settings.')
             if not any((left_image, back_image, right_image)):
                 raise HTTPException(400, 'Add at least one side or back image to the front view.')
-            options = workflow_settings('high_detail_native', saved=saved_recipe['workflow_options'])
+            try:
+                if len(workflow_options) > 26000:
+                    raise ValueError('Workflow settings are too large.')
+                overrides = json.loads(workflow_options) if workflow_options else {}
+                options = workflow_settings('high_detail_native', overrides, saved=saved_recipe['workflow_options'])
+            except (ValueError, TypeError, OverflowError) as error:
+                raise HTTPException(400, str(error)) from error
             return await generate_workflow(
                 image, 'high_detail_native', options=options, name=name, height_m=height_m, asset_type=asset_type,
                 reference_prompt=reference_prompt, parent_id=parent_id, queue_only=True, queue_priority=queue_priority,
@@ -1585,6 +1610,8 @@ async def generate_multiview(
                        keep_finishing_source=saved_profile.get('keep_finishing_source', False))
         profile.pop('master_finishing', None)
         profile.pop('retexture_after_refinement', None)
+    if workflow_options:
+        raise HTTPException(400, 'Choose a native High Detail multi-view profile for workflow settings.')
     preset = preset or profile.get('preset', profile['id'])
     if preset == FIGURE_MASTER:
         raise HTTPException(400, 'Figure Master uses TRELLIS.2 Single image. Choose another profile for Pixal3D.')
@@ -1695,6 +1722,8 @@ async def generate_multiview(
 async def generate_workflow(image, workflow_id, *, options, name, height_m, asset_type, reference_prompt,
                             parent_id, queue_only, queue_priority, queue_hold, profile=None, extra_views=(),
                             side_angle=40, seed=42, reference_edits=''):
+    if profile and profile.get('settings', {}).get('multiview_only') and not any(extra_views):
+        raise HTTPException(400, 'This profile needs a front image and at least one side or back image. Use Multi-view.')
     if (not 0.01 <= height_m <= 100 or asset_type not in ASSET_TYPES or len(name) > 80
             or len(reference_prompt) > 6000 or not -2 <= queue_priority <= 2):
         raise HTTPException(400, 'Invalid generation settings.')
@@ -1775,7 +1804,7 @@ async def generate(image: UploadFile = File(...), name: str = Form('Object'), pr
     if WORKSPACE_CONFIG:
         queue_only = True
     profile = None
-    if profile_id.startswith('user_'):
+    if profile_id.startswith('user_') or profile_id == PIXAL_MULTIVIEW_PROFILE:
         try: profile = next((p for p in PROFILES.list() if p['id'] == profile_id), None)
         except ValueError as error: raise HTTPException(422, str(error)) from error
         if profile is None: raise HTTPException(400, 'Profile not found; reload profiles.')

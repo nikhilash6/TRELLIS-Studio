@@ -1,5 +1,5 @@
 import {faceSource, refinedFaceLabel} from './face-lineage.js';
-import {createStudioWorkbench} from './studio-workbench.js?v=projection-framing-rig-refinement';
+import {createStudioWorkbench} from './studio-workbench.js?v=native-pixal-multiview';
 import {createViewerLighting,createViewerStage} from './viewer-lighting.js?v=visual-refresh-2';
 import {createMaterialPreview} from './material-preview.js?v=studio-timing';
 import {createHologramViewer} from './hologram-viewer.js?v=visual-refresh-2';
@@ -15,14 +15,14 @@ import {captureRigRestPose,createRigRefinementViewer} from './rig-refinement-vie
 import {createCreatureRigViewer} from './creature-rig-viewer.js?v=rig-upgrades';
 import {isCreatureRig,isCreatureRigDraft} from './creature-rig-editor.js?v=creature-centaur';
 import {createModelImport} from './import-model.js?v=3.4.0';
-import {createMultiviewInputs} from './multiview-inputs.js?v=workflow-visuals';
+import {createMultiviewInputs} from './multiview-inputs.js?v=native-pixal-multiview';
 import {createReferencePreview} from './reference-preview.js?v=studio-visual-refinement';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createAdvancedControls } from './advanced-controls.js?v=workflow-visuals';
-import { createProfileControls } from './profiles.js?v=workflow-visuals';
+import { createProfileControls } from './profiles.js?v=native-pixal-multiview';
 import { textureMethodAvailability, textureMethodChoices } from './texture-methods.js?v=figure-master-ultratex';
 import {createCardMenu,updateCardStatus,icon} from './card-menu.js?v=texture-variant';
 import {createCardTurntables} from './card-turntable.js?v=figure-master-ultratex';
@@ -420,7 +420,10 @@ function renderFaceSource(job) {
 function renderSelected(){
   renderFaceSource(jobOf());
   materialPreview?.select(selectedId);
-  const j=jobOf(),draft=isCreatureRigDraft(j),workflow=!!j?.settings.workflow_id,workflowEngine=j?.result?.engine||(j?.settings.engine==='comfyui'?'ComfyUI':'TRELLIS.2 GGUF');generationMonitor.update(j);generationWait.update(j,{hasModel:!!model&&loadedId===j?.id,referenceUrl:j?`/api/jobs/${j.id}/files/${workflow?'input.png':'prepared.png'}`:''});studioTools?.update(draft?null:j,records,trashMode);workbench?.update(draft?null:j);detailControls.update(j);animationStudio?.update();$('animateModel').disabled=!j||(j.state!=='done'&&j.operation!=='animation'&&!draft);downloads(j);fillMetadata(j);renderRigJobNotice(j);settingsDownload.hidden=!j;if(j)settingsDownload.href=`/api/jobs/${j.id}/files/settings.json`;$('favorite').disabled=!j||!features;$('favorite').textContent=j?.metadata?.favorite?'★':'☆';$('favorite').setAttribute('aria-pressed',!!j?.metadata?.favorite);$('saveMetadata').disabled=!j||!features;$('viewTextures').disabled=!j||j.state!=='done'||!features||draft;
+  const j=jobOf(),draft=isCreatureRigDraft(j),workflow=!!j?.settings.workflow_id;
+  const nativeMultiview=j?.settings.workflow_id==='high_detail_native'&&j.settings.view_mode==='multi';
+  const workflowEngine=j?.result?.engine||(nativeMultiview?'Pixal3D · Multi-view':j?.settings.engine==='comfyui'?'ComfyUI':'TRELLIS.2 GGUF');
+  generationMonitor.update(j);generationWait.update(j,{hasModel:!!model&&loadedId===j?.id,referenceUrl:j?`/api/jobs/${j.id}/files/${workflow?'input.png':'prepared.png'}`:''});studioTools?.update(draft?null:j,records,trashMode);workbench?.update(draft?null:j);detailControls.update(j);animationStudio?.update();$('animateModel').disabled=!j||(j.state!=='done'&&j.operation!=='animation'&&!draft);downloads(j);fillMetadata(j);renderRigJobNotice(j);settingsDownload.hidden=!j;if(j)settingsDownload.href=`/api/jobs/${j.id}/files/settings.json`;$('favorite').disabled=!j||!features;$('favorite').textContent=j?.metadata?.favorite?'★':'☆';$('favorite').setAttribute('aria-pressed',!!j?.metadata?.favorite);$('saveMetadata').disabled=!j||!features;$('viewTextures').disabled=!j||j.state!=='done'||!features||draft;
   if(!j){$('modelTitle').textContent='Your next model';$('stats').textContent='';$('sourceThumb').hidden=true;$('assetDetails').replaceChildren(node('dt','','Model'),node('dd','','No model selected'));$('textureSummary').textContent='Select a completed model.';$('textureGallery').replaceChildren();if(model||loadingId){++loadVersion;clearModel();}$('empty').hidden=false;return;}
   $('modelTitle').textContent=nameOf(j);const terrain=j.settings.asset_type==='terrain_unity',external=['imported','rigged','print'].includes(j.settings.asset_type),pixal=j.settings.engine==='pixal3d';
   const pixalSingle=pixal&&(j.settings.view_mode==='single'||j.settings.pipeline_type==='pixal3d_1024_monoview');
@@ -469,7 +472,10 @@ function renderSelected(){
     if(projection?.state==='applied')entries.push(['Face reprojection','Applied']);
     else if(projection?.state==='skipped')entries.push(['Face reprojection',projection.reason?'Skipped. '+projection.reason:'Skipped']);
     else if(j.settings.reproject_face)entries.push(['Face reprojection',j.state==='done'?'No report':'Requested']);
-  }else if(workflow)entries.push(['Profile',j.settings.profile?.name||workflowEngine],triangleBudget);
+  }else if(workflow){
+    entries.push(['Profile',j.settings.profile?.name||workflowEngine],triangleBudget);
+    if(nativeMultiview)entries.push(['Reference views',(j.settings.views||[]).map(view=>view.role).join(' · ')]);
+  }
   else if(o&&!terrain)entries.push(['Steps · structure / shape / texture',`${o.structure_steps} / ${o.shape_steps} / ${o.texture_steps}`],['Guidance · structure / shape / texture',`${o.structure_guidance} / ${o.shape_guidance} / ${o.texture_guidance}`],triangleBudget,['Finishing',o.mesh_mode==='direct'?'Direct simplification':'Remesh and simplify'],['Pre-simplify to 2M',o.pre_simplify?'Yes':'No'],['Seed texture',o.texture_seed<0?'Main random sequence':o.texture_seed],['Angle UV',o.uv_angle+'°']);
   if (r?.adaptive_finishing) {
     entries.push(['Surface tolerance', r.adaptive_finishing.target_met ? 'Met' : 'Exceeded at the triangle ceiling']);
@@ -596,18 +602,19 @@ function setView(textures){textureOpen=textures;viewport.hidden=textures;$('text
 async function inspectTextures(){const j=jobOf();if(!j||j.state!=='done'||!features)return;const id=j.id;if(inspectId===id)return;inspectId=id;const version=++inspectVersion;$('textureSummary').textContent='Extracting texture maps and UV layouts…';$('textureGallery').replaceChildren();try{const d=await api(`/api/jobs/${id}/inspect`);if(version!==inspectVersion||selectedId!==id)return;$('textureSummary').textContent=`${d.meshes.length} mesh(es) · ${d.has_uv?'UVs present':'UVs missing'} · ${d.has_pbr?'roughness and metalness present':'PBR maps incomplete'} · ${d.normals_map_present?'normal map present':'no normal map in this GLB'}`;const items=[...d.textures.map(t=>({...t,detail:`${t.width} × ${t.height} · ${t.color_space}`})),...d.meshes.filter(m=>m.uv_preview).map(m=>({file:m.uv_preview,label:'UV layout · '+m.name,detail:m.uv_warning||'Painting guide · PNG / SVG included in the package'}))];for(const t of items){const b=node('button','texture-card');b.type='button';const img=node('img');img.src=`/api/jobs/${id}/blender/${t.file}`;img.alt=t.label;b.append(img,node('strong','',t.label),node('small','',t.detail));b.onclick=()=>openImage(img.src,t.label);$('textureGallery').append(b);}if(!items.length)$('textureGallery').append(node('p','hint','This model contains no image textures.'));}catch(e){if(version===inspectVersion){inspectId=null;errorAt('textureSummary',e);}}}
 function updateButtons(){
   const workflow=profileControls?.workflow;
-  if(!jobOf())$('engineLabel').textContent=workflow?workflow.label:'TRELLIS.2';
+  if(!jobOf())$('engineLabel').textContent=workflow?(multiview.active?multiview.methodLabel:workflow.label):'TRELLIS.2';
   const budget=profileControls?.budget();
   const textures=multiview.usesPixal?[1024,2048]:availableTextures;
   const resolutions=multiview.usesPixal?[1024]:availableResolutions;
   for(const option of $('textureSize').options)option.disabled=Number(option.value)!==0&&!textures.includes(Number(option.value));
   multiview.sync(budget?.texture_size);
-  const supported=workflow?workflow.available===true:multiview.ready&&advancedControls.ready&&profileControls?.ready&&profileControls.finishingReady
+  const supported=workflow?workflow.available===true&&(!multiview.active||multiview.ready):multiview.ready&&advancedControls.ready&&profileControls?.ready&&profileControls.finishingReady
     && resolutions.includes(budget?.resolution)&&textures.includes(budget?.texture_size);
   $('generate').disabled=!multiview.hasFront||!supported||shutDown||submittingGeneration||restoringReferences;
-  referencePreview.sync(!!workflow||shutDown||submittingGeneration||restoringReferences);
-  $('openReferencePreview').hidden=!!workflow;
-  if(workflow){$('cropReference').hidden=true;$('referenceEditSummary').hidden=true;}
+  const hideReferencePreview=!!workflow&&!multiview.active;
+  referencePreview.sync(hideReferencePreview||shutDown||submittingGeneration||restoringReferences);
+  $('openReferencePreview').hidden=hideReferencePreview;
+  if(hideReferencePreview){$('cropReference').hidden=true;$('referenceEditSummary').hidden=true;}
   updateRefinishTool(jobOf());
   $('cancel').hidden=!busy;
   $('cancel').disabled=!activeId||jobOf()?.settings.asset_type==='terrain_unity';
@@ -629,6 +636,11 @@ $('form').onsubmit=async event=>{
         if(current.has(field))form.set(field,current.get(field));
       }
       if(!profileControls.appendWorkflow(form))return;
+      if(multiview.active){
+        if(current.has('seed'))form.set('seed',current.get('seed'));
+        multiview.appendRequest(form);
+        referencePreview.append(form);
+      }
     }else{
       for(const [field,value] of Object.entries(profileControls.budget()))form.set(field,String(value));
       multiview.appendRequest(form);
@@ -682,6 +694,7 @@ async function reuseJob(j){
     $('assetType').value=s.asset_type||'object';
     $('referencePrompt').value=j.metadata?.reference_prompt||'';
     if(profileControls.restoreWorkflow(s)){
+      if(s.view_mode==='multi')$('seed').value=String(s.seed??42);
       detailControls.hint();
       $('notice').textContent='Reference and workflow settings restored.';
       return;

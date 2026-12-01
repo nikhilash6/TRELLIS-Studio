@@ -3,13 +3,15 @@ import {detailRefinements} from './hd-master-finishing.js?v=detail-refinement-na
 import {createProfileHistory} from './profile-history.js';
 import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=workflow-visuals';
 import {createStandardWorkflowGraph} from './standard-workflow-graph.js?v=workflow-visuals';
+import {highDetailMultiviewProfile, requiresMultiview} from './multiview-inputs.js?v=native-pixal-multiview';
 import {textureMethodChoices,textureMethodHelp,textureMethodOf,textureMethodRestriction} from './texture-methods.js?v=figure-master-ultratex';
 
 const $=id=>document.getElementById(id);
 const steps={game_d:20,high_detail:20,humanoid_experimental:20,dense_master:20,fast:8,balanced:12,detail:20};
 const figureSteps={structure_steps:30,shape_steps:35,texture_steps:12};
 const startupKey='trellis.studio.startup-profile.v2';
-const profileNames={game_d:'Game Asset (Standard)',dense_master:'HD Master'};
+const profileNames={game_d:'Game Asset (Standard)',dense_master:'HD Master',
+  [highDetailMultiviewProfile]:'High Detail · Pixal3D Multi-view'};
 const profilePurposes={
   high_detail_native:'For close-ups and high-density geometry.',
   game_asset_native:'For real-time characters and lightweight assets.',
@@ -167,14 +169,20 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     startup.textContent=isStartup?'Startup profile':'Use at startup';
   }
   function syncFixedWorkflow(workflow){
-    setWorkflow(workflow);
-    for(const id of ['textureMethodChoice','generationSizeFields','generationMeshFields','keepFinishingSourceField']){
+    const multi=requiresMultiview(selected);
+    setWorkflow(workflow, multi);
+    for(const id of ['textureMethodChoice','generationSizeFields','keepFinishingSourceField']){
       $(id).hidden=!!workflow;
     }
+    $('generationMeshFields').hidden=!!workflow&&!multi;
+    $('generationSeedLabel').textContent=multi?'Pixal3D seed':'3D seed';
+    $('nativePixalSeedHint').hidden=!multi;
     workflowBox.hidden=!workflow;
     $('resetAdvanced').textContent=workflow?'Reset workflow settings':'Reset profile settings';
-    $('seed').disabled=!!workflow;
+    $('seed').disabled=!!workflow&&!multi;
+    $('seed').required=multi;
     if(!workflow)return;
+    $('monoTrianglesField').hidden=true;
     const values=workflowFields?.read();
     const method=values?.['25']?.texture_method || selected.settings.texture_method;
     const texture=method==='ultratex'?'UltraTex':'TRELLIS.2 PBR';
@@ -395,7 +403,8 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     selected=profile;
     $('profileChoice').querySelector('[data-variant]')?.remove();
     const s=selected.settings;
-    $('profilePurpose').textContent=profilePurposes[s.preset]||selected.description||'';
+    $('profilePurpose').textContent=requiresMultiview(selected) ? 'For high-density geometry from two to four matching views.'
+      : profilePurposes[s.preset]||selected.description||'';
     $('profilePurpose').hidden=!$('profilePurpose').textContent;
     if(selected.workflow){
       const values={...s.workflow_options};
@@ -548,6 +557,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     const settings=selected.workflow
       ? {preset:selected.settings.preset,workflow_options:workflowFields.read()}
       : profileRecipe();
+    if(requiresMultiview(selected))settings.multiview_only=true;
     const sampling=selected.settings.pixal3d_multiview_sampling;
     if(sampling&&settings.preset==='high_detail'&&settings.resolution===1024){
       settings.pixal3d_multiview_sampling=sampling;
@@ -613,9 +623,10 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     restoreWorkflow(settings){
       const previous=settings.profile?.id||settings.workflow_id;
       const base=restoredWorkflows[settings.workflow_id]||settings.workflow_id;
-      const candidates=[restoredWorkflows[previous]||previous,base];
+      const multi=base==='high_detail_native'&&settings.view_mode==='multi';
+      const candidates=[restoredWorkflows[previous]||previous,multi?highDetailMultiviewProfile:base];
       const profile=candidates.map(id=>profiles.find(candidate=>candidate.id===id&&candidate.workflow))
-        .find(candidate=>candidate&&(!base||candidate.settings.preset===base));
+        .find(candidate=>candidate&&(!base||candidate.settings.preset===base)&&requiresMultiview(candidate)===multi);
       if(!profile)return false;
       apply(profile.id);
       if(settings.workflow_options){
