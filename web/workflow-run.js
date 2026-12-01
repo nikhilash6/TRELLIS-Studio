@@ -5,7 +5,10 @@ import {timingSnapshot} from './workflow-timings.js';
 import {icon} from './card-menu.js';
 
 const nativeProfiles = ['game_asset_native', 'high_detail_native'];
-const standardProfiles = ['figure_master', 'high_detail'];
+// Retired recipes remain valid for saved jobs and API requests, including the
+// historical API default. Their graphs use the same standard worker stages.
+const standardProfiles = ['game_d', 'high_detail', 'figure_master', 'humanoid_experimental',
+  'dense_master', 'fast', 'balanced', 'detail', 'character_pixal'];
 
 export function hasGenerationGraph(job) {
   const settings = job?.settings;
@@ -20,7 +23,9 @@ const gameStages = [
   [/^Extracting DINOv3/, '15'], [/^Sampling the sparse structure/, '3'],
   [/^Decoding the sparse structure/, '119'], [/^Sampling the first shape latent/, '18'],
   [/^Subdividing the shape latent/, '94'], [/^Sampling the high-resolution shape/, '23'],
-  [/^Decoding the high-resolution surface/, 'decode'], [/QuadDC/, '325'], [/WTiVo/, '327'],
+  [/^Decoding the high-resolution surface/, 'decode'],
+  [/^(Reconstructing the (mesh|surface) with QuadDC|Filtering inner faces with QuadDC)/, '325'],
+  [/^(Closing the mesh with WTiVo|WTiVo · )/, '327'],
   [/^(Preparing (high- and low-poly|the Character 05 high and low) meshes|Reducing the dense donor)/, '328'],
   [/^Reducing the game mesh/, '335'], [/^Preparing the (Character 05 )?UV layout/, '337'],
   [/^Smoothing the unwrapped/, '338'], [/^Baking the (Character 05 )?(normal map|surface maps)/, '341'],
@@ -33,14 +38,31 @@ const gameStages = [
 ];
 
 const standardStages = [
-  [/^Loading model weights$/, 'weights'],
-  [/^(Preparing image|Analysing image|Preparing Pixal3D reference|Estimating a single camera|Encoding Pixal3D reference)/, 'reference'],
-  [/^Building volume/, 'structure'], [/^Generating geometry/, 'shape'],
-  [/^(Loading Pixal3D model|Building Pixal3D volume|Reconstructing Pixal3D geometry)/, 'pixal3d'],
-  [/^Unwrapping/, 'uv'],
-  [/^(Extracting mesh|Saving reusable finishing source|Finishing mesh|Reconstructing the |Reducing (and baking|the QuadDC)|Measuring detail|Refining the decoded|Trimming the dense|Finishing the WTiVo)/, 'finish'],
-  [/^(Generating (materials|Pixal3D materials|TRELLIS\.2 materials|six )|Baking |Preparing the fixed surface|Transferring master detail|Aligning the reference for texture|Harmonizing colors|Reprojecting the original face)/, 'texture'],
+  [/^(Saving reusable finishing source|Finishing mesh and baking textures)$/, 'finish'],
+  [/^Reconstructing the (HD surface at 768|surface (to close holes|with (WTiVo 1024|QuadDC \d+)))$/, 'finish'],
+  [/^Reducing the QuadDC surface( and closing holes with MeshLib)?$/, 'finish'],
+  [/^(Measuring detail against the master mesh|Refining the decoded surface with Hi3D \d+)$/, 'finish'],
+  [/^(Trimming the dense WTiVo surface in Blender|Finishing the WTiVo master|Reducing and baking the WTiVo mesh)$/, 'finish'],
+  [/^Unwrapping (decoded mesh|the surface) and baking native materials$/, 'uv'],
+  [/^Generating (materials( for the final surface)?|TRELLIS\.2 materials for the refined surface)$/, 'texture'],
+  [/^(Preparing the fixed surface for UltraTex|Generating six UltraTex (albedo|material) views|Baking UltraTex materials onto the existing UVs)$/, 'texture'],
+  [/^(Aligning the reference for texture refinement|Generating six geometry-guided texture views|Harmonizing colors and baking the texture)$/, 'texture'],
+  [/^(Baking native materials onto the refined mesh|Transferring master detail to the normal map|Reprojecting the original face)$/, 'texture'],
 ];
+
+const standardTrellisStages = [
+  [/^Loading model weights$/, 'weights'],
+  [/^(Preparing image|Analysing image)$/, 'reference'],
+  [/^Building volume$/, 'structure'],
+  [/^(Generating geometry|Extracting mesh)$/, 'shape'],
+];
+
+const standardPixalStages = [
+  [/^(Estimating a single camera with MoGe-2|Preparing Pixal3D reference( views)?|Encoding Pixal3D reference views)$/, 'reference'],
+  [/^(Loading Pixal3D model|Building Pixal3D volume|Reconstructing Pixal3D geometry)$/, 'pixal3d'],
+  [/^Generating Pixal3D materials$/, 'texture'],
+];
+
 const match = (rules, stage) => rules.find(([pattern]) => pattern.test(stage))?.[1];
 
 function geometryBackend(settings) {
@@ -53,18 +75,23 @@ function geometryBackend(settings) {
 
 const textureMethod = settings => settings.texture_method || settings.workflow_options?.['25']?.texture_method;
 
+// Pixal3D prepares its own input from the original image, before the separate
+// TRELLIS.2 reference preparation (node 12) used by refinement and texturing.
+const highDetailPixalStages = [
+  [/^(Preparing (the )?Pixal3D reference|Encoding Pixal3D reference|Removing the reference background|Estimating (the reference camera|a single camera)|Extracting DINOv3)/, 'reference'],
+  [/^(Loading native (structure_model|img2shape)|Loading Pixal3D model|Sampling the (sparse structure|first shape latent|high-resolution shape)|Decoding the (sparse structure|high-resolution surface)|Subdividing the shape latent|Building Pixal3D volume|Reconstructing Pixal3D geometry|Saving decoded Pixal3D geometry|Pixal3D multi-view geometry ready)/, 'pixal'],
+];
+
 function reportNode(settings, {stage = '', progress}) {
   if (/^(Finalizing model|Writing the Studio GLB)/.test(stage)) return 'export';
   if (settings.workflow_id === 'game_asset_native') {
-    if (/^Loading native (structure_model|img2shape)/.test(stage)) return {pixal3d: '319', trellis2: '40'}[geometryBackend(settings)];
+    if (/^Loading native (structure_model|img2shape(_512)?) weights$/.test(stage)) {
+      return {pixal3d: '319', trellis2: '40'}[geometryBackend(settings)];
+    }
     return match(gameStages, stage);
   }
   if (settings.workflow_id === 'high_detail_native') {
     if (stage.startsWith('Unwrapping the mesh for UltraTex')) return '25';
-    if (settings.view_mode === 'multi' && progress <= 41) {
-      const multiviewStage = match(standardStages, stage);
-      if (multiviewStage) return multiviewStage === 'reference' ? 'reference' : 'pixal';
-    }
     if (stage === 'Preparing the reference image') return '12';
     if (stage === 'Loading TRELLIS.2 GGUF model weights') return '44';
     if (stage === 'Generating dense TRELLIS.2 geometry') return '17';
@@ -82,11 +109,11 @@ function reportNode(settings, {stage = '', progress}) {
       'Baking TRELLIS.2 vertex materials'].includes(stage)) return '25';
     if (stage === 'Packaging the mesh and its UV atlas') return textureMethod(settings) === 'ultratex' ? '25' : 'export';
     if (/UltraTex|^(Preparing (mr|albedo) at|mr |albedo )/.test(stage)) return 'hd-ultratex';
-    if (geometryBackend(settings) === 'pixal3d' && (stage === 'Preparing the Pixal3D reference' ||
-        /^Loading native (structure_model|img2shape)/.test(stage) || match(gameStages, stage))) return 'pixal';
+    if (geometryBackend(settings) === 'pixal3d' || settings.view_mode === 'multi') return match(highDetailPixalStages, stage);
     return null;
   }
-  return match(standardStages, stage);
+  const sampler = geometryBackend(settings) === 'pixal3d' ? standardPixalStages : standardTrellisStages;
+  return match(sampler, stage) ?? match(standardStages, stage);
 }
 
 export function runningNode(job) {

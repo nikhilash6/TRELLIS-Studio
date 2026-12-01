@@ -556,6 +556,9 @@
 !/tests/native_game_geometry.py
 !/tests/native_pixal_memory.py
 !/tests/workflow_topology.mjs
+!/tests/workflow_game_stages.mjs
+!/tests/workflow_standard_stages.mjs
+!/tests/workflow_profile_catalog.mjs
 !/web/workflow-graph.js
 !/web/workflow-topology.js
 !/web/standard-workflow-graph.js
