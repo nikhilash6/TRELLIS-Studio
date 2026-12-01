@@ -291,14 +291,14 @@ def _compute(image_path, paths, backend, options, report, mask_output=None, trac
         patches = features.patches.flatten(2).transpose(1, 2)
         return torch.cat((features.global_tokens, patches), dim=1)
 
-    def sampling_features(features, naf_map, coord_resolution, coords=None):
+    def sampling_features(features, image_size, coord_resolution, coords=None, *, reference_image=None):
         if not projected:
             return None
-        image_size = 512 if features is vision512 else 1024
         locations = coords[:, 1:] if coords is not None else None
         low = project_front_features(features.patches, fov, image_size, coord_resolution, sparse_xyz=locations)
-        if naf_map is None:
+        if reference_image is None:
             return low.unsqueeze(0).to(dtype)
+        naf_map = naf(reference_image, features.patches, (512, 512))
         high = project_front_features(naf_map, fov, image_size, coord_resolution, sparse_xyz=locations)
         return torch.cat((low, high), dim=-1).to(dtype)
 
@@ -344,20 +344,19 @@ def _compute(image_path, paths, backend, options, report, mask_output=None, trac
         vision512 = encode_dinov3(dino, image512)
         vision1024 = encode_dinov3(dino, image1024)
         del dino
-        release()
-        naf512 = naf(image512, vision512.patches, (512, 512)) if projected else None
-        naf1024 = naf(image1024, vision1024.patches, (512, 512)) if projected else None
-        del naf
+        if not projected:
+            naf = None
         release()
         context512 = vision512.global_tokens if projected else full_tokens(vision512)
         context1024 = vision1024.global_tokens if projected else full_tokens(vision1024)
-        ss_projection = sampling_features(vision512, None, 16)
+        ss_projection = sampling_features(vision512, 512, 16)
         latent = run_flow(0, (1, 32, 16, 16, 16), context512, ss_projection)
         if trace is not None:
             torch.save(dict(global512=context512.float().cpu(), global1024=context1024.float().cpu(),
                             projection=ss_projection.float().cpu() if ss_projection is not None else None,
                             input=torch.from_numpy(reference.conditioning_rgb.copy()).div(255).unsqueeze(0),
                             angle=fov, structure={'samples': latent.cpu()}), trace / 'structure.pt')
+        del reference, ss_projection
         release()
         report('Decoding the sparse structure', 44)
         decoder = vae_load('struct_dec')
@@ -377,10 +376,13 @@ def _compute(image_path, paths, backend, options, report, mask_output=None, trac
         del decoder, latent, occupancy
         release()
 
-        first_map = sampling_features(vision512, naf512, voxel_size, coords)
+        first_map = sampling_features(vision512, 512, voxel_size, coords, reference_image=image512)
+        del vision512, image512
+        release()
         shape = run_flow(1, (1, 32, len(coords), 1), context512, first_map, coords)
         if trace is not None:
             torch.save(dict(samples=shape.cpu(), coords=coords.cpu()), trace / 'shape512.pt')
+        del first_map, context512
         release()
         decoder = vae_load('shape_dec')
         report('Subdividing the shape latent with the VAE', 60)
@@ -396,14 +398,16 @@ def _compute(image_path, paths, backend, options, report, mask_output=None, trac
         if not len(coords):
             raise RuntimeError('The shape refinement produced no occupied voxels.')
         print(f'Refinement grid {grid} with {len(coords)} occupied voxels', flush=True)
-        del decoder, high, shape, first_map, naf512
+        del decoder, high, shape
         release()
 
-        fine_map = sampling_features(vision1024, naf1024, grid, coords)
+        fine_map = sampling_features(vision1024, 1024, grid, coords, reference_image=image1024)
+        del naf, vision1024, image1024
+        release()
         shape = run_flow(2, (1, 32, len(coords), 1), context1024, fine_map, coords)
         if trace is not None:
             torch.save(dict(samples=shape.cpu(), coords=coords.cpu()), trace / 'shape-final.pt')
-        del fine_map, naf1024
+        del fine_map, context1024
         release()
         decoder = vae_load('shape_dec')
         report('Decoding the high-resolution surface', 76)

@@ -1,5 +1,5 @@
 """One generation per process: release CUDA and RAM fully after each object."""
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import gc, hashlib, json, os, struct, sys, time, traceback, shutil
@@ -72,6 +72,53 @@ def retire_sampling_owners(pipeline):
     return (weakref.ref(pipeline), *remaining)
 
 
+@contextmanager
+def observe_sampling(pipeline, torch, *, save_conditioning):
+    # Each decorated bound method owns the pipeline. Restore the original
+    # instance entries before releasing the model and returning to finishing.
+    missing = object()
+    previous = {}
+
+    def install(name, replacement):
+        previous[name] = vars(pipeline).get(name, missing)
+        setattr(pipeline, name, replacement)
+
+    try:
+        if save_conditioning:
+            prepare_image = pipeline.preprocess_image
+
+            def record_conditioning(image):
+                prepared = prepare_image(image)
+                prepared.save(JOB / 'conditioning.png')
+                return prepared
+
+            install('preprocess_image', record_conditioning)
+        for method, stage, percent in [
+            ('get_cond', 'Analysing image', 16),
+            ('sample_sparse_structure', 'Building volume', 24),
+            ('sample_shape_slat', 'Generating geometry', 39),
+            ('sample_shape_slat_cascade', 'Generating geometry', 39),
+            ('sample_tex_slat', 'Generating materials', 58),
+            ('decode_and_cleanup', 'Extracting mesh', 73),
+        ]:
+            original = getattr(pipeline, method)
+
+            def wrap(*args, _original=original, _stage=stage, _percent=percent, **kwargs):
+                status('running', _stage, _percent)
+                if _stage == 'Generating materials' and options['texture_seed'] >= 0:
+                    torch.manual_seed(options['texture_seed'])
+                return _original(*args, **kwargs)
+
+            install(method, wrap)
+        yield
+    finally:
+        for method, value in previous.items():
+            if value is missing:
+                delattr(pipeline, method)
+            else:
+                setattr(pipeline, method, value)
+
+
 def generate_source(torch):
     status('running', 'Preparing image', 3)
     from PIL import Image, ImageOps
@@ -97,47 +144,32 @@ def generate_source(torch):
     config_folder,pipeline_kind=prepare_pipeline_config(ROOT,JOB,requested_resolution)
     pipeline = Trellis2ImageTo3DPipeline.from_pretrained(str(config_folder))
     pipeline.cuda()
-    if not reviewed and any(settings.get(key) for key in (
-            'keep_finishing_source', 'retexture_after_refinement', 'multiview_texture_refinement', 'texture_method')):
-        prepare_image = pipeline.preprocess_image
-        def record_conditioning(image):
-            prepared = prepare_image(image)
-            prepared.save(JOB / 'conditioning.png')
-            return prepared
-        pipeline.preprocess_image = record_conditioning
-    for method, stage, percent in [
-        ('get_cond', 'Analysing image', 16),
-        ('sample_sparse_structure', 'Building volume', 24),
-        ('sample_shape_slat', 'Generating geometry', 39),
-        ('sample_shape_slat_cascade', 'Generating geometry', 39),
-        ('sample_tex_slat', 'Generating materials', 58),
-        ('decode_and_cleanup', 'Extracting mesh', 73),
-    ]:
-        original = getattr(pipeline, method)
-        def wrap(*args, _original=original, _stage=stage, _percent=percent, **kwargs):
-            status('running', _stage, _percent)
-            if _stage=='Generating materials' and options['texture_seed']>=0:
-                torch.manual_seed(options['texture_seed'])
-            return _original(*args, **kwargs)
-        setattr(pipeline, method, wrap)
+    save_conditioning = not reviewed and any(settings.get(key) for key in (
+        'keep_finishing_source', 'retexture_after_refinement', 'multiview_texture_refinement', 'texture_method'))
     samplers = sampler_options(options)
     print('GENERATION_OPTIONS '+json.dumps(options,ensure_ascii=False),flush=True)
-    shape, texture, resolution = pipeline.run(
-        image, seed=settings['seed'], pipeline_type=pipeline_kind, return_before_decode=True,
-        preprocess_image=not reviewed,
-        sparse_structure_sampler_params=samplers['structure'],
-        shape_slat_sampler_params=samplers['shape'], tex_slat_sampler_params=samplers['texture'],
-    )
     pipeline_refs = ()
-    if pipeline_kind == '1024_cascade' and settings.get('preset') == 'game_d':
-        pipeline_refs = retire_sampling_owners(pipeline)
-    mesh = pipeline.decode_and_cleanup(shape, texture, resolution)[0]
+    with observe_sampling(pipeline, torch, save_conditioning=save_conditioning):
+        shape, texture, resolution = pipeline.run(
+            image, seed=settings['seed'], pipeline_type=pipeline_kind, return_before_decode=True,
+            preprocess_image=not reviewed,
+            sparse_structure_sampler_params=samplers['structure'],
+            shape_slat_sampler_params=samplers['shape'], tex_slat_sampler_params=samplers['texture'],
+        )
+        del image
+        if pipeline_kind == '1024_cascade':
+            pipeline_refs = retire_sampling_owners(pipeline)
+        mesh = pipeline.decode_and_cleanup(shape, texture, resolution)[0]
     del shape, texture, pipeline
     gc.collect()
+    if any(ref() is not None for ref in pipeline_refs):
+        raise RuntimeError('Decoded pipeline or decoder still reachable')
+    source = dict(vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs.cpu(),
+                  coords=mesh.coords.cpu(), attr_layout=mesh.layout,
+                  voxel_size=float(mesh.voxel_size), resolution=int(resolution))
+    del mesh
     torch.cuda.empty_cache()
-    return dict(vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs.cpu(),
-                coords=mesh.coords.cpu(), attr_layout=mesh.layout,
-                voxel_size=float(mesh.voxel_size), resolution=int(resolution)), pipeline_kind, pipeline_refs
+    return source, pipeline_kind, pipeline_refs
 
 
 def save_finishing_source(torch, source):
@@ -157,14 +189,17 @@ def save_finishing_source(torch, source):
 
 def load_finishing_source(torch, identifier):
     import re
+    from zipfile import is_zipfile
     if not re.fullmatch(r'[a-f0-9]{32}', identifier):
         raise ValueError('Invalid finishing source.')
     folder = JOB.parent / identifier
     if folder.resolve().parent != JOB.parent:
         raise ValueError('Invalid finishing source directory.')
-    # Both the Studio and the original local pilot use only tensors, scalars and slices.
+    cache = folder / 'raw_state.pt'
+    # New caches use PyTorch's ZIP serialization. Map their tensor storage
+    # on demand and retain the normal reader for legacy non-ZIP caches.
     with torch.serialization.safe_globals([slice]):
-        return torch.load(folder / 'raw_state.pt', map_location='cpu', weights_only=True)
+        return torch.load(cache, map_location='cpu', weights_only=True, mmap=is_zipfile(cache))
 
 
 def hi3d_reference(source_id, source_resolution):
@@ -567,10 +602,33 @@ def preserve_master_generation_views(source_id, result):
         print(f'Unable to preserve calibrated generation views: {error}', flush=True)
 
 
+def native_document_bounds(path):
+    from mmap import ACCESS_READ, mmap
+    from glb_data import posed_bounds
+    from studio_import import validate_glb
+
+    document = validate_glb(path)
+    # Read geometry accessors from a file-backed view. Native GLBs can carry
+    # large material images that aren't needed for placement.
+    with path.open('rb') as stream, mmap(stream.fileno(), 0, access=ACCESS_READ) as mapped:
+        offset, binary_range = 12, (0, 0)
+        while offset + 8 <= len(mapped):
+            length, kind = struct.unpack_from('<II', mapped, offset)
+            offset += 8
+            end = offset + length
+            if end > len(mapped):
+                raise ValueError('Truncated GLB chunk.')
+            if kind == 0x004e4942:
+                binary_range = offset, end
+            offset = end
+        with memoryview(mapped)[slice(*binary_range)] as binary:
+            low, high = posed_bounds(document, binary)
+    return document, low, high
+
+
 def generate_standalone_workflow():
     from generation_profiles import COMFY_INPUT_FILES, STANDALONE_PROFILES
     from native_workflow_options import settings as workflow_settings, summary as workflow_summary
-    from glb_data import posed_bounds, read
     import numpy as np
 
     profile_id = settings['workflow_id']
@@ -608,9 +666,7 @@ def generate_standalone_workflow():
         receipt = run_profile(image_path, native, JOB, recipe,
                               progress=lambda label, percent: status('running', label, percent), **pipeline_inputs)
         status('running', 'Writing the Studio GLB', 98)
-        document, binary = read(native)
-        low, high = posed_bounds(document, binary)
-        del binary
+        document, low, high = native_document_bounds(native)
         size = high - low
         if not np.isfinite(size).all() or size[1] <= 0 or not np.isfinite(low).all():
             raise ValueError('The native workflow returned invalid model dimensions.')
@@ -660,7 +716,7 @@ def main():
     source_id = settings.get('finish_source_id') if settings.get('source_kind') == 'refinish' else None
     validate_retexture_request(source_id)
     import torch
-    torch.set_num_threads(6)
+    torch.set_num_threads(4 if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') == '1' else 6)
     if not torch.cuda.is_available():
         raise RuntimeError('CUDA is unavailable in this environment.')
     configure_attention(torch)
@@ -672,12 +728,7 @@ def main():
         source = load_finishing_source(torch, source_id)
         pipeline_kind = settings.get('pipeline_type')
     else:
-        source, pipeline_kind, pipeline_refs = generate_source(torch)
-        if pipeline_refs:
-            # Stage wrappers hold bound methods until generate_source returns.
-            gc.collect()
-            if any(ref() is not None for ref in pipeline_refs):
-                raise RuntimeError('Decoded pipeline or decoder still reachable')
+        source, pipeline_kind, _ = generate_source(torch)
         if settings.get('keep_finishing_source'):
             save_finishing_source(torch, source)
     resolution = source['resolution']

@@ -1,4 +1,5 @@
 """Studio worker for the optional single-image and multi-view Pixal3D pipelines."""
+from contextlib import ExitStack, nullcontext, suppress
 import gc
 import hashlib
 from io import BytesIO
@@ -6,15 +7,19 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import sys
+from tempfile import NamedTemporaryFile
 import time
 import traceback
+from weakref import WeakSet
 
 from pixal3d_runtime import (
     CAMERA_FOV, VIEW_FILES, SINGLE_IMAGE_SETUP_HINT, camera_matrix, load_manifest, runtime_root, runtime_status,
     source_path, validate_views, weight_path,
 )
 from gpu_runtime import configure_attention, configure_interactive_process, probe, select_gpu
+from studio_workspace import write as write_workspace_json
 from workflow_previews import BASE_COLOR_FILE, GEOMETRY_FILE, baked_color_atlas, decoded_surface, save_preview
 
 ROOT = Path(__file__).resolve().parent
@@ -186,30 +191,64 @@ class NafFeatureViews:
                              self.target, self.out_device, self.compute_device)
 
 
-def pace_interactive_sampling(torch, model):
-    """Yield the display GPU between complete transformer blocks in the local interactive mode."""
-    if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') != '1':
-        return
-    last_yield = time.monotonic()
+class InteractivePacing:
+    """Drain this worker's CUDA work and give the desktop a turn after each watched forward."""
 
-    def yield_to_desktop(_module, _inputs, _output):
-        nonlocal last_yield
-        if time.monotonic() - last_yield < .025:
+    sleep_multiplier = 4
+
+    def __init__(self, torch, job):
+        self.cuda = torch.cuda
+        self.job = job
+        self.watched = WeakSet()
+        self.hooks = ExitStack()
+        self.phases = {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.hooks.close()
+        try:
+            write_workspace_json(self.job / 'pixal3d-interactive.json',
+                                 dict(sleep_multiplier=self.sleep_multiplier, phases=self.phases))
+        except OSError as error:
+            print(f'Could not save Pixal3D interactive timings: {error}', flush=True)
+
+    def watch(self, module, phase):
+        if module in self.watched:
             return
-        torch.cuda.synchronize()
-        elapsed = time.monotonic() - last_yield
-        time.sleep(min(elapsed * 2, .5))
-        last_yield = time.monotonic()
+        self.watched.add(module)
+        timing = self.phases.setdefault(phase, dict(calls=0, work_seconds=0., max_work_seconds=0.,
+                                                    sync_wait_seconds=0., sleep_seconds=0.))
+        started = 0.
 
-    blocks = {'ModulatedSparseTransformerCrossBlock', 'ModulatedTransformerCrossBlock'}
-    count = 0
-    for module in model.modules():
-        if type(module).__name__ in blocks:
-            module.register_forward_hook(yield_to_desktop)
-            count += 1
-    if not count:
-        raise RuntimeError('The installed Pixal3D model has no supported interactive sampling blocks.')
-    print(f'Interactive compute: pacing {count} transformer blocks to yield time to the desktop.', flush=True)
+        def begin(_module, _inputs):
+            nonlocal started
+            started = time.monotonic()
+
+        def finish(_module, _inputs, _output):
+            before_sync = time.monotonic()
+            self.cuda.synchronize()
+            completed = time.monotonic()
+            duration = completed - started
+            time.sleep(duration * self.sleep_multiplier)
+            timing['calls'] += 1
+            timing['work_seconds'] += duration
+            timing['max_work_seconds'] = max(timing['max_work_seconds'], duration)
+            timing['sync_wait_seconds'] += completed - before_sync
+            timing['sleep_seconds'] += time.monotonic() - completed
+
+        self.hooks.callback(module.register_forward_pre_hook(begin).remove)
+        self.hooks.callback(module.register_forward_hook(finish).remove)
+
+    def watch_diffusion(self, model):
+        names = {'ModulatedSparseTransformerCrossBlock', 'ModulatedTransformerCrossBlock'}
+        blocks = [module for module in model.modules() if type(module).__name__ in names]
+        if not blocks:
+            raise RuntimeError('The installed Pixal3D model has no supported interactive sampling blocks.')
+        for block in blocks:
+            self.watch(block, 'transformer')
+        print(f'Interactive compute: pacing {len(blocks)} Pixal3D transformer blocks.', flush=True)
 
 
 def build_multiview_conditioning(torch, vision, images, matrices, fov, scale, view_count):
@@ -243,6 +282,13 @@ def build_multiview_conditioning(torch, vision, images, matrices, fov, scale, vi
 
 def generate_source(torch, job, views, options, sampling, status, reviewed=False, *, single_image=False,
                     geometry_only=False):
+    scheduling = InteractivePacing(torch, job) if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') == '1' else nullcontext()
+    with scheduling as pacing:
+        return _generate_source(torch, job, views, options, sampling, status, reviewed, single_image, geometry_only,
+                                pacing)
+
+
+def _generate_source(torch, job, views, options, sampling, status, reviewed, single_image, geometry_only, pacing):
     import comfy.clip_vision
     import comfy.model_management as mm
     import comfy.sd
@@ -291,6 +337,10 @@ def generate_source(torch, job, views, options, sampling, status, reviewed=False
                    for view, hash_value, angle, matrix in zip(views, fingerprints, fov.tolist(), matrices.tolist(), strict=True)]
     status('running', 'Encoding Pixal3D reference views', 12)
     vision = comfy.clip_vision.load(model_file('clip_vision/dino_v3_L_naf_fp32.safetensors'))
+    if pacing is not None:
+        pacing.watch(vision.model, 'dino')
+        if vision.naf is not None:
+            pacing.watch(vision.naf.model, 'naf')
     if single_image:
         positive, negative = _build_pixal3d_conditioning(vision, images, matrices, fov, scale).result
     else:
@@ -306,7 +356,8 @@ def generate_source(torch, job, views, options, sampling, status, reviewed=False
     )
     if model is None:
         raise RuntimeError('The installed Pixal3D checkpoint could not be loaded.')
-    pace_interactive_sampling(torch, model.model.diffusion_model)
+    if pacing is not None:
+        pacing.watch_diffusion(model.model.diffusion_model)
     shape_vae = vae('trellis_2_shape_vae_bf16.safetensors')
 
     status('running', 'Building Pixal3D volume', 28)
@@ -387,6 +438,57 @@ def check_runtime(single_image=False):
     print('Pixal3D runtime imports verified on ' + torch.cuda.get_device_name(), flush=True)
 
 
+GEOMETRY_CHECKPOINT_MARKER = '.capture-native-geometry'
+GEOMETRY_CHECKPOINT_MAX_BYTES = 100_000_000
+
+
+def save_geometry_checkpoint(job, stage, vertices, faces):
+    """Optionally keep geometry arrays for one locally selected job, outside its output folder."""
+    marker = job / GEOMETRY_CHECKPOINT_MARKER
+    pending = None
+    try:
+        if marker.is_symlink() or not marker.is_file():
+            return None
+        if (job.resolve() != job or not re.fullmatch(r'[a-f0-9]{32}', job.name)
+                or stage not in ('pixal3d-decoded', 'native-surface') or marker.stat().st_size > 4096):
+            raise ValueError('Invalid geometry checkpoint marker or job.')
+        destination = Path(marker.read_text(encoding='utf-8-sig').strip())
+        if (not destination.is_absolute() or destination.resolve() != destination or not destination.is_dir()
+                or destination.is_relative_to(job) or job.is_relative_to(destination)):
+            raise ValueError('Choose an existing absolute diagnostics directory outside the job.')
+
+        import numpy as np
+
+        positions, indices = np.asarray(vertices), np.asarray(faces)
+        if (positions.ndim != 2 or positions.shape[1] != 3 or not len(positions) or not np.issubdtype(positions.dtype, np.floating)
+                or indices.ndim != 2 or indices.shape[1] != 3 or not len(indices) or not np.issubdtype(indices.dtype, np.integer)):
+            raise ValueError('Expected vertex positions and triangle indices.')
+        size = (positions.size + indices.size) * 4
+        if size >= GEOMETRY_CHECKPOINT_MAX_BYTES:
+            raise ValueError('The geometry checkpoint exceeds 100 MB.')
+        folder = destination / job.name
+        if folder.resolve() != folder:
+            raise ValueError('The geometry checkpoint folder cannot be a link.')
+        folder.mkdir(exist_ok=True)
+        target = folder / (stage + '.npz')
+        with NamedTemporaryFile(dir=folder, suffix='.npz', delete=False) as stream:
+            pending = Path(stream.name)
+            np.savez(stream, vertices=positions.astype(np.float32, copy=False),
+                     faces=indices.astype(np.int32, copy=False))
+        if pending.stat().st_size > GEOMETRY_CHECKPOINT_MAX_BYTES:
+            raise ValueError('The geometry checkpoint exceeds 100 MB.')
+        os.replace(pending, target)
+        print(f'Saved geometry diagnostic {stage}.npz ({target.stat().st_size} bytes).', flush=True)
+        return target
+    except (OSError, ValueError, MemoryError) as error:
+        print(f'Could not save geometry diagnostic {stage}: {error}', flush=True)
+        return None
+    finally:
+        if pending is not None:
+            with suppress(OSError):
+                pending.unlink(missing_ok=True)
+
+
 def run_geometry_job(job, request, output):
     """Run only the standalone Pixal3D geometry cascade for a native workflow."""
     settings = json.loads(request.read_text(encoding='utf-8'))
@@ -408,7 +510,9 @@ def run_geometry_job(job, request, output):
         geometry, _ = generate_source(torch, job, views, options, sampling, report,
                                       reviewed='reference_edits' in settings, geometry_only=True)
     report('running', 'Saving decoded Pixal3D geometry', 96)
-    np.savez(output, vertices=geometry['vertices'].numpy(), faces=geometry['faces'].numpy())
+    vertices, faces = geometry['vertices'].numpy(), geometry['faces'].numpy()
+    np.savez(output, vertices=vertices, faces=faces)
+    save_geometry_checkpoint(job, 'pixal3d-decoded', vertices, faces)
     report('running', 'Pixal3D multi-view geometry ready', 100)
 
 
@@ -434,7 +538,7 @@ def run_job():
         import torch
         from api_spz.core.state_manage import _apply_patches
 
-        torch.set_num_threads(6)
+        torch.set_num_threads(4 if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') == '1' else 6)
         if not torch.cuda.is_available():
             raise RuntimeError('CUDA is unavailable in this environment.')
         configure_attention(torch)

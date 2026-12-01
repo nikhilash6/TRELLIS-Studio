@@ -1,7 +1,7 @@
 """Run the Character 05 UltraTex bridge using installed native operators and weights."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from hashlib import file_digest, sha256
 from pathlib import Path
 from types import SimpleNamespace
@@ -54,6 +54,53 @@ def verify_model_assets(root):
 
 
 @contextmanager
+def _interactive_cpu_budget():
+    if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') != '1':
+        yield
+        return
+
+    from threadpoolctl import threadpool_info, threadpool_limits
+    from utx_graphics import cpu
+
+    processors = getattr(os, 'process_cpu_count', os.cpu_count)() or 1
+    budget = min(4, processors)
+    keys = ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS',
+            'NUMEXPR_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS')
+    saved_env = {key: os.environ.get(key) for key in keys}
+    saved_threads = torch.get_num_threads()
+    saved_configure, saved_workers = cpu.configure_cpu, cpu.parallel_workers
+
+    with ExitStack() as pools:
+        def configure_cpu():
+            # Refresh the limit for math libraries loaded since the first pass.
+            pools.enter_context(threadpool_limits(limits=budget))
+            if torch.get_num_threads() != budget:
+                torch.set_num_threads(budget)
+            return {'logical_processors': processors, 'torch_threads': torch.get_num_threads(),
+                    'native_pools': [{key: pool.get(key) for key in ('internal_api', 'prefix', 'num_threads')}
+                                     for pool in threadpool_info()]}
+
+        try:
+            for key in keys:
+                os.environ[key] = str(budget)
+            configure_cpu()
+            cpu.configure_cpu = configure_cpu
+            cpu.parallel_workers = lambda: min(budget, saved_workers())
+            yield
+        finally:
+            try:
+                if torch.get_num_threads() != saved_threads:
+                    torch.set_num_threads(saved_threads)
+            finally:
+                cpu.configure_cpu, cpu.parallel_workers = saved_configure, saved_workers
+                for key, value in saved_env.items():
+                    if value is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = value
+
+
+@contextmanager
 def runtime_ops(cancelled):
     """Bind cancellation and CUDA device selection for the standalone core."""
     from utx_graphics import bake, conditions, fastbake, guidance, render, runtime
@@ -70,7 +117,8 @@ def runtime_ops(cancelled):
 
     fastbake.choose_device = choose_device
     try:
-        yield
+        with _interactive_cpu_budget():
+            yield
     finally:
         for module, original in zip(modules, saved, strict=True):
             module.interrupt = original
@@ -350,6 +398,31 @@ def sampling_budget(policy, pack, text, device, emit):
         raise ValueError('UltraTex exceeds the requested GPU budget. Lower the view resolution or reserved headroom.')
 
 
+def _vae_phase(vae, phase, device):
+    """Keep only the VAE component used by this phase on the GPU.
+
+    Diffusion uses neither half of the VAE. Retiring inactive weights and the
+    previous phase's free CUDA blocks first avoids spilling them to system RAM
+    while FLUX materializes its quantized layers. Device transfers preserve the
+    checkpoint dtype, parameters and sampling recipe.
+    """
+    if phase not in ('encode', 'sample', 'decode'):
+        raise ValueError('Unknown UltraTex VAE phase.')
+    if phase != 'encode':
+        vae.encoder.to('cpu')
+    if phase != 'decode':
+        vae.decoder.to('cpu')
+    if phase == 'sample':
+        vae.bn.to('cpu')
+    torch.cuda.empty_cache()
+    if phase == 'encode':
+        vae.encoder.to(device)
+    elif phase == 'decode':
+        vae.decoder.to(device)
+    if phase != 'sample':
+        vae.bn.to(device)
+
+
 def run_character05_texture(source_glb, source_image, foreground_mask, output_glb, work_dir, *, assets, options=None,
                             progress=None, cancelled=None):
     """Execute Character 05's two UltraTex branches without its graph host."""
@@ -402,7 +475,7 @@ def run_character05_texture(source_glb, source_image, foreground_mask, output_gl
         del qwen, embedding
         torch.cuda.empty_cache()
         emit('Loading the UltraTex VAE')
-        vae = load_flux_texture_vae(assets, vae_source, device=device, dtype=torch.bfloat16)
+        vae = load_flux_texture_vae(assets, vae_source, device='cpu', dtype=torch.bfloat16)
         keep_branch = None
         flux = None
         try:
@@ -411,15 +484,21 @@ def run_character05_texture(source_glb, source_image, foreground_mask, output_gl
                 emit(f'Preparing {view_pass.task} at {view_pass.yaw:g} degrees')
                 setup = setups[view_pass.task]
                 buffers = setup.gbuffers[int(view_pass.yaw > 0)]
+                if keep_branch != view_pass.task:
+                    # The previous branch's CPU LoRA and mmap are not needed
+                    # while encoding the new branch's conditions.
+                    del flux
+                    flux = None
+                _vae_phase(vae, 'encode', device)
                 initial = keep = None
                 if view_pass.use_reprojected_init:
                     initial, keep = guided_views(setup, rendered['albedo'][0], buffers)
                 conditions = encode_conditions(vae, setup, buffers, cancelled, initial, keep)
                 del initial, keep
                 pack, _ = build_tokens(conditions, setup.runtime)
+                _vae_phase(vae, 'sample', device)
                 if keep_branch != view_pass.task:
                     emit(f'Loading the UltraTex {view_pass.task} diffusion model')
-                    del flux
                     flux = load_klein_gguf(assets, flux_source, gguf_dequant, view_pass.task,
                                           device=device, dtype=torch.bfloat16, lora_strength=view_pass.lora_strength,
                                           token_chunk=setup.runtime.token_chunk)
@@ -429,7 +508,10 @@ def run_character05_texture(source_glb, source_image, foreground_mask, output_gl
                 flux_source._SPARSE_ATTENTION = UltraTexAttention(view_pass.sparse_retention)
                 values = sample_pass(flux, pack, text, negative, view_pass, device=device, cancelled=cancelled,
                                      emit_step=lambda i, n: emit(f'{view_pass.task} {view_pass.yaw:g} degrees, step {i}/{n}'))
+                _vae_phase(vae, 'decode', device)
                 rendered[view_pass.task].append(decode_views(vae, pack, values, setup.runtime, view_pass, cancelled))
+                del values, pack, conditions
+                _vae_phase(vae, 'sample', device)
         finally:
             flux_source._SPARSE_ATTENTION = None
         del flux, vae

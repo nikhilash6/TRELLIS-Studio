@@ -694,6 +694,7 @@ def finish_character_mesh(root, toolkit, cumesh_directory, blender, comfy_source
     started = time.perf_counter()
     donor = trim_surface(toolkit, blender, work / 'lod-donor', vertices, faces, game_mesh=False,
                          with_attributes=True, options=options)
+    del vertices, faces
     progress('Reducing the game mesh with LODTailor')
     low = trim_surface(toolkit, blender, work / 'lod-game', donor['vertices'], donor['faces'], game_mesh=True,
                        vertex_colors=donor['vertex_colors'], with_attributes=True, options=options)

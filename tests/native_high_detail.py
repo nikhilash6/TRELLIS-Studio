@@ -43,14 +43,20 @@ class HighDetailSettingsTests(unittest.TestCase):
                 candidate.write_bytes(b'ultratex')
                 return {'engine': 'test UltraTex'}
 
+            def build_donor(ref, donor, work, stages, config_path, pixal_multiview, progress):
+                self.assertIsNone(config_path)
+                return native._run_stages(ref, donor, work, stages, {}, progress, 0.,
+                                          pixal_multiview=pixal_multiview)
+
             events.parallel_mask.side_effect = parallel_mask
             events.ultratex.side_effect = apply_ultratex
             torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True), inference_mode=nullcontext)
             options = {'25': {'texture_method': 'ultratex', 'ultratex_size': 4096, 'use_custom_normals': True}}
             with (patch.dict(sys.modules, {'torch': torch, 'trimesh': SimpleNamespace()}),
-                  patch.object(native, 'perf_counter', side_effect=[0., 12., 30.]),
+                  patch.object(native, 'perf_counter', side_effect=[0., 6., 12., 30.]),
                   patch.object(native, 'ultratex_status', return_value={'available': True}),
                   patch.object(native, '_runtime', return_value={}), patch.object(native, '_configure'),
+                  patch.object(native, '_isolated_ultratex_donor', side_effect=build_donor),
                   patch.object(native, '_prepare_image'), patch.object(native, '_load_model'),
                   patch.object(native, '_generate', events.geometry), patch.object(native, '_refine'),
                   patch.object(native, '_repair', return_value=surface), patch.object(native, '_reset_cuda'),
@@ -70,6 +76,50 @@ class HighDetailSettingsTests(unittest.TestCase):
             self.assertEqual((receipt['texture_method'], receipt['texture_size']), ('ultratex', 4096))
             self.assertEqual(output.read_bytes(), b'ultratex')
             self.assertCountEqual(root.iterdir(), [reference, output])
+
+    def test_isolated_donor_relays_progress_waits_and_rejects_failed_output(self):
+        import psutil
+
+        script = '''
+import json, os, sys, time
+from pathlib import Path
+flag, request, receipt = sys.argv[1:]
+assert flag == '--ultratex-donor'
+options = json.loads(Path(request).read_text(encoding='utf-8'))
+assert options['stages']['25']['ultratex_size'] == 4096
+assert options['pixal_multiview']['seed'] == 22
+print('DONOR_PROGRESS ' + json.dumps(['Unwrapping the donor', 90]), flush=True)
+Path(options['donor']).write_bytes(b'donor')
+Path(receipt).write_text(json.dumps({'pid': os.getpid()}), encoding='utf-8')
+if options['pixal_multiview']['mode'] == 'fail':
+    sys.exit(7)
+if options['pixal_multiview']['mode'] == 'interrupt':
+    time.sleep(20)
+'''
+        for mode in ('pass', 'fail', 'interrupt'):
+            with self.subTest(mode=mode), TemporaryDirectory() as directory:
+                root = Path(directory)
+                reference, donor = root / 'reference.png', root / 'donor.glb'
+                (root / 'native_high_detail.py').write_text(script, encoding='utf-8')
+                progress = Mock()
+                if mode == 'interrupt':
+                    progress.side_effect = InterruptedError('Stop relaying the donor')
+                with patch.object(native, 'ROOT', root):
+                    def run():
+                        return native._isolated_ultratex_donor(reference, donor, root,
+                            {'25': {'ultratex_size': 4096}}, None, {'seed': 22, 'mode': mode}, progress)
+
+                    if mode == 'pass':
+                        result = run()
+                        self.assertEqual(donor.read_bytes(), b'donor')
+                        self.assertFalse(psutil.pid_exists(result['pid']))
+                    elif mode == 'fail':
+                        with self.assertRaisesRegex(RuntimeError, 'UV donor process failed'):
+                            run()
+                    else:
+                        with self.assertRaisesRegex(InterruptedError, 'Stop relaying the donor'):
+                            run()
+                progress.assert_called_once_with('Unwrapping the donor', 90)
 
     def test_cpu_mask_reports_elapsed_and_critical_time_separately(self):
         for ready, finished, wait, overlap in [(True, 7., 0., 5.), (False, 14., 4., 8.)]:

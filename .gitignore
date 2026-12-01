@@ -114,6 +114,7 @@
 /tests/*
 !/tests/_support.py
 !/tests/pixal3d_sampling.py
+!/tests/worker_memory.py
 !/tests/pixal3d_generation.py
 !/tests/queue_retry.py
 !/tests/presentation_turntable.py
@@ -547,8 +548,10 @@
 !/native_game_profile.py
 !/tests/native_game_profile.py
 !/tests/native_high_detail.py
+!/tests/native_ultratex_memory.py
 !/tests/import_worker_status.py
 !/tests/native_game_geometry.py
+!/tests/native_pixal_memory.py
 !/tests/workflow_topology.mjs
 !/web/workflow-graph.js
 !/web/workflow-topology.js

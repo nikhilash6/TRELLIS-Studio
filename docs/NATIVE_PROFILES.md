@@ -14,6 +14,8 @@ Use **Save a copy** to name your own **Game Asset** or **High Detail** recipe. I
 
 With **UltraTex**, High Detail prepares its foreground mask on the CPU while the geometry pipeline runs. For opaque meshes that need UVs, Studio unwraps the finished surface and sends its UVs and normals directly to UltraTex. UltraTex generates the final colour, roughness and metallic maps at the selected atlas size.
 
+High Detail completes geometry and UV preparation in a separate process that exits before UltraTex starts. This releases its model weights, CUDA context and native allocation pools at the phase boundary. During native UltraTex, only the active VAE encoder or decoder occupies GPU memory; both are offloaded during diffusion. These changes preserve the saved sampling settings, seeds, geometry and material recipe.
+
 High Detail runs in the Studio worker with an optional portable GGUF component and local model weights. The component uses the CUDA backend. The settings mark unavailable backends and inputs ignored by the upstream recipe. **High Detail (Props)** uses the earlier Studio recipe for objects.
 
 **Game Asset** takes an image through PiXal3D or TRELLIS.2 at 1536, QuadDC, WTiVo, LOD Tailor, PEC UV unwrapping and a 2K normal bake. UltraTex generates twelve colour views and six metal/roughness views by default. The target is 12,000 triangles. Advanced controls include reference framing, shape sampling, reconstruction, UVs, normal baking, and UltraTex settings for prompts, views, atlas and memory. Component names and options specific to the original graph host show the values required by the installed native runtime.
@@ -31,6 +33,8 @@ Select **TRELLIS.2 image-to-3D**, then **High Detail and Game Asset**. After you
 ## Runtime configuration
 
 Studio reports the availability of each locally verified engine and texture method in the profile picker. The following files describe the native runtimes for diagnostics or manual installation.
+
+On Windows, `"interactive_compute": true` in `config/runtime.json` enables background CPU/GPU scheduling and four-thread CPU budgets for generation workers. PiXal3D also yields between complete diffusion blocks and DINO/NAF image passes. This trades generation time for desktop responsiveness while keeping the saved recipe and seeds. Each interactive PiXal3D run records aggregated work and pause durations in `pixal3d-interactive.json` in its job folder.
 
 ### High Detail geometry
 
