@@ -5,7 +5,7 @@ import socket
 import sys
 from threading import Thread
 import time
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import requests
 import uvicorn
@@ -21,6 +21,23 @@ def run():
     with isolated_workspace('queue-retry'):
         import app
         from generation_options import TRIANGLE_MAX
+        import psutil
+
+        previous_worker = Mock(pid=73)
+        previous_worker.poll.return_value = None
+        child_process = Mock()
+        worker_tree = Mock()
+        worker_tree.children.return_value = [child_process]
+        with patch.object(app, 'PROCESS', previous_worker), patch.object(app, 'ACTIVE', None), patch.object(
+                psutil, 'Process', return_value=worker_tree), patch.object(psutil, 'wait_procs', side_effect=[
+                    ([], [child_process]), ([child_process], []),
+                ]) as waits:
+            app.stop_worker()
+        worker_tree.children.assert_called_once_with(recursive=True)
+        previous_worker.wait.assert_called_once_with(timeout=8)
+        child_process.terminate.assert_called_once()
+        child_process.kill.assert_called_once()
+        assert waits.call_args_list[1].args == ([child_process],)
 
         app.generation_capabilities = lambda: ([512, 1024], [1024, 2048])
         app.pixal3d_runtime_status = lambda root: {

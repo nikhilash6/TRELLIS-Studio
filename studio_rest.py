@@ -12,6 +12,7 @@ from api_contract import *
 from studio_workspace import read,write
 from studio_import import FORMATS,validate_glb
 from PIL import Image
+from workflow_previews import FILES as WORKFLOW_PREVIEW_FILES
 
 def install(app,g):
     root=g['ROOT'];uploads=g['STUDIO'].workspace.root/'uploads'
@@ -195,6 +196,11 @@ def install(app,g):
         reference_edits = recipe.pop('reference_edits', None)
         if reference_edits:
             recipe['reference_edits'] = json.dumps(reference_edits)
+        if 'workflow_options' in recipe:
+            try:
+                recipe['workflow_options'] = json.dumps(recipe['workflow_options'], allow_nan=False)
+            except (TypeError, ValueError) as error:
+                raise HTTPException(400, 'Invalid workflow settings.') from error
         with ExitStack() as stack:
             return accepted(await legacy('POST', '/api/generate-multiview',
                                          **recipe, **reference_files(data, stack)))
@@ -276,6 +282,7 @@ def install(app,g):
         'model.glb', 'model.stl', 'settings.json', 'result.json', 'print-report.json',
         'input.png', 'input-left.png', 'input-back.png', 'input-right.png',
         'prepared.png', 'prepared-left.png', 'prepared-back.png', 'prepared-right.png', 'conditioning.png',
+        *WORKFLOW_PREVIEW_FILES,
     ]):
         return await g['files'](identifier, filename)
 

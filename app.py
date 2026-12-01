@@ -23,7 +23,7 @@ from generation_options import (normalize_options, options_for_job, schema as ge
                                 validate_post_refinement_texturing)
 from asset_taxonomy import ASSET_TYPES, SYSTEM_TYPES, schema as taxonomy_schema
 from generation_profiles import (COMFY_INPUT_FILES, COMFY_PROFILES, STANDALONE_PROFILES, WORKFLOW_PROFILES,
-                                 DETAIL_STUDY, DENSE_MASTER_DESCRIPTION, PROPS_PROFILE, STARTUP_PROFILE, ProfileStore,
+                                 DETAIL_STUDY, DENSE_MASTER_DESCRIPTION, PROPS_PROFILE, STARTUP_PROFILE, PIXAL_MULTIVIEW_PROFILE, ProfileStore,
                                  builtin_profiles, workflow_descriptor)
 from native_workflow_options import geometry_backend as workflow_geometry, settings as workflow_settings, summary as workflow_summary
 from gpu_runtime import forward_gpu_to_wsl, guided_install, select_gpu
@@ -37,6 +37,7 @@ from reference_preparation import (BackgroundRemovalError, PREPARED_VIEWS, parse
 from rig_refinement_api import KIND as RIG_REFINEMENT
 from wtivo_runtime import wtivo_capability
 from hi3d_runtime import hi3d_status
+from workflow_previews import FILES as WORKFLOW_PREVIEW_FILES, available_previews
 
 ROOT = Path(__file__).resolve().parent
 PIXAL_CHARACTER_PROFILE = dict(id='character_pixal', name='Character · Pixal3D',
@@ -98,7 +99,9 @@ EXPORT_ROOT = Path(WORKSPACE_CONFIG.get('exports', workspace_environment.get('TR
 RIG_PILOT = Path(workspace_environment.get('TRELLIS_RIG_PILOT_DIR', str(ROOT / 'UniRig' / 'tests' / 'tira' / 'delivery'))).resolve()
 
 def stop_worker():
-    if PROCESS is None or PROCESS.poll() is not None: return
+    process = PROCESS
+    if process is None or process.poll() is not None:
+        return
     import psutil
     if ACTIVE and 'STUDIO' in globals():
         from generated_animation_runtime import stop_generation_runtime
@@ -114,18 +117,32 @@ def stop_worker():
                 config=json.loads(config_path.read_text(encoding='utf-8-sig')) if config_path.exists() else {}
                 if pid>1 and (os.name=='nt' or (os.getpgid(pid)==pid and b'run-model.sh' in open(f'/proc/{pid}/cmdline','rb').read())): subprocess.run([*(['wsl.exe','-d',config.get('wsl_distribution','Ubuntu-22.04'),'--'] if os.name=='nt' else []),'kill','-TERM','--','-'+str(pid)],timeout=8,capture_output=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             except (OSError,ValueError,subprocess.TimeoutExpired): pass
-    try: children = psutil.Process(PROCESS.pid).children(recursive=True)
-    except psutil.NoSuchProcess: children = []
+    try:
+        children = psutil.Process(process.pid).children(recursive=True)
+    except psutil.NoSuchProcess:
+        children = []
     for child in reversed(children):
-        try: child.terminate()
-        except psutil.NoSuchProcess: pass
-    PROCESS.terminate()
-    try: PROCESS.wait(timeout=8)
-    except subprocess.TimeoutExpired: PROCESS.kill(); PROCESS.wait()
+        try:
+            child.terminate()
+        except psutil.NoSuchProcess:
+            pass
+    try:
+        process.terminate()
+        process.wait(timeout=8)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+    except (PermissionError, ProcessLookupError):
+        if process.poll() is None:
+            raise
     _, alive = psutil.wait_procs(children, timeout=3)
     for child in alive:
-        try: child.kill()
-        except psutil.NoSuchProcess: pass
+        try:
+            child.kill()
+        except psutil.NoSuchProcess:
+            pass
+    if alive:
+        psutil.wait_procs(alive, timeout=5)
 
 @asynccontextmanager
 async def lifespan(app):
@@ -193,6 +210,22 @@ def job_record(folder):
             # Server publication follows worker exit and quota reconciliation.
             data.update(state='running', stage='Finalizing model', progress=99)
         data.update(id=folder.name, settings=settings)
+        if settings.get('engine') == 'pixal3d':
+            data['workflow_previews'] = [preview for preview in available_previews(folder)
+                                         if preview['stage'] in ('pixal3d', 'texture')]
+        elif settings.get('workflow_id') == 'high_detail_native':
+            stages = {'14': '14', '23': '23', '25': '25', 'ultratex': 'hd-ultratex'}
+            stages['texture'] = 'hd-ultratex' if settings.get('texture_method') == 'ultratex' else '25'
+            if settings.get('view_mode') == 'multi':
+                stages['pixal3d'] = 'pixal'
+            data['workflow_previews'] = []
+            for preview in available_previews(folder):
+                source_stage = preview['stage']
+                if source_stage in stages:
+                    entry = dict(preview, stage=stages[source_stage])
+                    if source_stage == 'texture':
+                        entry['group'] = 'Baked atlas'
+                    data['workflow_previews'].append(entry)
         data['media'] = (model_media(folder/'model.glb') if not finalizing and prepared_output_ready(settings, data)
                          else dict(available=False, animated=False, clips=0, bones=0))
         if data['state'] == 'done' and data['media'].get('available'):
@@ -954,10 +987,26 @@ def profile_response(profile, descriptions, availability):
         settings.update(summary)
         workflow.update(resolution=summary['resolution'], target_faces=summary['triangles'],
                         texture_size=summary['texture_size'])
-        key = (preset, summary['geometry_backend'], summary['texture_method'])
+        mode = 'multi' if settings.get('multiview_only') else 'single'
+        key = (preset, summary['geometry_backend'], summary['texture_method'], mode)
         if key not in availability:
-            availability[key] = workflow_capability(*key)
+            availability[key] = workflow_capability(*key[:3], view_mode=mode)
         workflow.update(availability[key])
+        if settings.get('multiview_only'):
+            settings['geometry_resolution'] = 1024
+            workflow['multiview_only'] = True
+            from copy import deepcopy
+            workflow['advanced'] = deepcopy(workflow['advanced'])
+            for stage in workflow['advanced']:
+                for field in stage['fields']:
+                    if profile['builtin']:
+                        field['default'] = options[stage['id']][field['name']]
+                    if stage['id'] == '44' and field['name'] == 'geometry_backend':
+                        field['default'] = 'pixal3d'
+                        field['locked'] = True
+                        for choice in field['choices']:
+                            if choice['value'] == 'pixal3d':
+                                choice.update(workflow_capability(preset, 'pixal3d', view_mode='multi'))
     elif preset == 'high_detail_native':
         material = next(stage for stage in workflow['advanced'] if stage['id'] == '25')
         defaults = {field['name']: field['default'] for field in material['fields']}
@@ -967,10 +1016,15 @@ def profile_response(profile, descriptions, availability):
     return {**profile, 'settings': settings, 'workflow': workflow}
 
 
-def workflow_capability(profile_id, backend=None, texture_method=None):
+def workflow_capability(profile_id, backend=None, texture_method=None, *, view_mode='single'):
     if profile_id == 'high_detail_native':
         from native_high_detail import TRELLIS_GEOMETRY, runtime_status, ultratex_status
-        capability = runtime_status(geometry_backend=backend or TRELLIS_GEOMETRY)
+        if view_mode == 'multi':
+            pixal = pixal3d_capabilities()
+            if not pixal['ready']:
+                return dict(available=False, reason=pixal['message'])
+        runtime_options = {'view_mode': 'multi'} if view_mode == 'multi' else {}
+        capability = runtime_status(geometry_backend=backend or TRELLIS_GEOMETRY, **runtime_options)
         if capability['available'] and texture_method == 'ultratex':
             return ultratex_status()
         return capability
@@ -1000,10 +1054,15 @@ def workflow_advanced_capabilities(profile_id, stages):
     return stages
 
 
-def require_workflow_options(profile_id, options):
+def require_workflow_options(profile_id, options, *, view_mode='single'):
     backend = workflow_geometry(profile_id, options)
     texture_method = options['25']['texture_method'] if profile_id == 'high_detail_native' else None
-    capability = workflow_capability(profile_id, backend, texture_method)
+    if view_mode == 'multi':
+        if profile_id != 'high_detail_native' or backend != 'pixal3d':
+            raise HTTPException(400, 'Multi-view requires a High Detail copy with PiXal3D geometry.')
+        capability = workflow_capability(profile_id, backend, texture_method, view_mode='multi')
+    else:
+        capability = workflow_capability(profile_id, backend, texture_method)
     if not capability['available']:
         raise HTTPException(503, capability['reason'])
     if profile_id == 'high_detail_native' and backend == 'pixal3d':
@@ -1024,7 +1083,7 @@ def new_workflow_options(profile_id, overrides, *, saved=None):
 
 
 async def save_profile(request, identifier=None):
-    if identifier in GENERATION_PRESETS or identifier in WORKFLOW_PROFILES or identifier == DETAIL_STUDY:
+    if identifier in GENERATION_PRESETS or identifier in WORKFLOW_PROFILES or identifier in (DETAIL_STUDY, PIXAL_MULTIVIEW_PROFILE):
         raise HTTPException(403, 'This built-in profile is protected. Save a custom copy instead.')
     async with LOCK:
         try:
@@ -1044,7 +1103,7 @@ async def update_profile(identifier: str, request: Request):
 
 @app.delete('/api/profiles/{identifier}')
 async def delete_profile(identifier: str):
-    if identifier in GENERATION_PRESETS or identifier in WORKFLOW_PROFILES or identifier == DETAIL_STUDY:
+    if identifier in GENERATION_PRESETS or identifier in WORKFLOW_PROFILES or identifier in (DETAIL_STUDY, PIXAL_MULTIVIEW_PROFILE):
         raise HTTPException(403, 'This built-in profile is protected.')
     async with LOCK:
         try:
@@ -1432,6 +1491,11 @@ async def reference_sources(uploads, engine):
     return sources
 
 
+def multiview_cameras(sources, side_angle):
+    azimuths = dict(front=0, left=side_angle, back=180, right=-side_angle)
+    return [dict(role=role, azimuth=azimuths[role], file=VIEW_FILES[role]) for role in sources]
+
+
 async def prepare_reference_uploads(sources, raw_edits, engine, remove_bg):
     try:
         edits = parse_reference_edits(raw_edits, sources)
@@ -1517,6 +1581,7 @@ async def generate_multiview(
     asset_type: Annotated[str, Form()] = 'humanoid',
     master_finishing: Annotated[str | None, Form()] = None,
     texture_method: Annotated[str | None, Form()] = None,
+    workflow_options: Annotated[str, Form()] = '',
 ):
     profile = next((p for p in PIXAL_PROFILES if p['id'] == profile_id), None)
     if profile is None:
@@ -1526,12 +1591,38 @@ async def generate_multiview(
             raise HTTPException(422, str(error)) from error
         if saved_profile is None:
             raise HTTPException(400, 'Unknown generation profile. Choose a profile advertised by Studio.')
-        if saved_profile['settings']['preset'] in WORKFLOW_PROFILES:
-            raise HTTPException(400, 'This profile uses one reference image.')
+        saved_recipe = saved_profile['settings']
+        if saved_recipe['preset'] in WORKFLOW_PROFILES:
+            if (saved_recipe['preset'] != 'high_detail_native'
+                    or (saved_profile['builtin'] and saved_profile['id'] != PIXAL_MULTIVIEW_PROFILE)):
+                raise HTTPException(400, 'Choose High Detail · Pixal3D Multi-view or a saved High Detail copy with Pixal3D geometry.')
+            if (preset not in ('', 'high_detail_native') or triangles or texture_size or texture_method is not None
+                    or keep_finishing_source is not None or any((repair_surface, hd_reconstruction, reproject_face,
+                                                                master_finishing))):
+                raise HTTPException(400, 'Use the saved workflow settings for the selected High Detail copy.')
+            if side_angle not in (40, 90) or not 0 <= seed <= 2147483647:
+                raise HTTPException(400, 'Invalid Pixal3D Multi-view settings.')
+            if not any((left_image, back_image, right_image)):
+                raise HTTPException(400, 'Add at least one side or back image to the front view.')
+            try:
+                if len(workflow_options) > 26000:
+                    raise ValueError('Workflow settings are too large.')
+                overrides = json.loads(workflow_options) if workflow_options else {}
+                options = workflow_settings('high_detail_native', overrides, saved=saved_recipe['workflow_options'])
+            except (ValueError, TypeError, OverflowError) as error:
+                raise HTTPException(400, str(error)) from error
+            return await generate_workflow(
+                image, 'high_detail_native', options=options, name=name, height_m=height_m, asset_type=asset_type,
+                reference_prompt=reference_prompt, parent_id=parent_id, queue_only=True, queue_priority=queue_priority,
+                queue_hold=False, profile=saved_profile, extra_views=(left_image, back_image, right_image),
+                side_angle=side_angle, seed=seed, reference_edits=reference_edits,
+            )
         profile = dict(saved_profile['settings'], id=saved_profile['id'], name=saved_profile['name'],
                        keep_finishing_source=saved_profile.get('keep_finishing_source', False))
         profile.pop('master_finishing', None)
         profile.pop('retexture_after_refinement', None)
+    if workflow_options:
+        raise HTTPException(400, 'Choose a native High Detail multi-view profile for workflow settings.')
     preset = preset or profile.get('preset', profile['id'])
     if preset == FIGURE_MASTER:
         raise HTTPException(400, 'Figure Master uses TRELLIS.2 Single image. Choose another profile for Pixal3D.')
@@ -1571,8 +1662,7 @@ async def generate_multiview(
         raise HTTPException(503, runtime['face_projection']['message'])
     require_create_master_finishing(master_finishing)
     sources = await reference_sources((image, left_image, back_image, right_image), 'pixal3d')
-    azimuths = dict(front=0, left=side_angle, back=180, right=-side_angle)
-    views = [dict(role=role, azimuth=azimuths[role], file=VIEW_FILES[role]) for role in sources]
+    views = multiview_cameras(sources, side_angle)
     if reference_edits:
         edits, _, frames = await prepare_reference_uploads(sources, reference_edits, 'pixal3d', True)
     else:
@@ -1582,6 +1672,8 @@ async def generate_multiview(
         generation_options['mesh_mode'] = 'direct'
     elif preset == DENSE_MASTER:
         generation_options.update(DENSE_MASTER_FINISHING)
+    elif preset == PROPS_PROFILE:
+        generation_options.update(profile.get('pixal3d_multiview_sampling', {}))
     safe_name = re.sub(r'[^A-Za-z0-9_-]+', '-', name.strip()).strip('-')[:50] or 'Character'
     settings = dict(name=safe_name, engine='pixal3d', preset=preset, view_mode='multi',
                     texture_method=texture_method,
@@ -1639,11 +1731,17 @@ async def generate_multiview(
 
 
 async def generate_workflow(image, workflow_id, *, options, name, height_m, asset_type, reference_prompt,
-                            parent_id, queue_only, queue_priority, queue_hold, profile=None):
+                            parent_id, queue_only, queue_priority, queue_hold, profile=None, extra_views=(),
+                            side_angle=40, seed=42, reference_edits=''):
+    if profile and profile.get('settings', {}).get('multiview_only') and not any(extra_views):
+        raise HTTPException(400, 'This profile needs a front image and at least one side or back image. Use Multi-view.')
     if (not 0.01 <= height_m <= 100 or asset_type not in ASSET_TYPES or len(name) > 80
             or len(reference_prompt) > 6000 or not -2 <= queue_priority <= 2):
         raise HTTPException(400, 'Invalid generation settings.')
-    require_workflow_options(workflow_id, options)
+    if extra_views:
+        require_workflow_options(workflow_id, options, view_mode='multi')
+    else:
+        require_workflow_options(workflow_id, options)
     source, content, extension = await read_generation_image(image, restrict_formats=True, preserve_original=True)
     if source.getchannel('A').getextrema()[1] == 0:
         raise HTTPException(400, 'Image is fully transparent.')
@@ -1655,6 +1753,15 @@ async def generate_workflow(image, workflow_id, *, options, name, height_m, asse
                     pipeline_type=workflow_id, height_m=height_m, asset_type=asset_type,
                     workflow_options=options,
                     settings_version=4, created=time.time(), **workflow_summary(workflow_id, options))
+    sources = {'front': source}
+    frames = {}
+    if extra_views:
+        sources.update(await reference_sources((None, *extra_views), 'pixal3d'))
+        settings.update(view_mode='multi', views=multiview_cameras(sources, side_angle), side_angle=side_angle,
+                        seed=seed, geometry_resolution=1024, generation_options=dict(PIXAL_CHARACTER_OPTIONS))
+        if reference_edits:
+            edits, _, frames = await prepare_reference_uploads(sources, reference_edits, 'pixal3d', True)
+            settings['reference_edits'] = edits
     if parent_id:
         settings['parent_id'] = parent_id
     identifier = uuid.uuid4().hex
@@ -1667,7 +1774,10 @@ async def generate_workflow(image, workflow_id, *, options, name, height_m, asse
         with TemporaryDirectory(prefix='.workflow-generation-', dir=OUTPUT) as staging:
             staged = Path(staging)
             (staged / filename).write_bytes(content)
-            source.save(staged / 'input.png')
+            for role, reference in sources.items():
+                reference.save(staged / VIEW_FILES[role])
+            for role, frame in frames.items():
+                frame.save(staged / PREPARED_VIEWS[role])
             write_json(staged / 'settings.json', settings)
             write_json(staged / 'metadata.json', dict(display_name=name.strip() or safe_name,
                        reference_prompt=reference_prompt.strip(), review_state='review', favorite=False, tags=[]))
@@ -1705,7 +1815,7 @@ async def generate(image: UploadFile = File(...), name: str = Form('Object'), pr
     if WORKSPACE_CONFIG:
         queue_only = True
     profile = None
-    if profile_id.startswith('user_'):
+    if profile_id.startswith('user_') or profile_id == PIXAL_MULTIVIEW_PROFILE:
         try: profile = next((p for p in PROFILES.list() if p['id'] == profile_id), None)
         except ValueError as error: raise HTTPException(422, str(error)) from error
         if profile is None: raise HTTPException(400, 'Profile not found; reload profiles.')
@@ -1943,7 +2053,7 @@ async def cancel(identifier: str):
                 await asyncio.to_thread(discard_outputs, folder)
             if record['settings'].get('workflow_id') in WORKFLOW_PROFILES:
                 for child in folder.iterdir():
-                    if (re.fullmatch(r'\.workflow-result-[a-z0-9_]{8}', child.name)
+                    if (re.fullmatch(r'\.(?:workflow-result|high-detail-pixal)-[a-z0-9_]{8}', child.name)
                             and child.is_dir() and child.resolve() == child):
                         await asyncio.to_thread(shutil.rmtree, child, ignore_errors=True)
             previous = read_workspace_json(folder / 'status.json', {})
@@ -2025,7 +2135,9 @@ async def files(identifier: str, filename: str):
         name=json.loads((folder/'settings.json').read_text(encoding='utf-8'))['name']
         return FileResponse(folder/'Blender.zip',filename='TRELLIS-'+name+'-Blender.zip',media_type='application/zip',
                             background=BackgroundTask(EXPORTING.discard,identifier))
-    if filename not in (*REFERENCE_FILES,*PREPARED_VIEWS.values(),*COMFY_INPUT_FILES,'conditioning.png','model.glb','model.stl','print-report.json','Unity.zip','Blender.zip','settings.json','result.json','heightmap.png','heightmap.raw','original.glb','original.fbx','original.obj','original.stl','original.ply') or not (folder / filename).exists():
+    if filename not in (*REFERENCE_FILES,*PREPARED_VIEWS.values(),*COMFY_INPUT_FILES,*WORKFLOW_PREVIEW_FILES,'conditioning.png','model.glb','model.stl','print-report.json','Unity.zip','Blender.zip','settings.json','result.json','heightmap.png','heightmap.raw','original.glb','original.fbx','original.obj','original.stl','original.ply') or not (folder / filename).exists():
+        raise HTTPException(404)
+    if filename in WORKFLOW_PREVIEW_FILES and (folder / filename).is_symlink():
         raise HTTPException(404)
     settings = json.loads((folder/'settings.json').read_text(encoding='utf-8'))
     if filename in COMFY_INPUT_FILES and (settings.get('workflow_id') not in WORKFLOW_PROFILES

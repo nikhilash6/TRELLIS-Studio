@@ -47,8 +47,8 @@ const svg = name => document.createElementNS('http://www.w3.org/2000/svg', name)
 const openGraphs = new WeakMap();
 const phaseNames = {reference: 'Reference', geometry: 'Geometry', mesh: 'Mesh finishing', texture: 'Texturing', output: 'Output'};
 
-function graphNode(stage, type, renderFields, monitor) {
-  const editable = stage.fields?.length > 0;
+function graphNode(stage, type, renderFields, monitor, media) {
+  const editable = stage.fields?.length > 0 || Boolean(media);
   const card = el(editable ? 'details' : 'section', 'workflow-graph-node');
   card.dataset.node = stage.id;
   card.dataset.type = type;
@@ -64,16 +64,19 @@ function graphNode(stage, type, renderFields, monitor) {
     stamp.hidden = true;
     label.append(stamp);
   }
-  head.append(icon(glyphs[type]), label, inlet, outlet);
+  head.append(icon(glyphs[type]), label);
+  if (media) head.append(media.marker);
+  head.append(inlet, outlet);
   card.append(head);
   if (editable) {
-    card.append(renderFields(stage));
+    if (media) card.append(media.element);
+    if (stage.fields?.length) card.append(renderFields(stage));
     card.open = stage.open ?? ['12','17','25','312','3','335','358'].includes(stage.id);
   }
   return {stage, card, inlet, outlet, stamp};
 }
 
-export function createWorkflowGraph(workspace, groups, profileName, renderFields, topology, {monitor = false} = {}) {
+export function createWorkflowGraph(workspace, groups, profileName, renderFields, topology, {monitor = false, media} = {}) {
   const graph = workflowTopology(groups.flatMap(group => group.stages), topology);
   const groupTypes = new Map(groups.flatMap(group => group.stages.map(stage => [stage.id, group.type])));
   const opener = el('button', 'secondary workflow-graph-open');
@@ -89,7 +92,7 @@ export function createWorkflowGraph(workspace, groups, profileName, renderFields
   const viewport = el('div', 'workflow-graph-viewport');
   viewport.tabIndex = 0;
   viewport.setAttribute('aria-label', 'Workflow stages');
-  viewport.setAttribute('aria-description', monitor ? 'Drag to pan, scroll to zoom, and expand a node to inspect its saved settings.' :
+  viewport.setAttribute('aria-description', monitor ? 'Drag to pan, scroll to zoom, and expand a node to inspect previews and saved settings.' :
     'Drag to pan, scroll to zoom, and expand a node to edit its values.');
   const flow = el('div', 'workflow-graph-flow');
   const lines = svg('svg');
@@ -111,7 +114,7 @@ export function createWorkflowGraph(workspace, groups, profileName, renderFields
     for (const id of column) {
       const stage = graph.nodes.get(id);
       const type = stage.type || groupTypes.get(id) || 'geometry';
-      const node = graphNode(stage, type, renderFields, monitor);
+      const node = graphNode(stage, type, renderFields, monitor, media?.mount(stage));
       nodes.set(id, node);
       lane.append(node.card);
     }
@@ -293,6 +296,7 @@ export function createWorkflowGraph(workspace, groups, profileName, renderFields
   function close(restoreFocus = true) {
     if (!panel.isConnected) return;
     layout.disconnect();
+    media?.close();
     timers?.stop();
     panel.remove();
     for (const [node, inert] of underlying) node.inert = inert;
@@ -314,8 +318,9 @@ export function createWorkflowGraph(workspace, groups, profileName, renderFields
   overview.append(header, phaseNav);
   if (monitor) overview.append(run, timers.timing);
   panel.append(overview, viewport);
+  if (media) panel.append(media.dialog);
   panel.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || panel.querySelector(':popover-open')) return;
+    if (event.key !== 'Escape' || media?.dialog.open || panel.querySelector(':popover-open')) return;
     event.preventDefault();
     close();
   });

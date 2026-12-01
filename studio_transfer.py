@@ -60,7 +60,10 @@ def inspect(path):
                 if cursor in seen:raise ValueError('Cyclic model lineage.')
                 seen.add(cursor);cursor=parents[cursor]
         workspace=data.get('workspace',{});folders=workspace.get('folders',[]);views=workspace.get('views',[]);profiles=data.get('profiles',[])
-        profile_limit = MAX_CUSTOM_PROFILES + len(builtin_profiles())
+        installed_profiles = builtin_profiles()
+        native_presets = {p['id']: p['settings']['preset'] for p in installed_profiles
+                          if p['settings']['preset'] in STANDALONE_PROFILES}
+        profile_limit = MAX_CUSTOM_PROFILES + len(installed_profiles)
         if not isinstance(folders,list) or len(folders)>500 or not isinstance(views,list) or len(views)>100 or not isinstance(profiles,list) or len(profiles)>profile_limit:raise ValueError('Invalid workspace catalogue.')
         from studio_workspace import name
         catalog={f['id']:f for f in folders}
@@ -82,7 +85,8 @@ def inspect(path):
             identifier = profile.get('id')
             settings = profile['settings']
             # Built-in workflow snapshots are references to the installed recipes, not custom graph overrides.
-            if profile.get('builtin') is True and identifier in STANDALONE_PROFILES and settings.get('preset') == identifier:
+            if (profile.get('builtin') is True and identifier in native_presets
+                    and settings.get('preset') == native_presets[identifier]):
                 continue
             validate_recipe(dict(name=profile.get('name'), settings=settings))
         expected={'trellis-collection.json'}

@@ -7,12 +7,13 @@ Aero-Ex adaptations of Microsoft TRELLIS.2.
 from __future__ import annotations
 
 import gc
-from contextlib import ExitStack
 from importlib.util import find_spec
 import json
 import math
 import os
 from pathlib import Path
+import re
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -30,6 +31,7 @@ TRELLIS_GEOMETRY = 'trellis2_gguf'
 PIXAL_GEOMETRY = 'pixal3d'
 DINO_DIRECTORY = Path('facebook/dinov3-vitl16-pretrain-lvd1689m')
 ENVIRONMENT_KEYS = {'CC', 'CUDA_PATH', 'TRITON_CACHE_DIR'}
+UV_PROGRESS = re.compile(r'^\s*xatlas: (Computing charts|Packing charts|Building output meshes):\s*(\d{1,3})%')
 MODEL_FILES = (
     'pipeline.json',
     'decoders/Stage1/ss_dec_conv3d_16l8_fp16.safetensors',
@@ -123,7 +125,16 @@ def _runtime(config_path):
     return paths
 
 
-def _check_geometry_backend(backend):
+def _check_geometry_backend(backend, *, view_mode='single'):
+    if view_mode == 'multi':
+        if backend != PIXAL_GEOMETRY:
+            raise ValueError('Choose Pixal3D geometry to use multiple High Detail references.')
+        from pixal3d_runtime import runtime_status as pixal_status
+
+        status = pixal_status(ROOT)
+        if not status['ready']:
+            raise ValueError(status['message'])
+        return
     if backend == TRELLIS_GEOMETRY:
         return
     if backend != PIXAL_GEOMETRY:
@@ -137,10 +148,10 @@ def _check_geometry_backend(backend):
         raise ValueError(status['reason'] or 'The standalone Pixal3D geometry runtime is not ready.')
 
 
-def runtime_status(*, config_path=None, geometry_backend=TRELLIS_GEOMETRY):
+def runtime_status(*, config_path=None, geometry_backend=TRELLIS_GEOMETRY, view_mode='single'):
     try:
         _runtime(config_path)
-        _check_geometry_backend(geometry_backend)
+        _check_geometry_backend(geometry_backend, view_mode=view_mode)
     except ValueError as exc:
         return {'available': False, 'reason': str(exc)}
     return {'available': True, 'reason': ''}
@@ -415,6 +426,48 @@ def _generate_pixal_reference(ref, work, progress):
     )
 
 
+def _generate_pixal_multiview(work, settings, progress):
+    import numpy as np
+    from pixal3d_worker import multiview_geometry_recipe
+    from reference_preparation import PREPARED_VIEWS
+
+    views, _, sampling = multiview_geometry_recipe(settings)
+    filenames = [view['file'] for view in views]
+    if 'reference_edits' in settings:
+        filenames.extend(PREPARED_VIEWS[view['role']] for view in views)
+    if any(not (work / name).is_file() or (work / name).is_symlink() for name in filenames):
+        raise ValueError('A Pixal3D multi-view reference is missing.')
+
+    progress('Preparing the Pixal3D reference views', 8)
+    with TemporaryDirectory(prefix='.high-detail-pixal-', dir=work) as directory:
+        scratch = Path(directory)
+        request = scratch / 'request.json'
+        request.write_text(json.dumps(settings), encoding='utf-8')
+        output = scratch / 'geometry.npz'
+        command = [sys.executable, '-B', '-u', str(ROOT / 'pixal3d_worker.py'), '--geometry-only',
+                   str(work), str(request), str(output)]
+        with subprocess.Popen(command, cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, encoding='utf-8', errors='replace',
+                              env=dict(os.environ, PYTHONIOENCODING='utf-8'),
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
+            try:
+                for line in process.stdout:
+                    if line.startswith('GEOMETRY_PROGRESS '):
+                        label, percent = json.loads(line.removeprefix('GEOMETRY_PROGRESS '))
+                        progress(label, 8 + 33 * percent // 100)
+                    else:
+                        print(line, end='', flush=True)
+                if process.wait() or not output.is_file():
+                    raise RuntimeError('Pixal3D multi-view geometry failed. See the generation log.')
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+        with np.load(output, allow_pickle=False) as arrays:
+            mesh = arrays['vertices'], arrays['faces']
+    return mesh, dict(views=views, seed=settings['seed'], sampling={key: sampling[key] for key in (
+        'structure', 'shape_low', 'shape_high')}, raw_triangles=len(mesh[1]))
+
+
 def _pixal_mesh_in_trellis_frame(torch, result):
     import numpy as np
     from trellis2_gguf.representations import Mesh
@@ -558,7 +611,7 @@ def ultratex_status():
     return texture_mask_status() if texture['available'] else texture
 
 
-def _retexture_ultratex(staging, reference, destination, scratch, mask_future, atlas_size, progress):
+def _retexture_ultratex(staging, reference, destination, scratch, mask_future, atlas_size, progress, *, preview_job=None):
     from native_game_profile import texture_mesh
     from native_workflow_options import settings
 
@@ -571,14 +624,84 @@ def _retexture_ultratex(staging, reference, destination, scratch, mask_future, a
     recipe = settings('game_asset_native', {'377': {'texture_size': atlas_size}})
     candidate = scratch / 'model.glb'
     result = texture_mesh(staging, reference, scratch / 'foreground.npy', candidate, scratch / 'texture',
-                          lambda label: progress(label, 96), options=recipe)
+                          lambda label: progress(label, 96), options=recipe, preview_job=preview_job)
     result['reference_mask'] = dict(elapsed_seconds=round(seconds, 3), wait_seconds=round(critical, 3),
                                     overlap_seconds=round(seconds - critical, 3))
     os.replace(candidate, destination)
     return result
 
 
-def run_profile(image_path, output_path, job_dir, options=None, progress=None, *, config_path=None):
+def _stop_donor(process):
+    # A multi-view donor can still own the Pixal3D geometry child when an
+    # early mask error or a failed progress callback interrupts the relay.
+    import psutil
+
+    try:
+        children = psutil.Process(process.pid).children(recursive=True)
+    except psutil.NoSuchProcess:
+        children = []
+    process.kill()
+    for child in reversed(children):
+        try:
+            child.kill()
+        except psutil.NoSuchProcess:
+            pass
+    psutil.wait_procs(children, timeout=5)
+
+
+def _isolated_ultratex_donor(ref, donor, work, stages, config_path, pixal_multiview, progress):
+    """Exit the GGUF geometry process before starting the UltraTex runtime."""
+    request = donor.parent / 'donor-request.json'
+    receipt = donor.parent / 'donor-result.json'
+    request.write_text(json.dumps({
+        'ref': str(ref), 'donor': str(donor), 'work': str(work), 'stages': stages,
+        'config': str(Path(config_path or CONFIG).resolve()), 'pixal_multiview': pixal_multiview,
+    }), encoding='utf-8')
+    command = [sys.executable, '-B', '-u', str(ROOT / 'native_high_detail.py'), '--ultratex-donor',
+               str(request), str(receipt)]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, encoding='utf-8', errors='replace',
+                          env=dict(os.environ, PYTHONIOENCODING='utf-8'),
+                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
+        try:
+            uv_percentages = {}
+            for line in process.stdout:
+                if line.startswith('DONOR_PROGRESS '):
+                    label, percent = json.loads(line.removeprefix('DONOR_PROGRESS '))
+                    progress(label, percent)
+                else:
+                    print(line, end='', flush=True)
+                    if match := UV_PROGRESS.match(line):
+                        phase, value = match.groups()
+                        percentage = int(value)
+                        if uv_percentages.get(phase, -1) < percentage <= 100:
+                            uv_percentages[phase] = percentage
+                            progress(f'Unwrapping the mesh for UltraTex · {phase} ({percentage}/100)', 90)
+            if process.wait() or not donor.is_file() or not receipt.is_file():
+                raise RuntimeError('The High Detail UV donor process failed. See the generation log.')
+        finally:
+            if process.poll() is None:
+                _stop_donor(process)
+    return json.loads(receipt.read_text(encoding='utf-8'))
+
+
+def _run_ultratex_donor(request, receipt):
+    from gpu_runtime import configure_interactive_process
+
+    configure_interactive_process()
+    data = json.loads(request.read_text(encoding='utf-8'))
+
+    def report(label, percent):
+        print('DONOR_PROGRESS ' + json.dumps([label, percent]), flush=True)
+
+    result = _run_stages(Path(data['ref']), Path(data['donor']), Path(data['work']), data['stages'],
+                         _runtime(data['config']), report, perf_counter(),
+                         pixal_multiview=data['pixal_multiview'])
+    receipt.write_text(json.dumps(result), encoding='utf-8')
+
+
+def run_profile(image_path, output_path, job_dir, options=None, progress=None, *, config_path=None,
+                pixal_multiview=None):
     """Generate the native High Detail GLB inside the current job directory."""
     started = perf_counter()
     ref, destination, work = (Path(path).resolve() for path in (image_path, output_path, job_dir))
@@ -605,37 +728,54 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
     progress = progress or (lambda _label, _percent: None)
     geometry = stages['44']['geometry_backend']
     runtime = _runtime(config_path)
-    _check_geometry_backend(geometry)
+    _check_geometry_backend(geometry, view_mode='single' if pixal_multiview is None else 'multi')
     if geometry == PIXAL_GEOMETRY and stages['17'] != DEFAULTS['17']:
         raise ValueError('The first TRELLIS.2 pass settings apply only to TRELLIS.2 GGUF geometry.')
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with ExitStack() as resources:
-        scratch = mask_future = None
-        if use_ultratex:
-            from native_pixal3d import pending_texture_mask
-            # Studio cancels the process tree and removes the private result directory.
-            scratch = Path(resources.enter_context(TemporaryDirectory(prefix='.high-detail-ultratex-', dir=destination.parent)))
-            mask_future = resources.enter_context(pending_texture_mask(ref, scratch / 'foreground.npy'))
-            report = progress
+    if not use_ultratex:
+        return _run_stages(ref, destination, work, stages, runtime, progress, started, pixal_multiview=pixal_multiview)
 
-            def progress(label, percent):
+    from native_pixal3d import pending_texture_mask
+
+    # Studio cancels the process tree and removes the private result directory.
+    with TemporaryDirectory(prefix='.high-detail-ultratex-', dir=destination.parent) as directory:
+        scratch = Path(directory)
+        donor = scratch / 'donor.glb'
+        with pending_texture_mask(ref, scratch / 'foreground.npy') as mask_future:
+            def geometry_progress(label, percent):
                 if mask_future.done():
                     mask_future.result()
-                report(label, percent)
+                progress(label, percent)
 
-        return _run_stages(ref, destination, work, stages, runtime, progress, started, scratch, mask_future)
+            result = _isolated_ultratex_donor(ref, donor, work, stages, config_path, pixal_multiview, geometry_progress)
+            # Keep the environment used by the existing UltraTex launcher without
+            # loading any GGUF models or creating a CUDA context in this parent.
+            _configure(runtime, stages['44']['backend'], work)
+            result['texture'] = _retexture_ultratex(donor, ref, destination, scratch, mask_future,
+                                                   material['ultratex_size'], progress, preview_job=work)
+    from workflow_previews import BASE_COLOR_FILE, baked_color_atlas, save_preview
+
+    save_preview(work, BASE_COLOR_FILE, baked_color_atlas, destination)
+    result['elapsed_seconds'] = round(perf_counter() - started, 2)
+    return result
 
 
-def _run_stages(ref, destination, work, stages, runtime, progress, started, scratch, mask_future):
+def _run_stages(ref, destination, work, stages, runtime, progress, started, *, pixal_multiview=None):
+    from workflow_previews import (BASE_COLOR_FILE, FIRST_REPAIR_FILE, REFINED_SURFACE_FILE, UV_CHECKER_FILE,
+                                   baked_color_atlas, decoded_surface, save_preview, uv_checker)
+
     material = stages['25']
     geometry = stages['44']['geometry_backend']
-    use_ultratex = mask_future is not None
+    use_ultratex = material['texture_method'] == 'ultratex'
     use_pixal = geometry == PIXAL_GEOMETRY
     pixal_result = None
     if use_pixal:
         # Pixal3D owns its environment and unloads it before loading this worker's
-        # TRELLIS.2 dependencies. It conditions on the original reference.
-        pixal_result = _generate_pixal_reference(ref, work, progress)
+        # TRELLIS.2 dependencies. The native stages below use the front image.
+        if pixal_multiview is None:
+            pixal_result = _generate_pixal_reference(ref, work, progress)
+        else:
+            pixal_result, multiview_receipt = _generate_pixal_multiview(work, pixal_multiview, progress)
 
     _configure(runtime, stages['44']['backend'], work)
 
@@ -656,11 +796,17 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, scra
             raw = _generate(torch, pipeline, reference, stages['17'], progress)
         first = _repair(torch, raw, stages['41'], stages['11'], stages['14'], progress, start=43, pass_name='first pass')
         del raw
+        save_preview(work, FIRST_REPAIR_FILE, decoded_surface, first.vertices, first.faces)
         progress('Refining the TRELLIS.2 mesh', 56)
         refined = _refine(torch, pipeline, reference, first, stages['20'])
         del first
         surface = _repair(torch, refined, stages['42'], stages['22'], stages['23'], progress, start=72, pass_name='second pass')
         del refined
+        if (work / '.capture-native-geometry').is_file():
+            from pixal3d_worker import save_geometry_checkpoint
+
+            save_geometry_checkpoint(work, 'native-surface', surface.vertices, surface.faces)
+        save_preview(work, REFINED_SURFACE_FILE, decoded_surface, surface.vertices, surface.faces)
         if use_ultratex and material['texture_alpha_mode'] == 'OPAQUE' and getattr(surface.visual, 'uv', None) is None:
             progress('Unwrapping the mesh for UltraTex', 90)
             textured = _unwrap_for_ultratex(pipeline, surface, material)
@@ -673,6 +819,8 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, scra
         del surface, pipeline
 
     progress('Packaging the mesh and its UV atlas', 92 if use_ultratex else 97)
+    if (uvs := getattr(textured.visual, 'uv', None)) is not None:
+        save_preview(work, UV_CHECKER_FILE, uv_checker, textured.vertices, textured.faces, uvs)
     if not stages['25']['use_custom_normals']:
         textured.vertex_normals = trimesh.smoothing.get_vertices_normals(textured)
     material_sides = stages['25']['double_side_material']
@@ -680,16 +828,13 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, scra
     if material_sides is not False:
         export_options['tree_postprocessor'] = lambda tree: _material_sides(tree, material_sides is True)
     staging = destination.with_name(f'.{destination.stem}-{uuid4().hex}.glb')
-    ultratex = None
     try:
         textured.export(staging, file_type='glb', **export_options)
-        if use_ultratex:
-            _reset_cuda(torch)
-            ultratex = _retexture_ultratex(staging, ref, destination, scratch, mask_future, material['ultratex_size'], progress)
-        else:
-            os.replace(staging, destination)
+        os.replace(staging, destination)
     finally:
         staging.unlink(missing_ok=True)
+    if not use_ultratex:
+        save_preview(work, BASE_COLOR_FILE, baked_color_atlas, destination)
     provenance = (
         {'engine': 'TRELLIS.2 GGUF', 'workflow_sha256': WORKFLOW_SHA256,
          'weights_revision': WEIGHT_REVISION, 'seed': stages['17']['seed']}
@@ -705,13 +850,15 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, scra
         'texture_size': material['ultratex_size'] if use_ultratex else 0 if material['bake_on_vertices'] else material['texture_size'],
         'triangles': len(textured.faces), 'vertices': len(textured.vertices),
     }
-    if ultratex is not None:
-        output_details['texture'] = ultratex
+    if pixal_multiview is not None:
+        output_details.update(engine='Pixal3D Multi-view + TRELLIS.2 GGUF', pixal3d_multiview=multiview_receipt)
     return output_details
 
 
 
-if __name__ == '__main__':
+if __name__ == '__main__' and len(sys.argv) == 4 and sys.argv[1] == '--ultratex-donor':
+    _run_ultratex_donor(Path(sys.argv[2]), Path(sys.argv[3]))
+elif __name__ == '__main__':
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)

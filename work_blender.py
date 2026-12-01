@@ -18,6 +18,27 @@ for arm in arms:
 for action in bpy.data.actions:action.use_fake_user=True
 bpy.context.view_layer.update();scene.unit_settings.system='METRIC';scene.unit_settings.scale_length=1
 def bounds():
+    if operation=='game':
+        # A rotated local bounding box can have empty corners below the actual
+        # surface. Ground the copy from evaluated vertices, as the preview does.
+        import numpy as np
+        low=np.full(3,np.inf);high=np.full(3,-np.inf)
+        deps=bpy.context.evaluated_depsgraph_get()
+        for obj in meshes:
+            evaluated=obj.evaluated_get(deps);mesh=evaluated.to_mesh()
+            try:
+                coordinates=np.empty(len(mesh.vertices)*3,dtype=np.float32)
+                mesh.vertices.foreach_get('co',coordinates)
+                coordinates=coordinates.reshape(-1,3)
+                matrix=np.asarray(evaluated.matrix_world,dtype=np.float64)
+                for start in range(0,len(coordinates),65536):
+                    points=coordinates[start:start+65536]@matrix[:3,:3].T+matrix[:3,3]
+                    low=np.minimum(low,points.min(axis=0));high=np.maximum(high,points.max(axis=0))
+            finally:
+                evaluated.to_mesh_clear()
+        if not np.isfinite(low).all() or not np.isfinite(high).all():
+            raise ValueError('The model has no finite surface bounds.')
+        return Vector(low),Vector(high)
     points=[o.matrix_world@Vector(c) for o in meshes for c in o.bound_box];return Vector([min(v[i] for v in points) for i in range(3)]),Vector([max(v[i] for v in points) for i in range(3)])
 def triangles():return sum(len(p.vertices)-2 for o in meshes for p in o.data.polygons)
 def export(path,animations=True):

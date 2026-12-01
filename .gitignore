@@ -33,6 +33,7 @@
 !/normal_bake_blender.py
 !/normal_glb.py
 !/generation_profiles.py
+!/workflow_previews.py
 !/figure_master_repair.py
 !/collection_preview.py
 !/collection_preview_renderer.py
@@ -113,6 +114,7 @@
 /tests/*
 !/tests/_support.py
 !/tests/pixal3d_sampling.py
+!/tests/worker_memory.py
 !/tests/pixal3d_generation.py
 !/tests/queue_retry.py
 !/tests/presentation_turntable.py
@@ -352,12 +354,15 @@
 !/docs/screenshots/studio-workflow.jpg
 !/docs/screenshots/studio-animation.jpg
 !/docs/screenshots/studio-social-preview.jpg
+!/docs/screenshots/pixal3d-multiview-live-graph.png
+!/docs/RELEASE_ASSETS_NEXT.md
 !/docs/screenshots/new/
 /docs/screenshots/new/*
 !/docs/screenshots/new/01.jpg
 !/docs/screenshots/new/02.jpg
 
 !/tests/humanoid_profiles.py
+!/tests/builtin_multiview_profile.py
 !/tests/finishing_board.py
 !/tests/normal_donor.py
 !/tests/export_preflight.py
@@ -546,13 +551,21 @@
 !/native_game_profile.py
 !/tests/native_game_profile.py
 !/tests/native_high_detail.py
+!/tests/native_ultratex_memory.py
 !/tests/import_worker_status.py
 !/tests/native_game_geometry.py
+!/tests/native_pixal_memory.py
+!/orientation_copy.py
+!/tests/orientation_copy.py
 !/tests/workflow_topology.mjs
+!/tests/workflow_game_stages.mjs
+!/tests/workflow_standard_stages.mjs
+!/tests/workflow_profile_catalog.mjs
 !/web/workflow-graph.js
 !/web/workflow-topology.js
 !/web/standard-workflow-graph.js
 !/web/workflow-run.js
+!/web/workflow-visuals.js
 !/web/workflow-timings.js
 !/web/profile-history.js
 !/web/face-lineage.js
@@ -583,3 +596,4 @@
 !/docs/RELEASE_3.15.4.md
 !/docs/RELEASE_3.16.0.md
 !/docs/RELEASE_3.16.1.md
+!/docs/RELEASE_3.17.0.md

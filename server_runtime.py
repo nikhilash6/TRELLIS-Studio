@@ -20,9 +20,11 @@ from collection_preview import CollectionPreviews, save_preview
 from generation_options import GENERATION_PRESETS
 from generation_profiles import COMFY_INPUT_FILES, STANDALONE_PROFILES
 from generation_timings import stopped_generation
+from pixal3d_runtime import VIEW_FILES
 from rig_refinement_api import KIND as RIG_REFINEMENT, RECIPE as RIG_REFINEMENT_RECIPE, SCRIPT as RIG_REFINEMENT_WORKER
 from server_store import StoreError
 from studio_workspace import ID, finishing_source, read, write
+from workflow_previews import FILES as WORKFLOW_PREVIEW_FILES
 
 
 ROOT = Path(__file__).resolve().parent
@@ -31,8 +33,8 @@ LOG = logging.getLogger('trellis.server')
 
 SAFE_SCRIPTS = {'worker.py', 'pixal3d_worker.py', 'import_worker.py', 'rig_worker.py', 'print_worker.py', 'asset_work.py', 'animation_worker.py', 'generated_animation_worker.py', 'model_finishing_worker.py', 'face_refine_worker.py', RIG_REFINEMENT_WORKER}
 REFERENCE_FILES = {'settings.json', 'metadata.json', 'status.json', 'generation.log', 'server-work.json',
-                   *COMFY_INPUT_FILES,
-                   'input.png', 'left.png', 'right.png', 'back.png', 'conditioning.png', 'prepared.png',
+                   *COMFY_INPUT_FILES, *VIEW_FILES.values(), *WORKFLOW_PREVIEW_FILES,
+                   'left.png', 'right.png', 'back.png', 'conditioning.png', 'prepared.png',
                    'prepared-left.png', 'prepared-right.png', 'prepared-back.png'}
 TERMINAL = {'done', 'error', 'cancelled'}
 
@@ -416,17 +418,31 @@ class ServerRuntime:
             return response
 
     async def trim_failed(self, workspace, folder):
-        if folder.parent == workspace.face_previews and ID.fullmatch(folder.name):
+        if not ID.fullmatch(folder.name):
+            return True
+        if folder.parent == workspace.face_previews:
             from face_refine_api import remove_draft_data
             await asyncio.to_thread(remove_draft_data, folder)
-        if folder.parent == workspace.generated_animations and ID.fullmatch(folder.name):
-            for path in children(folder):
-                if path.name not in ('manifest.json','settings.json','status.json','generation.log','server-work.json'):
-                    await asyncio.to_thread(remove_child,folder,path)
-        if folder.parent == workspace.outputs and ID.fullmatch(folder.name):
-            for path in children(folder):
-                if path.name not in REFERENCE_FILES:
-                    await asyncio.to_thread(remove_child, folder, path)
+            return True
+        if folder.parent == workspace.generated_animations:
+            preserved = {'manifest.json', 'settings.json', 'status.json', 'generation.log', 'server-work.json'}
+        elif folder.parent == workspace.outputs:
+            preserved = REFERENCE_FILES
+        else:
+            return True
+        complete = True
+        for path in children(folder):
+            if path.name in preserved:
+                continue
+            try:
+                await asyncio.to_thread(remove_child, folder, path)
+            except OSError as error:
+                # Windows can retain a sharing lock briefly after a worker exits.
+                # Keep the reservation until the next pass can remove the failed output.
+                if getattr(error, 'winerror', None) not in (32, 33):
+                    raise
+                complete = False
+        return complete
 
     async def trim_animation_operation(self, workspace, folder):
         if folder.parent == workspace.animation_operations and ID.fullmatch(folder.name):
@@ -537,11 +553,11 @@ class ServerRuntime:
                             await asyncio.to_thread(remove_child, folder, folder / name)
                     if export:
                         await asyncio.to_thread(remove_child, folder, folder / 'package.zip')
-                    elif trim:
-                        await self.trim_failed(workspace, folder)
+                    elif trim and not await self.trim_failed(workspace, folder):
+                        continue
                 terminal = 'error'
-            elif terminal != 'done' and trim:
-                await self.trim_failed(workspace, folder)
+            elif terminal != 'done' and trim and not await self.trim_failed(workspace, folder):
+                continue
             self.store.finish_job(workspace.user_id, job_id, terminal)
             await self.usage(workspace.user_id)
             if workspace.active == job_id:

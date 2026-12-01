@@ -1,15 +1,17 @@
 // Recipes are persisted by the local server, independently from object history.
 import {detailRefinements} from './hd-master-finishing.js?v=detail-refinement-native';
 import {createProfileHistory} from './profile-history.js';
-import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=studio-timing';
-import {createStandardWorkflowGraph} from './standard-workflow-graph.js?v=studio-timing';
+import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=workflow-visuals';
+import {createStandardWorkflowGraph} from './standard-workflow-graph.js?v=workflow-visuals';
+import {highDetailMultiviewProfile, requiresMultiview} from './multiview-inputs.js?v=native-pixal-multiview';
 import {textureMethodChoices,textureMethodHelp,textureMethodOf,textureMethodRestriction} from './texture-methods.js?v=figure-master-ultratex';
 
 const $=id=>document.getElementById(id);
 const steps={game_d:20,high_detail:20,humanoid_experimental:20,dense_master:20,fast:8,balanced:12,detail:20};
 const figureSteps={structure_steps:30,shape_steps:35,texture_steps:12};
 const startupKey='trellis.studio.startup-profile.v2';
-const profileNames={game_d:'Game Asset (Standard)',dense_master:'HD Master'};
+const profileNames={game_d:'Game Asset (Standard)',dense_master:'HD Master',
+  [highDetailMultiviewProfile]:'High Detail · Pixal3D Multi-view'};
 const profilePurposes={
   high_detail_native:'For close-ups and high-density geometry.',
   game_asset_native:'For real-time characters and lightweight assets.',
@@ -40,7 +42,7 @@ const inlineFinishingLimit=3000000;
 const detailRefinementLimit=1000000;
 const detailSourceResolutions=[512,1024,1536];
 const retextureHelp='Generates new PBR materials from the reference on the refined geometry. Uses the texture settings below and adds processing time.';
-export async function createProfileControls(advanced,{changed=()=>{},usePixal=()=>false,isMultiview=()=>false,describeMethod=()=>'',useNativeMethod=()=>{},setWorkflow=()=>{}}={}){
+export async function createProfileControls(advanced,{changed=()=>{},usePixal=()=>false,isMultiview=()=>false,describeMethod=()=>'',getReferencePreviews=()=>[],useNativeMethod=()=>{},setWorkflow=()=>{}}={}){
   const history=createProfileHistory($('profileHistory'));
   let profiles=[],selected=null,saving=false,edit=false,sourceRequired=false,previousKeep=false;
   let deletingProfile=null,deleting=false,serverStartup='';
@@ -167,14 +169,20 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     startup.textContent=isStartup?'Startup profile':'Use at startup';
   }
   function syncFixedWorkflow(workflow){
-    setWorkflow(workflow);
-    for(const id of ['textureMethodChoice','generationSizeFields','generationMeshFields','keepFinishingSourceField']){
+    const multi=requiresMultiview(selected);
+    setWorkflow(workflow, multi);
+    for(const id of ['textureMethodChoice','generationSizeFields','keepFinishingSourceField']){
       $(id).hidden=!!workflow;
     }
+    $('generationMeshFields').hidden=!!workflow&&!multi;
+    $('generationSeedLabel').textContent=multi?'Pixal3D seed':'3D seed';
+    $('nativePixalSeedHint').hidden=!multi;
     workflowBox.hidden=!workflow;
     $('resetAdvanced').textContent=workflow?'Reset workflow settings':'Reset profile settings';
-    $('seed').disabled=!!workflow;
+    $('seed').disabled=!!workflow&&!multi;
+    $('seed').required=multi;
     if(!workflow)return;
+    $('monoTrianglesField').hidden=true;
     const values=workflowFields?.read();
     const method=values?.['25']?.texture_method || selected.settings.texture_method;
     const texture=method==='ultratex'?'UltraTex':'TRELLIS.2 PBR';
@@ -206,7 +214,11 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
   function sync(){
     if(!selected)return;
     syncFixedWorkflow(selected.workflow);
-    if(selected.workflow){changed();return;}
+    if(selected.workflow){
+      workflowFields?.setReferencePreviews(getReferencePreviews());
+      changed();
+      return;
+    }
     const activePreset=$('preset').value;
     const experimental=activePreset==='humanoid_experimental', dense=activePreset==='dense_master';
     const figureUnsupported=activePreset==='figure_master'&&usePixal();
@@ -381,7 +393,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
         standardGraphKey=key;
         $('assetHint').after(standardGraph.opener);
       }
-      standardGraph.sync(usePixal()?'pixal3d':'trellis2',textureMethod.value);
+      standardGraph.sync(usePixal()?'pixal3d':'trellis2',textureMethod.value,getReferencePreviews());
     }else removeStandardGraph();
   }
   function apply(id){
@@ -391,7 +403,8 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     selected=profile;
     $('profileChoice').querySelector('[data-variant]')?.remove();
     const s=selected.settings;
-    $('profilePurpose').textContent=profilePurposes[s.preset]||selected.description||'';
+    $('profilePurpose').textContent=requiresMultiview(selected) ? 'For high-density geometry from two to four matching views.'
+      : profilePurposes[s.preset]||selected.description||'';
     $('profilePurpose').hidden=!$('profilePurpose').textContent;
     if(selected.workflow){
       const values={...s.workflow_options};
@@ -544,6 +557,11 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     const settings=selected.workflow
       ? {preset:selected.settings.preset,workflow_options:workflowFields.read()}
       : profileRecipe();
+    if(requiresMultiview(selected))settings.multiview_only=true;
+    const sampling=selected.settings.pixal3d_multiview_sampling;
+    if(sampling&&settings.preset==='high_detail'&&settings.resolution===1024){
+      settings.pixal3d_multiview_sampling=sampling;
+    }
     saving=true;$('confirmProfile').disabled=true;
     try{
       const profile=await request(edit?`/api/profiles/${encodeURIComponent(selected.id)}`:'/api/profiles',{
@@ -595,6 +613,12 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     budget,
     workflowStages: id => profiles.find(profile => profile.id === id)?.workflow?.advanced,
     get workflow(){return selected?.workflow;},
+    get usesPixalGeometry(){
+      if(!selected?.workflow)return usePixal();
+      const options=workflowFields?.read();
+      if(selected.settings.preset==='game_asset_native')return options?.['316']?.value===false;
+      return requiresMultiview(selected)||options?.['44']?.geometry_backend==='pixal3d';
+    },
     appendWorkflow(form){
       if(!workflowFields?.validate())return false;
       form.set('workflow_options',JSON.stringify(workflowFields.read()));
@@ -605,9 +629,10 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     restoreWorkflow(settings){
       const previous=settings.profile?.id||settings.workflow_id;
       const base=restoredWorkflows[settings.workflow_id]||settings.workflow_id;
-      const candidates=[restoredWorkflows[previous]||previous,base];
+      const multi=base==='high_detail_native'&&settings.view_mode==='multi';
+      const candidates=[restoredWorkflows[previous]||previous,multi?highDetailMultiviewProfile:base];
       const profile=candidates.map(id=>profiles.find(candidate=>candidate.id===id&&candidate.workflow))
-        .find(candidate=>candidate&&(!base||candidate.settings.preset===base));
+        .find(candidate=>candidate&&(!base||candidate.settings.preset===base)&&requiresMultiview(candidate)===multi);
       if(!profile)return false;
       apply(profile.id);
       if(settings.workflow_options){

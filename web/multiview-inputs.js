@@ -7,6 +7,10 @@ const methods = {
   pixal3d: {label: 'Pixal3D · Multi-view', detail: 'Front plus one to three matching views'},
 };
 
+export const highDetailMultiviewProfile = 'high_detail_pixal3d_multiview';
+export const requiresMultiview = profile => profile?.settings?.multiview_only === true ||
+  profile?.workflow?.multiview_only === true;
+
 export function createMultiviewInputs({ changed, invalid }) {
   const chooser = $('generationMethod');
   const methodButtons = [...chooser.querySelectorAll('button')];
@@ -28,10 +32,11 @@ export function createMultiviewInputs({ changed, invalid }) {
   }));
   let method = 'trellis2';
   let status = {};
-  let fixedWorkflow = false;
+  let workflowMode = null;
 
-  const isMulti = () => !fixedWorkflow && method === 'pixal3d';
-  const usesPixal = () => !fixedWorkflow && method !== 'trellis2';
+  const activeMethod = () => workflowMode === 'multi' ? 'pixal3d' : workflowMode === 'single' ? 'trellis2' : method;
+  const isMulti = () => activeMethod() === 'pixal3d';
+  const usesPixal = () => activeMethod() !== 'trellis2';
   const activeRoles = () => isMulti() ? roles : ['front'];
   const countViews = () => activeRoles().filter(role => slots.get(role).file).length;
 
@@ -114,25 +119,25 @@ export function createMultiviewInputs({ changed, invalid }) {
     for (const id of ['supplementalViews', 'pixalViewAngles']) {
       $(id).hidden = $(id).disabled = !isMulti();
     }
-    const locked = fixedWorkflow || usesPixal();
-    $('generationEngine').hidden = fixedWorkflow;
+    const locked = Boolean(workflowMode) || usesPixal();
+    $('generationEngine').hidden = Boolean(workflowMode);
     $('generationSampling').hidden = $('generationSampling').disabled = locked;
     $('resolution').closest('label').hidden = $('resolution').disabled = locked;
     $('removeBgField').hidden = $('removeBg').disabled = locked;
-    addView.hidden = fixedWorkflow || isMulti();
+    addView.hidden = Boolean(workflowMode) || isMulti();
     addView.setAttribute('aria-expanded', String(isMulti()));
     $('frontDropTitle').textContent = isMulti() ? 'Front view' : 'Drop your reference image';
     slots.get('front').input.setAttribute('aria-label', isMulti() ? 'Front reference image' : 'Reference image');
-    $('generationMethodLabel').textContent = methods[method].label;
-    for (const button of methodButtons) button.setAttribute('aria-pressed', String(button.value === method));
+    $('generationMethodLabel').textContent = methods[activeMethod()].label;
+    for (const button of methodButtons) button.setAttribute('aria-pressed', String(button.value === activeMethod()));
     renderReferences();
   }
 
   function sync(textureSize = Number($('textureSize').value)) {
     const projection = status.pixal3d?.face_projection;
-    const canShowFace = usesPixal() && $('assetType').value === 'humanoid';
+    const canShowFace = !workflowMode && usesPixal() && $('assetType').value === 'humanoid';
     $('faceProjectionField').hidden = !canShowFace;
-    reprojectFace.disabled = !canShowFace || !capability(method)?.ready || !projection?.ready;
+    reprojectFace.disabled = !canShowFace || !capability(activeMethod())?.ready || !projection?.ready;
     if (canShowFace) {
       $('reprojectFaceHelp').textContent = projection?.ready
         ? 'Blends the reference face into the finished texture.'
@@ -140,7 +145,7 @@ export function createMultiviewInputs({ changed, invalid }) {
     }
     const notice = $('generationMethodNotice');
     const hiddenViews = !isMulti() && roles.slice(1).some(role => slots.get(role).file);
-    const selected = capability(method);
+    const selected = capability(activeMethod());
     const messages = [];
     if (status.message) messages.push(status.message);
     else if (usesPixal() && !selected?.ready) messages.push(selected?.message || 'This Pixal3D mode needs its optional runtime.');
@@ -148,17 +153,18 @@ export function createMultiviewInputs({ changed, invalid }) {
     if (usesPixal() && textureSize > 2048) messages.push('Choose 1K or 2K textures in Advanced for Pixal3D.');
     if (hiddenViews) messages.push('Additional references are available in Multi-view.');
     notice.textContent = messages.join(' ');
-    notice.hidden = fixedWorkflow || !messages.length;
+    notice.hidden = Boolean(workflowMode) || !messages.length;
   }
 
-  function setWorkflow(workflow) {
-    const locked = !!workflow;
-    if (locked === fixedWorkflow) return;
-    fixedWorkflow = locked;
+  function setWorkflow(workflow, multiview = workflow?.multiview_only === true) {
+    const next = workflow ? (multiview ? 'multi' : 'single') : null;
+    if (next === workflowMode) return;
+    workflowMode = next;
     renderMode();
   }
 
   function applyMethod(value) {
+    if (workflowMode) return;
     if (value !== method) {
       method = value;
       renderMode();
@@ -231,18 +237,19 @@ export function createMultiviewInputs({ changed, invalid }) {
     if (isMulti()) {
       form.set('side_angle', $('sideAngle').value);
       if (!form.get('profile_id')) form.delete('profile_id');
-    } else {
+    } else if (!workflowMode) {
       form.set('engine', method);
     }
-    if (reprojectFace.checked && !reprojectFace.disabled) form.set('reproject_face', 'true');
-    if (usesPixal()) form.set('resolution', '1024');
+    if (!workflowMode && reprojectFace.checked && !reprojectFace.disabled) form.set('reproject_face', 'true');
+    if (!workflowMode && usesPixal()) form.set('resolution', '1024');
   }
 
   async function restore(job) {
     const settings = job.settings;
+    const nativeMultiview = settings.workflow_id === 'high_detail_native' && settings.view_mode === 'multi';
     const single = settings.view_mode === 'single' || settings.pipeline_type === 'pixal3d_1024_monoview'
       || settings.engine === 'pixal3d_single';
-    const restoredMethod = settings.workflow_id ? 'trellis2' : single ? 'pixal3d_single'
+    const restoredMethod = nativeMultiview ? 'pixal3d' : settings.workflow_id ? 'trellis2' : single ? 'pixal3d_single'
       : settings.engine === 'pixal3d' ? 'pixal3d' : 'trellis2';
     const sourceFile = settings.workflow_id && settings.workflow_input ? settings.workflow_input : 'input.png';
     const references = restoredMethod === 'pixal3d' ? settings.views : [{role: 'front', file: sourceFile}];
@@ -250,7 +257,8 @@ export function createMultiviewInputs({ changed, invalid }) {
         || (restoredMethod === 'pixal3d' && references.length < 2)) {
       throw Error('The saved reference list is incomplete.');
     }
-    const restored = await Promise.all(references.map(async ({role, file}) => {
+    const restored = await Promise.all(references.map(async ({role, file: recordedFile}) => {
+      const file = nativeMultiview && role === 'front' ? sourceFile : recordedFile;
       if (!roles.includes(role) || typeof file !== 'string') throw Error('The saved reference list is invalid.');
       const response = await fetch(`/api/jobs/${job.id}/files/${encodeURIComponent(file)}`);
       if (!response.ok) throw Error(`Saved ${role} reference is unavailable.`);
@@ -261,9 +269,9 @@ export function createMultiviewInputs({ changed, invalid }) {
     }));
     const files = new Map(restored);
     for (const role of roles) setFile(role, files.get(role));
-    fixedWorkflow = !!settings.workflow_id;
-    method = restoredMethod;
-    reprojectFace.checked = usesPixal() && settings.reproject_face === true;
+    workflowMode = settings.workflow_id ? (nativeMultiview ? 'multi' : 'single') : null;
+    if (!workflowMode) method = restoredMethod;
+    reprojectFace.checked = !workflowMode && usesPixal() && settings.reproject_face === true;
     $('sideAngle').value = String(settings.side_angle ?? 40);
     renderMode();
   }
@@ -272,13 +280,20 @@ export function createMultiviewInputs({ changed, invalid }) {
   setCapabilities();
   return {
     accept, restore, referenceRequest, appendRequest, setCapabilities, setWorkflow, sync, applyMethod,
+    referencePreviews() {
+      const angle = Number($('sideAngle').value);
+      const azimuths = {front: 0, left: angle, back: 180, right: -angle};
+      return activeRoles().filter(role => slots.get(role).url).map(role => ({
+        role, azimuth: isMulti() ? azimuths[role] : undefined, url: slots.get(role).url,
+      }));
+    },
     get active() { return isMulti(); },
     get usesPixal() { return usesPixal(); },
-    get method() { return method; },
-    get methodLabel() { return methods[method].label; },
+    get method() { return activeMethod(); },
+    get methodLabel() { return methods[activeMethod()].label; },
     get viewCount() { return countViews(); },
     get hasFront() { return !!slots.get('front').file; },
-    get ready() { return !!capability(method)?.ready && (!isMulti() || countViews() >= 2); },
+    get ready() { return !!capability(activeMethod())?.ready && (!isMulti() || countViews() >= 2); },
     pasteRole(target) { return (isMulti() && target.closest('[data-reference-slot]')?.dataset.referenceSlot) || 'front'; },
   };
 }

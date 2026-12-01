@@ -1,4 +1,5 @@
 """Studio worker for the optional single-image and multi-view Pixal3D pipelines."""
+from contextlib import ExitStack, nullcontext, suppress
 import gc
 import hashlib
 from io import BytesIO
@@ -6,14 +7,20 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import sys
+from tempfile import NamedTemporaryFile
+import time
 import traceback
+from weakref import WeakSet
 
 from pixal3d_runtime import (
     CAMERA_FOV, VIEW_FILES, SINGLE_IMAGE_SETUP_HINT, camera_matrix, load_manifest, runtime_root, runtime_status,
     source_path, validate_views, weight_path,
 )
-from gpu_runtime import configure_attention, probe, select_gpu
+from gpu_runtime import configure_attention, configure_interactive_process, probe, select_gpu
+from studio_workspace import write as write_workspace_json
+from workflow_previews import BASE_COLOR_FILE, GEOMETRY_FILE, baked_color_atlas, decoded_surface, save_preview
 
 ROOT = Path(__file__).resolve().parent
 RUNTIME = runtime_root(ROOT)
@@ -25,6 +32,7 @@ SINGLE_MAX_TOKENS = 49_152
 
 
 def configure_runtime():
+    configure_interactive_process()
     select_gpu(ROOT)
     manifest = load_manifest(ROOT)
     # Comfy and Studio each have an app.py. Keep the isolated backend first.
@@ -41,8 +49,13 @@ def configure_runtime():
         'FLEX_GEMM_AUTOTUNE_CACHE_PATH': str(RUNTIME / 'flex-gemm-cache.json'),
     })
     # The shared Studio worker has already read its own command line.
+    reserve = '3.0' if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') == '1' else '1.1'
+    if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') == '1':
+        print(f'Interactive compute: Pixal3D reserves {reserve} GiB of free GPU memory.', flush=True)
     sys.argv = [sys.argv[0], '--lowvram', '--disable-dynamic-vram', '--use-pytorch-cross-attention',
-                '--reserve-vram', '1.1', '--disable-smart-memory']
+                '--reserve-vram', reserve, '--disable-smart-memory']
+    if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') == '1':
+        sys.argv.append('--disable-async-offload')
     import comfy.options
     comfy.options.enable_args_parsing()
 
@@ -143,7 +156,137 @@ def sampling_options(options, seed, settings_version=2):
     }
 
 
-def generate_source(torch, job, views, options, sampling, status, reviewed=False, *, single_image=False):
+def multiview_geometry_recipe(settings):
+    """Resolve the same cascade settings for a native geometry handoff."""
+    from generation_options import GAME_D_ADVANCED, normalize_options
+
+    views = validate_views(settings.get('views'))
+    seed = settings.get('seed')
+    version = settings.get('settings_version', 3)
+    overrides = settings.get('generation_options', {})
+    if type(seed) is not int or not 0 <= seed < 2**31 or type(version) is not int or version < 1:
+        raise ValueError('Invalid Pixal3D geometry seed or settings version.')
+    if not isinstance(overrides, dict):
+        raise ValueError('Invalid Pixal3D geometry settings.')
+    defaults = dict(GAME_D_ADVANCED, structure_steps=12, shape_steps=20, texture_steps=12, texture_guidance=1.0)
+    options = normalize_options(defaults | overrides, base_steps=20)
+    return views, options, sampling_options(options, seed, version)
+
+
+class NafFeatureViews:
+    """Materialize only the view slice that Comfy is about to project."""
+
+    def __init__(self, upsample, model, features, composites, resolution, target, out_device, compute_device):
+        self.upsample = upsample
+        self.model = model
+        self.features = features
+        self.composites = composites
+        self.resolution = resolution
+        self.target = target
+        self.out_device = out_device
+        self.compute_device = compute_device
+
+    def __getitem__(self, selection):
+        return self.upsample(self.model, self.features[selection], self.composites[selection], self.resolution,
+                             self.target, self.out_device, self.compute_device)
+
+
+class PixalTiming:
+    """Measure completed CUDA work only when explicitly tracing a Pixal3D run."""
+
+    def __init__(self, torch, job):
+        self.cuda = torch.cuda
+        self.job = job
+        self.watched = WeakSet()
+        self.hooks = ExitStack()
+        self.phases = {}
+        self.sampler_pass = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.hooks.close()
+        try:
+            write_workspace_json(self.job / 'pixal3d-timing.json',
+                                 dict(enabled_by='TRELLIS_PIXAL3D_TRACE', phases=self.phases))
+        except OSError as error:
+            print(f'Could not save Pixal3D timings: {error}', flush=True)
+
+    def watch(self, module, phase, *, diffusion=False):
+        if module in self.watched:
+            return
+        self.watched.add(module)
+        started = 0.
+
+        def begin(_module, _inputs):
+            nonlocal started
+            started = time.monotonic()
+
+        def finish(_module, _inputs, _output):
+            before_sync = time.monotonic()
+            self.cuda.synchronize()
+            completed = time.monotonic()
+            duration = completed - started
+            key = f'{self.sampler_pass}.{phase}' if diffusion and self.sampler_pass else phase
+            timing = self.phases.setdefault(key, dict(calls=0, work_seconds=0., max_work_seconds=0.,
+                                                       sync_wait_seconds=0.))
+            timing['calls'] += 1
+            timing['work_seconds'] += duration
+            timing['max_work_seconds'] = max(timing['max_work_seconds'], duration)
+            timing['sync_wait_seconds'] += completed - before_sync
+
+        self.hooks.callback(module.register_forward_pre_hook(begin).remove)
+        self.hooks.callback(module.register_forward_hook(finish).remove)
+
+    def watch_diffusion(self, model):
+        names = {'ModulatedSparseTransformerCrossBlock', 'ModulatedTransformerCrossBlock'}
+        blocks = [module for module in model.modules() if type(module).__name__ in names]
+        for block in blocks:
+            self.watch(block.self_attn, 'attention.self', diffusion=True)
+            self.watch(block.cross_attn, 'attention.cross', diffusion=True)
+            self.watch(block.mlp, 'mlp', diffusion=True)
+        print(f'Pixal3D timing enabled for attention and MLP in {len(blocks)} transformer blocks.', flush=True)
+
+
+def build_multiview_conditioning(torch, vision, images, matrices, fov, scale, view_count):
+    from comfy import model_management as mm
+    from comfy.ldm.trellis2.model import compute_stage_proj_feats
+    from comfy_extras.nodes_trellis2 import _dino_encode_batch, _naf_upsample
+
+    out_device, compute_device = mm.intermediate_device(), mm.get_torch_device()
+    encoded = _dino_encode_batch(vision, images, out_device, want_patches=True)
+    batch_size = encoded['batch_size'] // view_count
+
+    def stage(resolution, target=None):
+        features = encoded[f'patches_{resolution}']
+        high_res = None
+        if target and vision.naf is not None:
+            high_res = NafFeatureViews(_naf_upsample, vision.naf, features, encoded['composites'],
+                                       resolution, (target, target), out_device, compute_device)
+        return dict(feature_map=features, feature_map_hr=high_res, image_resolution=resolution)
+
+    pack = dict(stages={'ss': stage(512), 'shape_512': stage(512, 512), 'shape_1024': stage(1024, 512),
+                        'tex_1024': stage(1024, 1024)},
+                transform_matrix=matrices.to(out_device), camera_angle_x=fov.to(out_device),
+                mesh_scale=scale.to(out_device), num_views=view_count, patch_size=16)
+    global_512 = encoded['global_512'].unflatten(0, (batch_size, view_count)).mean(dim=1)
+    global_1024 = encoded['global_1024'].unflatten(0, (batch_size, view_count)).mean(dim=1)
+    projected = compute_stage_proj_feats(pack, 'ss', dense_grid_resolution=16, batch_size=batch_size,
+                                         device=compute_device)
+    extras = dict(embeds=global_1024, proj_feat_pack=pack, trellis2_proj_feats=projected)
+    return [[global_512, extras]], [[torch.zeros_like(global_512), dict(extras, embeds=torch.zeros_like(global_1024))]]
+
+
+def generate_source(torch, job, views, options, sampling, status, reviewed=False, *, single_image=False,
+                    geometry_only=False):
+    measurement = PixalTiming(torch, job) if os.environ.get('TRELLIS_PIXAL3D_TRACE') == '1' else nullcontext()
+    with measurement as timing:
+        return _generate_source(torch, job, views, options, sampling, status, reviewed, single_image, geometry_only,
+                                timing)
+
+
+def _generate_source(torch, job, views, options, sampling, status, reviewed, single_image, geometry_only, timing):
     import comfy.clip_vision
     import comfy.model_management as mm
     import comfy.sd
@@ -168,6 +311,8 @@ def generate_source(torch, job, views, options, sampling, status, reviewed=False
         return model
 
     def sample(model, positive, negative, latent, pass_name, guidance, scheduler='normal'):
+        if timing is not None:
+            timing.sampler_pass = pass_name
         recipe = sampling[pass_name]
         return common_ksampler(model, recipe['seed'], recipe['steps'], guidance,
                                'euler', scheduler, positive, negative, latent)[0]
@@ -192,9 +337,14 @@ def generate_source(torch, job, views, options, sampling, status, reviewed=False
                    for view, hash_value, angle, matrix in zip(views, fingerprints, fov.tolist(), matrices.tolist(), strict=True)]
     status('running', 'Encoding Pixal3D reference views', 12)
     vision = comfy.clip_vision.load(model_file('clip_vision/dino_v3_L_naf_fp32.safetensors'))
-    positive, negative = _build_pixal3d_conditioning(
-        vision, images, matrices, fov, scale, num_views=len(views),
-    ).result
+    if timing is not None:
+        timing.watch(vision.model, 'dino')
+        if vision.naf is not None:
+            timing.watch(vision.naf.model, 'naf')
+    if single_image:
+        positive, negative = _build_pixal3d_conditioning(vision, images, matrices, fov, scale).result
+    else:
+        positive, negative = build_multiview_conditioning(torch, vision, images, matrices, fov, scale, len(views))
     del vision, images
     mm.unload_all_models()
     mm.soft_empty_cache()
@@ -206,8 +356,9 @@ def generate_source(torch, job, views, options, sampling, status, reviewed=False
     )
     if model is None:
         raise RuntimeError('The installed Pixal3D checkpoint could not be loaded.')
+    if timing is not None:
+        timing.watch_diffusion(model.model.diffusion_model)
     shape_vae = vae('trellis_2_shape_vae_bf16.safetensors')
-    texture_vae = vae('trellis_2_texture_vae_bf16.safetensors')
 
     status('running', 'Building Pixal3D volume', 28)
     structure = ModelSamplingSD3().patch(model, options['structure_rescale_t'])[0]
@@ -216,16 +367,19 @@ def generate_source(torch, job, views, options, sampling, status, reviewed=False
     latent = EmptyTrellis2LatentStructure.execute(1).result[0]
     initial = sample(structure, positive, negative, latent, 'structure', options['structure_guidance'])
     voxel = VaeDecodeStructureTrellis2.execute(initial, shape_vae, 32).result[0]
+    del structure, latent, initial
 
     status('running', 'Reconstructing Pixal3D geometry', 44)
     shape = ModelSamplingSD3().patch(model, options['shape_rescale_t'])[0]
     shape = RescaleCFG().patch(shape, options['shape_rescale'])[0]
     shape = CFGOverride.execute(shape, 1., .769, 1.).result[0]
     positive_low, negative_low, latent_low = Trellis2ShapeStage.execute(positive, negative, voxel).result
+    del positive, negative, voxel
     low = sample(shape, positive_low, negative_low, latent_low, 'shape_low', options['shape_guidance'])
     positive_high, negative_high, latent_high = Trellis2UpsampleStage.execute(
         positive_low, negative_low, low, shape_vae, 1024,
     ).result
+    del positive_low, negative_low, latent_low, low
     if single_image and int(latent_high['coord_counts'].max()) > SINGLE_MAX_TOKENS:
         raise ValueError('The single-image 1024 cascade exceeded its token budget. Try a less detailed reference.')
     high = sample(shape, positive_high, negative_high, latent_high, 'shape_high',
@@ -233,14 +387,24 @@ def generate_source(torch, job, views, options, sampling, status, reviewed=False
     mesh, subdivisions = VaeDecodeShapeTrellis.execute(high, shape_vae).result
     vertices = mesh.vertices[0].float().cpu().contiguous()
     faces = mesh.faces[0].int().cpu().contiguous()
+    del mesh, shape, shape_vae
+
+    save_preview(job, GEOMETRY_FILE, decoded_surface, vertices.numpy(), faces.numpy())
+    if geometry_only:
+        return {'vertices': vertices, 'faces': faces, 'coordinate_system': 'y_up'}, calibration
 
     status('running', 'Generating Pixal3D materials', 66)
     texture = ModelSamplingSD3().patch(model, options['texture_rescale_t'])[0]
     if options['texture_rescale']:
         texture = RescaleCFG().patch(texture, options['texture_rescale'])[0]
     positive_tex, negative_tex, latent_tex = Trellis2TextureStage.execute(positive_high, negative_high, high).result
+    del positive_high, negative_high, latent_high, high
     texture_latent = sample(texture, positive_tex, negative_tex, latent_tex,
                             'texture', options['texture_guidance'])
+    del positive_tex, negative_tex, latent_tex, texture, model
+    mm.unload_all_models()
+    mm.soft_empty_cache()
+    texture_vae = vae('trellis_2_texture_vae_bf16.safetensors')
     color = VaeDecodeTextureTrellis.execute(texture_latent, texture_vae, subdivisions).result[0]
     return {
         'vertices': vertices, 'faces': faces, 'attr_volume': color.voxel_colors.float().cpu().contiguous(),
@@ -274,6 +438,84 @@ def check_runtime(single_image=False):
     print('Pixal3D runtime imports verified on ' + torch.cuda.get_device_name(), flush=True)
 
 
+GEOMETRY_CHECKPOINT_MARKER = '.capture-native-geometry'
+GEOMETRY_CHECKPOINT_MAX_BYTES = 100_000_000
+
+
+def save_geometry_checkpoint(job, stage, vertices, faces):
+    """Optionally keep geometry arrays for one locally selected job, outside its output folder."""
+    marker = job / GEOMETRY_CHECKPOINT_MARKER
+    pending = None
+    try:
+        if marker.is_symlink() or not marker.is_file():
+            return None
+        if (job.resolve() != job or not re.fullmatch(r'[a-f0-9]{32}', job.name)
+                or stage not in ('pixal3d-decoded', 'native-surface') or marker.stat().st_size > 4096):
+            raise ValueError('Invalid geometry checkpoint marker or job.')
+        destination = Path(marker.read_text(encoding='utf-8-sig').strip())
+        if (not destination.is_absolute() or destination.resolve() != destination or not destination.is_dir()
+                or destination.is_relative_to(job) or job.is_relative_to(destination)):
+            raise ValueError('Choose an existing absolute diagnostics directory outside the job.')
+
+        import numpy as np
+
+        positions, indices = np.asarray(vertices), np.asarray(faces)
+        if (positions.ndim != 2 or positions.shape[1] != 3 or not len(positions) or not np.issubdtype(positions.dtype, np.floating)
+                or indices.ndim != 2 or indices.shape[1] != 3 or not len(indices) or not np.issubdtype(indices.dtype, np.integer)):
+            raise ValueError('Expected vertex positions and triangle indices.')
+        size = (positions.size + indices.size) * 4
+        if size >= GEOMETRY_CHECKPOINT_MAX_BYTES:
+            raise ValueError('The geometry checkpoint exceeds 100 MB.')
+        folder = destination / job.name
+        if folder.resolve() != folder:
+            raise ValueError('The geometry checkpoint folder cannot be a link.')
+        folder.mkdir(exist_ok=True)
+        target = folder / (stage + '.npz')
+        with NamedTemporaryFile(dir=folder, suffix='.npz', delete=False) as stream:
+            pending = Path(stream.name)
+            np.savez(stream, vertices=positions.astype(np.float32, copy=False),
+                     faces=indices.astype(np.int32, copy=False))
+        if pending.stat().st_size > GEOMETRY_CHECKPOINT_MAX_BYTES:
+            raise ValueError('The geometry checkpoint exceeds 100 MB.')
+        os.replace(pending, target)
+        print(f'Saved geometry diagnostic {stage}.npz ({target.stat().st_size} bytes).', flush=True)
+        return target
+    except (OSError, ValueError, MemoryError) as error:
+        print(f'Could not save geometry diagnostic {stage}: {error}', flush=True)
+        return None
+    finally:
+        if pending is not None:
+            with suppress(OSError):
+                pending.unlink(missing_ok=True)
+
+
+def run_geometry_job(job, request, output):
+    """Run only the standalone Pixal3D geometry cascade for a native workflow."""
+    settings = json.loads(request.read_text(encoding='utf-8'))
+    views, options, sampling = multiview_geometry_recipe(settings)
+    configure_runtime()
+    import comfy.model_management  # Initialize Comfy's selected device before inference.
+    import numpy as np
+    import torch
+
+    if not torch.cuda.is_available():
+        raise RuntimeError('CUDA is unavailable in this environment.')
+    torch.set_num_threads(4 if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') == '1' else 6)
+    configure_attention(torch)
+
+    def report(_state, label, percent):
+        print('GEOMETRY_PROGRESS ' + json.dumps([label, percent]), flush=True)
+
+    with torch.inference_mode():
+        geometry, _ = generate_source(torch, job, views, options, sampling, report,
+                                      reviewed='reference_edits' in settings, geometry_only=True)
+    report('running', 'Saving decoded Pixal3D geometry', 96)
+    vertices, faces = geometry['vertices'].numpy(), geometry['faces'].numpy()
+    np.savez(output, vertices=vertices, faces=faces)
+    save_geometry_checkpoint(job, 'pixal3d-decoded', vertices, faces)
+    report('running', 'Pixal3D multi-view geometry ready', 100)
+
+
 def run_job():
     # Shared finishing writes the normal Studio GLB and uses standard job telemetry.
     from worker import (JOB, finish_mesh, options, project_requested_face, refine_multiview_texture,
@@ -296,7 +538,7 @@ def run_job():
         import torch
         from api_spz.core.state_manage import _apply_patches
 
-        torch.set_num_threads(6)
+        torch.set_num_threads(4 if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') == '1' else 6)
         if not torch.cuda.is_available():
             raise RuntimeError('CUDA is unavailable in this environment.')
         configure_attention(torch)
@@ -313,6 +555,7 @@ def run_job():
         if settings.get('keep_finishing_source'):
             save_finishing_source(torch, source)
         result = finish_mesh(torch, source)
+        save_preview(JOB, BASE_COLOR_FILE, baked_color_atlas, JOB / 'model.glb')
         resolution, raw_triangles = source['resolution'], len(source['faces'])
         del source
         multiview_report = refine_multiview_texture(torch, result, pixal=True)
@@ -376,7 +619,10 @@ def run_job():
 if __name__ == '__main__':
     if sys.argv[1:] in (['--check-runtime'], ['--check-single-image-runtime']):
         check_runtime(sys.argv[1] == '--check-single-image-runtime')
+    elif len(sys.argv) == 5 and sys.argv[1] == '--geometry-only':
+        run_geometry_job(*(Path(arg).resolve() for arg in sys.argv[2:]))
     elif len(sys.argv) == 2:
         sys.exit(run_job())
     else:
-        sys.exit('Usage: pixal3d_worker.py <job-folder> | --check-runtime | --check-single-image-runtime')
+        sys.exit('Usage: pixal3d_worker.py <job-folder> | --check-runtime | --check-single-image-runtime '
+                 '| --geometry-only <job-folder> <request-json> <output-npz>')
