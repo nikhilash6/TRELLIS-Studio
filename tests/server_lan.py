@@ -383,7 +383,9 @@ def run():
             eventually(lambda: any(row['id'] == cancel_id and row['state'] == 'running' for row in store.jobs(bob_id)))
             scratch = cancelled_folder / '.high-detail-pixal-fixture'
             scratch.mkdir()
-            references = ('input-left.png', 'input-back.png', 'input-right.png', 'prepared-right.png',
+            # Native High Detail retries need the original upload as well as the canonical views.
+            references = ('workflow-input.png', 'input-left.png', 'input-back.png', 'input-right.png',
+                          'prepared-right.png',
                           'workflow-geometry.png', 'workflow-refined-surface.png',
                           'workflow-uv-checker.png', 'workflow-ultratex-albedo-front.png')
             for filename in references:

@@ -11,7 +11,7 @@
 
 Generate textured characters, props and architecture. Refine materials and geometry, rig humanoids and creatures, then export to Blender, Unity or Unreal Engine. TRELLIS Studio is an independent community application built around **Microsoft TRELLIS.2** and **UniRig**. The Studio code is [MIT licensed](LICENSE).
 
-> **New in 3.16.1.** Install Studio from source on Linux, keep UniRig on the GPU selected in Windows Setup, and recover TOPOS downloads when Google Drive reaches its quota. The legacy 1024 Game Default workflow also uses less system memory during mesh extraction and texture baking. [Full release notes](docs/RELEASE_3.16.1.md)
+> **New in 3.17.0.** Use High Detail with Pixal3D multi-view references, inspect intermediate results in the generation graph, and adjust a static model's orientation on a separate copy. Workers also release more memory between processing phases. [Full release notes](docs/RELEASE_3.17.0.md)
 
 ## Get started
 

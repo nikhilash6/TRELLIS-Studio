@@ -1,5 +1,7 @@
 # Images for the next release
 
+Planned release: **3.17.0**. The image is referenced by its tagged source URL in the release notes.
+
 ## Pixal3D multi-view workflow
 
 ![Four reference views, decoded geometry and live workflow timings](screenshots/pixal3d-multiview-live-graph.png)
