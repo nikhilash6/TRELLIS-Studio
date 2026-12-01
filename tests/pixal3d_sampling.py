@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 
 from generation_options import DEFAULT_GENERATION, DEFAULT_PROFILE, normalize_options, options_for_job
 from pixal3d_runtime import SINGLE_IMAGE_MARKER, runtime_status, single_image_marker, source_path
-from pixal3d_worker import prepared_single_view, prepared_views, sampling_options
+from pixal3d_worker import NafFeatureViews, prepared_single_view, prepared_views, sampling_options
 from reference_preparation import frame_pixal_single
 
 options = normalize_options(dict(structure_steps=12, shape_steps=20, texture_steps=12))
@@ -40,6 +40,21 @@ custom = sampling_options({**options, 'shape_steps': 28, 'texture_seed': 100}, 2
 assert custom['shape_high']['steps'] == custom['shape_low']['steps'] == 28
 assert custom['structure']['seed'] == 13
 assert custom['texture'] == {'seed': 100, 'steps': 12}
+
+# Comfy projects slices at the view stride, including for a packed object batch.
+calls = []
+
+
+def upsample(model, features, composites, resolution, target, out_device, compute_device):
+    calls.append((model, resolution, target, out_device, compute_device))
+    return list(zip(features, composites, strict=True))
+
+
+feature_views = NafFeatureViews(upsample, 'naf', list(range(8)), list('ABCDEFGH'), 1024, (1024, 1024), 'cpu', 'gpu')
+assert calls == []
+assert feature_views[2::4] == [(2, 'C'), (6, 'G')]
+assert feature_views[0::4] == [(0, 'A'), (4, 'E')]
+assert calls == [('naf', 1024, (1024, 1024), 'cpu', 'gpu')] * 2
 
 assert DEFAULT_PROFILE == 'game_d'
 assert DEFAULT_GENERATION == dict(preset='game_d', resolution=1024, triangles=28000, texture_size=2048)

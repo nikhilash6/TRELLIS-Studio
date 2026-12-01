@@ -4,7 +4,7 @@ import {createViewerLighting,createViewerStage} from './viewer-lighting.js?v=vis
 import {createMaterialPreview} from './material-preview.js?v=studio-timing';
 import {createHologramViewer} from './hologram-viewer.js?v=visual-refresh-2';
 import {createGenerationWait} from './generation-wait.js?v=studio-visual-refinement';
-import {createGenerationMonitor} from './workflow-run.js?v=hd-ultratex-uv';
+import {createGenerationMonitor} from './workflow-run.js?v=workflow-visuals';
 import {createStudioTools} from './studio-tools.js?v=studio-timing';
 import {createAssetDetails,assetTypeName} from './asset-details.js?v=detail-study';
 import {createPrintCopy} from './print-copy.js?v=3.4.0';
@@ -15,14 +15,14 @@ import {captureRigRestPose,createRigRefinementViewer} from './rig-refinement-vie
 import {createCreatureRigViewer} from './creature-rig-viewer.js?v=rig-upgrades';
 import {isCreatureRig,isCreatureRigDraft} from './creature-rig-editor.js?v=creature-centaur';
 import {createModelImport} from './import-model.js?v=3.4.0';
-import {createMultiviewInputs} from './multiview-inputs.js?v=comfyui-profiles';
+import {createMultiviewInputs} from './multiview-inputs.js?v=workflow-visuals';
 import {createReferencePreview} from './reference-preview.js?v=studio-visual-refinement';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { createAdvancedControls } from './advanced-controls.js?v=studio-timing';
-import { createProfileControls } from './profiles.js?v=studio-timing';
+import { createAdvancedControls } from './advanced-controls.js?v=workflow-visuals';
+import { createProfileControls } from './profiles.js?v=workflow-visuals';
 import { textureMethodAvailability, textureMethodChoices } from './texture-methods.js?v=figure-master-ultratex';
 import {createCardMenu,updateCardStatus,icon} from './card-menu.js?v=texture-variant';
 import {createCardTurntables} from './card-turntable.js?v=figure-master-ultratex';
@@ -74,7 +74,7 @@ const multiview=createMultiviewInputs({
       if(file&&$('name').value==='New model')$('name').value=file.name.replace(/\.[^.]+$/,'').slice(0,80);
     }
     $('notice').textContent='';
-    if(mode)profileControls?.sync();
+    if(mode||role||swap)profileControls?.sync();
     updateButtons();
   },
   invalid:message=>errorAt('notice',message),
@@ -124,12 +124,14 @@ profileControls=await createProfileControls(advancedControls,{
   usePixal:()=>multiview.usesPixal,
   isMultiview:()=>multiview.active,
   describeMethod:()=>multiview.methodLabel,
+  getReferencePreviews:multiview.referencePreviews,
   useNativeMethod:()=>multiview.applyMethod('trellis2'),
   setWorkflow:multiview.setWorkflow,
 });
 
 const generationMonitor = createGenerationMonitor($('workspace'), {
   getStages: id => profileControls.workflowStages(id), fields: advancedControls.fields,
+  openModel: () => { setView(false); $('view3d').focus({preventScroll: true}); },
 });
 async function viewJobGraph(id, closeQueue) {
   if (!records.some(record => record.id === id)) {

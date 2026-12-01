@@ -1,5 +1,6 @@
-import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=studio-timing';
-import {standardWorkflowDefinition} from './standard-workflow-graph.js?v=studio-timing';
+import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=workflow-visuals';
+import {standardWorkflowDefinition} from './standard-workflow-graph.js?v=workflow-visuals';
+import {createWorkflowVisuals, generationVisuals} from './workflow-visuals.js';
 import {timingSnapshot} from './workflow-timings.js';
 import {icon} from './card-menu.js';
 
@@ -111,7 +112,19 @@ function savedValues(rows) {
   return list;
 }
 
-export function createRunGraph(workspace, job, nativeStages, fields) {
+function pixalSamplingValues(job) {
+  const options = job.settings.generation_options || job.generation_options;
+  const applied = job.result?.sampler_options;
+  const lower = applied?.shape_low?.steps ?? options?.shape_steps;
+  const upper = applied?.shape_high?.steps ?? ((job.settings.settings_version ?? 2) >= 3 ? lower : 12);
+  return [
+    ['Structure · steps', applied?.structure?.steps ?? options?.structure_steps],
+    ['Geometry · steps (low / high)', lower == null ? undefined : lower + ' / ' + upper],
+    ['Materials · steps', applied?.texture?.steps ?? options?.texture_steps],
+  ];
+}
+
+export function createRunGraph(workspace, job, nativeStages, fields, openModel) {
   const settings = job.settings;
   const name = [job.metadata?.display_name || settings.name,
     settings.profile?.name || settings.profile_snapshot?.name ||
@@ -128,21 +141,37 @@ export function createRunGraph(workspace, job, nativeStages, fields) {
     });
   } else {
     const standard = standardWorkflowDefinition(settings.preset, fields);
-    groups = [{stages: standard.stages}];
+    const pixal = settings.engine === 'pixal3d' && standard.topology.stages.pixal3d;
+    const stages = pixal ? [...standard.stages, {id: 'pixal3d', ...pixal}] : standard.stages;
+    groups = [{stages}];
     topology = standard.topology;
-    rows = stage => stage.fields.map(([key, label]) => [label, key.startsWith('option_')
+    rows = stage => stage.id === 'pixal3d' ? pixalSamplingValues(job) : stage.fields.map(([key, label]) => [label, key.startsWith('option_')
       ? (settings.generation_options || job.generation_options)?.[key.slice(7)] : settings[settingKeys[key] || key]]);
   }
   groups = groups.map(group => ({...group, stages: group.stages.map(stage => {
     const entries = rows(stage).filter(([, value]) => value != null);
-    return {...stage, fields: entries, open: false};
+    return {...stage, fields: entries, open: stage.id === 'reference' || stage.id === 'pixal3d' || stage.id === 'export'};
   })}));
-  const graph = createWorkflowGraph(workspace, groups, name, stage => savedValues(stage.fields), topology, {monitor: true});
+  const mediaStages = ['reference', 'export'];
+  if (!settings.workflow_id && settings.engine === 'pixal3d') mediaStages.push('pixal3d', 'texture');
+  const media = createWorkflowVisuals(mediaStages, {openModel: openModel && (() => {
+    graph.close(false);
+    openModel();
+  })});
+  const graph = createWorkflowGraph(workspace, groups, name, stage => savedValues(stage.fields), topology,
+    {monitor: true, media});
   graph.sync(geometryBackend(settings), textureMethod(settings));
-  return graph;
+  return {
+    ...graph,
+    get visible() { return graph.visible; },
+    setRun(run, node, timings) {
+      media.update(generationVisuals(run));
+      graph.setRun(run, node, timings);
+    },
+  };
 }
 
-export function createGenerationMonitor(workspace, {getStages, fields}) {
+export function createGenerationMonitor(workspace, {getStages, fields, openModel}) {
   const button = document.createElement('button');
   button.type = 'button';
   button.id = 'generationGraph';
@@ -172,7 +201,7 @@ export function createGenerationMonitor(workspace, {getStages, fields}) {
   }
   function open(trigger = button) {
     if (!available(current)) return;
-    graph = createRunGraph(workspace, current, getStages(current.settings.workflow_id), fields);
+    graph = createRunGraph(workspace, current, getStages(current.settings.workflow_id), fields, openModel);
     graph.setRun(current, runningNode(current), runTimings(current));
     graph.open(trigger);
   }

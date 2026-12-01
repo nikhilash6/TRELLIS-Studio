@@ -1,4 +1,5 @@
-import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=studio-timing';
+import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=workflow-visuals';
+import {createWorkflowVisuals, referenceVisuals} from './workflow-visuals.js';
 
 const element=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node;};
 const commonHelp={
@@ -237,6 +238,7 @@ export function createWorkflowFields(container, stages, values = {}, {workspace,
     details.append(grid);
   }
   for (const group of groups) for (const stage of group.stages) groupsByStage.get(stage.id).append(sections.get(stage.id));
+  const media = workspace && createWorkflowVisuals(['reference']);
   const graph = workspace && createWorkflowGraph(workspace, groups, profileName, stage => {
     const grid = element('div', 'option-grid workflow-graph-fields');
     for (const [field, entry] of controls.get(stage.id)) {
@@ -247,7 +249,7 @@ export function createWorkflowFields(container, stages, values = {}, {workspace,
       entry.peer = peer;
     }
     return grid;
-  });
+  }, undefined, {media});
   if (graph) container.prepend(graph.opener);
   const synchronize = () => {
     const choice = geometry?.field.choices[geometry.control.selectedIndex]?.value;
@@ -267,6 +269,7 @@ export function createWorkflowFields(container, stages, values = {}, {workspace,
   synchronize();
   return {
     closeGraph() { graph?.close(false); },
+    setReferencePreviews(previews) { media?.update({reference: referenceVisuals(previews)}); },
     read() {
       return Object.fromEntries([...controls].map(([id, entries]) => [id, Object.fromEntries([...entries].map(([field, {control}]) => {
         if (sections.get(id).hidden) return [field.name, field.default];

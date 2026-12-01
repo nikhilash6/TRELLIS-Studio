@@ -33,6 +33,7 @@
 !/normal_bake_blender.py
 !/normal_glb.py
 !/generation_profiles.py
+!/workflow_previews.py
 !/figure_master_repair.py
 !/collection_preview.py
 !/collection_preview_renderer.py
@@ -553,6 +554,7 @@
 !/web/workflow-topology.js
 !/web/standard-workflow-graph.js
 !/web/workflow-run.js
+!/web/workflow-visuals.js
 !/web/workflow-timings.js
 !/web/profile-history.js
 !/web/face-lineage.js

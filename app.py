@@ -37,6 +37,7 @@ from reference_preparation import (BackgroundRemovalError, PREPARED_VIEWS, parse
 from rig_refinement_api import KIND as RIG_REFINEMENT
 from wtivo_runtime import wtivo_capability
 from hi3d_runtime import hi3d_status
+from workflow_previews import FILES as WORKFLOW_PREVIEW_FILES, available_previews
 
 ROOT = Path(__file__).resolve().parent
 PIXAL_CHARACTER_PROFILE = dict(id='character_pixal', name='Character · Pixal3D',
@@ -193,6 +194,8 @@ def job_record(folder):
             # Server publication follows worker exit and quota reconciliation.
             data.update(state='running', stage='Finalizing model', progress=99)
         data.update(id=folder.name, settings=settings)
+        if settings.get('engine') == 'pixal3d':
+            data['workflow_previews'] = available_previews(folder)
         data['media'] = (model_media(folder/'model.glb') if not finalizing and prepared_output_ready(settings, data)
                          else dict(available=False, animated=False, clips=0, bones=0))
         if data['state'] == 'done' and data['media'].get('available'):
@@ -1582,6 +1585,8 @@ async def generate_multiview(
         generation_options['mesh_mode'] = 'direct'
     elif preset == DENSE_MASTER:
         generation_options.update(DENSE_MASTER_FINISHING)
+    elif preset == PROPS_PROFILE:
+        generation_options.update(profile.get('pixal3d_multiview_sampling', {}))
     safe_name = re.sub(r'[^A-Za-z0-9_-]+', '-', name.strip()).strip('-')[:50] or 'Character'
     settings = dict(name=safe_name, engine='pixal3d', preset=preset, view_mode='multi',
                     texture_method=texture_method,
@@ -2025,7 +2030,7 @@ async def files(identifier: str, filename: str):
         name=json.loads((folder/'settings.json').read_text(encoding='utf-8'))['name']
         return FileResponse(folder/'Blender.zip',filename='TRELLIS-'+name+'-Blender.zip',media_type='application/zip',
                             background=BackgroundTask(EXPORTING.discard,identifier))
-    if filename not in (*REFERENCE_FILES,*PREPARED_VIEWS.values(),*COMFY_INPUT_FILES,'conditioning.png','model.glb','model.stl','print-report.json','Unity.zip','Blender.zip','settings.json','result.json','heightmap.png','heightmap.raw','original.glb','original.fbx','original.obj','original.stl','original.ply') or not (folder / filename).exists():
+    if filename not in (*REFERENCE_FILES,*PREPARED_VIEWS.values(),*COMFY_INPUT_FILES,*WORKFLOW_PREVIEW_FILES,'conditioning.png','model.glb','model.stl','print-report.json','Unity.zip','Blender.zip','settings.json','result.json','heightmap.png','heightmap.raw','original.glb','original.fbx','original.obj','original.stl','original.ply') or not (folder / filename).exists():
         raise HTTPException(404)
     settings = json.loads((folder/'settings.json').read_text(encoding='utf-8'))
     if filename in COMFY_INPUT_FILES and (settings.get('workflow_id') not in WORKFLOW_PROFILES

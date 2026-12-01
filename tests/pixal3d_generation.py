@@ -208,6 +208,12 @@ app.SERVER.run()
                 with Image.open(io.BytesIO(r.content)) as i:
                     assert i.mode=='RGBA'
             request('GET','/api/jobs/'+first+'/files/raw_state.pt',404)
+            assert request('GET', f'/api/jobs/{first}').json()['workflow_previews'] == []
+            (root/'outputs'/first/'workflow-geometry.png').write_bytes(png())
+            route = f'/api/v1/models/{first}/files/workflow-geometry.png'
+            assert request('GET', route).content == png()
+            preview = request('GET', f'/api/v1/jobs/{first}').json()['workflow_previews']
+            assert preview == [{'stage': 'pixal3d', 'file': 'workflow-geometry.png', 'label': 'Decoded surface'}]
 
             front = request('POST','/api/v1/uploads',201,files={'file':upload()}).json()['id']
             right = request('POST','/api/v1/uploads',201,files={'file':upload()}).json()['id']
@@ -226,6 +232,29 @@ app.SERVER.run()
             object_settings = request('GET', f'/api/jobs/{object_job}').json()['settings']
             assert object_settings['asset_type'] == 'object' and object_settings['triangles'] == 28_000
             request('POST', f'/api/jobs/{object_job}/cancel')
+            props = next(p for p in request('GET', '/api/profiles').json()['profiles'] if p['id'] == 'high_detail')
+            variant = {'name': 'Pixal3D sampling comparison', 'settings': props['settings']}
+            ordinary = request('POST', '/api/profiles', 201, json=variant).json()
+            for sampling in ({'shape_steps': 0}, {'shape_steps': 51}, {'mesh_mode': 'direct'}):
+                settings = dict(props['settings'], pixal3d_multiview_sampling=sampling)
+                request('PUT', f"/api/profiles/{ordinary['id']}", 400, json={**variant, 'settings': settings})
+            variant['settings'] = dict(props['settings'], pixal3d_multiview_sampling={'shape_steps': 30})
+            quality = request('PUT', f"/api/profiles/{ordinary['id']}", json=variant).json()
+            options = []
+            test_job = None
+            for profile in (props, quality):
+                test_job = request('POST', '/api/v1/generations/multiview', 202, json={
+                    'upload_id': front, 'right_upload_id': right, 'profile_id': profile['id'], 'asset_type': 'object',
+                }).json()['id']
+                queued = request('GET', f'/api/jobs/{test_job}').json()['settings']
+                assert queued['generation_options'] == queued['profile_snapshot']['generation_options']
+                options.append(queued['generation_options'])
+                request('POST', f'/api/jobs/{test_job}/cancel')
+            assert options[0]['shape_steps'] == 20 and options[1] == dict(options[0], shape_steps=30)
+            request('DELETE', f"/api/profiles/{quality['id']}")
+            retried = request('POST', f'/api/queue/{test_job}/retry', 202, json={}).json()['id']
+            assert request('GET', f'/api/jobs/{retried}').json()['settings']['generation_options'] == options[1]
+            request('POST', f'/api/jobs/{retried}/cancel')
             (root/'face-ready').touch()
             assert request('GET','/api/status').json()['pixal3d']['face_projection']['ready']
             api = request('POST','/api/v1/generations/multiview',202,json={

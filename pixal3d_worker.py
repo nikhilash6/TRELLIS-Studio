@@ -14,6 +14,7 @@ from pixal3d_runtime import (
     source_path, validate_views, weight_path,
 )
 from gpu_runtime import configure_attention, probe, select_gpu
+from workflow_previews import BASE_COLOR_FILE, GEOMETRY_FILE, baked_color_atlas, decoded_surface, save_preview
 
 ROOT = Path(__file__).resolve().parent
 RUNTIME = runtime_root(ROOT)
@@ -143,6 +144,53 @@ def sampling_options(options, seed, settings_version=2):
     }
 
 
+class NafFeatureViews:
+    """Materialize only the view slice that Comfy is about to project."""
+
+    def __init__(self, upsample, model, features, composites, resolution, target, out_device, compute_device):
+        self.upsample = upsample
+        self.model = model
+        self.features = features
+        self.composites = composites
+        self.resolution = resolution
+        self.target = target
+        self.out_device = out_device
+        self.compute_device = compute_device
+
+    def __getitem__(self, selection):
+        return self.upsample(self.model, self.features[selection], self.composites[selection], self.resolution,
+                             self.target, self.out_device, self.compute_device)
+
+
+def build_multiview_conditioning(torch, vision, images, matrices, fov, scale, view_count):
+    from comfy import model_management as mm
+    from comfy.ldm.trellis2.model import compute_stage_proj_feats
+    from comfy_extras.nodes_trellis2 import _dino_encode_batch, _naf_upsample
+
+    out_device, compute_device = mm.intermediate_device(), mm.get_torch_device()
+    encoded = _dino_encode_batch(vision, images, out_device, want_patches=True)
+    batch_size = encoded['batch_size'] // view_count
+
+    def stage(resolution, target=None):
+        features = encoded[f'patches_{resolution}']
+        high_res = None
+        if target and vision.naf is not None:
+            high_res = NafFeatureViews(_naf_upsample, vision.naf, features, encoded['composites'],
+                                       resolution, (target, target), out_device, compute_device)
+        return dict(feature_map=features, feature_map_hr=high_res, image_resolution=resolution)
+
+    pack = dict(stages={'ss': stage(512), 'shape_512': stage(512, 512), 'shape_1024': stage(1024, 512),
+                        'tex_1024': stage(1024, 1024)},
+                transform_matrix=matrices.to(out_device), camera_angle_x=fov.to(out_device),
+                mesh_scale=scale.to(out_device), num_views=view_count, patch_size=16)
+    global_512 = encoded['global_512'].unflatten(0, (batch_size, view_count)).mean(dim=1)
+    global_1024 = encoded['global_1024'].unflatten(0, (batch_size, view_count)).mean(dim=1)
+    projected = compute_stage_proj_feats(pack, 'ss', dense_grid_resolution=16, batch_size=batch_size,
+                                         device=compute_device)
+    extras = dict(embeds=global_1024, proj_feat_pack=pack, trellis2_proj_feats=projected)
+    return [[global_512, extras]], [[torch.zeros_like(global_512), dict(extras, embeds=torch.zeros_like(global_1024))]]
+
+
 def generate_source(torch, job, views, options, sampling, status, reviewed=False, *, single_image=False):
     import comfy.clip_vision
     import comfy.model_management as mm
@@ -192,9 +240,10 @@ def generate_source(torch, job, views, options, sampling, status, reviewed=False
                    for view, hash_value, angle, matrix in zip(views, fingerprints, fov.tolist(), matrices.tolist(), strict=True)]
     status('running', 'Encoding Pixal3D reference views', 12)
     vision = comfy.clip_vision.load(model_file('clip_vision/dino_v3_L_naf_fp32.safetensors'))
-    positive, negative = _build_pixal3d_conditioning(
-        vision, images, matrices, fov, scale, num_views=len(views),
-    ).result
+    if single_image:
+        positive, negative = _build_pixal3d_conditioning(vision, images, matrices, fov, scale).result
+    else:
+        positive, negative = build_multiview_conditioning(torch, vision, images, matrices, fov, scale, len(views))
     del vision, images
     mm.unload_all_models()
     mm.soft_empty_cache()
@@ -207,7 +256,6 @@ def generate_source(torch, job, views, options, sampling, status, reviewed=False
     if model is None:
         raise RuntimeError('The installed Pixal3D checkpoint could not be loaded.')
     shape_vae = vae('trellis_2_shape_vae_bf16.safetensors')
-    texture_vae = vae('trellis_2_texture_vae_bf16.safetensors')
 
     status('running', 'Building Pixal3D volume', 28)
     structure = ModelSamplingSD3().patch(model, options['structure_rescale_t'])[0]
@@ -216,16 +264,19 @@ def generate_source(torch, job, views, options, sampling, status, reviewed=False
     latent = EmptyTrellis2LatentStructure.execute(1).result[0]
     initial = sample(structure, positive, negative, latent, 'structure', options['structure_guidance'])
     voxel = VaeDecodeStructureTrellis2.execute(initial, shape_vae, 32).result[0]
+    del structure, latent, initial
 
     status('running', 'Reconstructing Pixal3D geometry', 44)
     shape = ModelSamplingSD3().patch(model, options['shape_rescale_t'])[0]
     shape = RescaleCFG().patch(shape, options['shape_rescale'])[0]
     shape = CFGOverride.execute(shape, 1., .769, 1.).result[0]
     positive_low, negative_low, latent_low = Trellis2ShapeStage.execute(positive, negative, voxel).result
+    del positive, negative, voxel
     low = sample(shape, positive_low, negative_low, latent_low, 'shape_low', options['shape_guidance'])
     positive_high, negative_high, latent_high = Trellis2UpsampleStage.execute(
         positive_low, negative_low, low, shape_vae, 1024,
     ).result
+    del positive_low, negative_low, latent_low, low
     if single_image and int(latent_high['coord_counts'].max()) > SINGLE_MAX_TOKENS:
         raise ValueError('The single-image 1024 cascade exceeded its token budget. Try a less detailed reference.')
     high = sample(shape, positive_high, negative_high, latent_high, 'shape_high',
@@ -233,14 +284,21 @@ def generate_source(torch, job, views, options, sampling, status, reviewed=False
     mesh, subdivisions = VaeDecodeShapeTrellis.execute(high, shape_vae).result
     vertices = mesh.vertices[0].float().cpu().contiguous()
     faces = mesh.faces[0].int().cpu().contiguous()
+    del mesh, shape, shape_vae
 
+    save_preview(job, GEOMETRY_FILE, decoded_surface, vertices.numpy(), faces.numpy())
     status('running', 'Generating Pixal3D materials', 66)
     texture = ModelSamplingSD3().patch(model, options['texture_rescale_t'])[0]
     if options['texture_rescale']:
         texture = RescaleCFG().patch(texture, options['texture_rescale'])[0]
     positive_tex, negative_tex, latent_tex = Trellis2TextureStage.execute(positive_high, negative_high, high).result
+    del positive_high, negative_high, latent_high, high
     texture_latent = sample(texture, positive_tex, negative_tex, latent_tex,
                             'texture', options['texture_guidance'])
+    del positive_tex, negative_tex, latent_tex, texture, model
+    mm.unload_all_models()
+    mm.soft_empty_cache()
+    texture_vae = vae('trellis_2_texture_vae_bf16.safetensors')
     color = VaeDecodeTextureTrellis.execute(texture_latent, texture_vae, subdivisions).result[0]
     return {
         'vertices': vertices, 'faces': faces, 'attr_volume': color.voxel_colors.float().cpu().contiguous(),
@@ -313,6 +371,7 @@ def run_job():
         if settings.get('keep_finishing_source'):
             save_finishing_source(torch, source)
         result = finish_mesh(torch, source)
+        save_preview(JOB, BASE_COLOR_FILE, baked_color_atlas, JOB / 'model.glb')
         resolution, raw_triangles = source['resolution'], len(source['faces'])
         del source
         multiview_report = refine_multiview_texture(torch, result, pixal=True)

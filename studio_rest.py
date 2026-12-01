@@ -276,6 +276,7 @@ def install(app,g):
         'model.glb', 'model.stl', 'settings.json', 'result.json', 'print-report.json',
         'input.png', 'input-left.png', 'input-back.png', 'input-right.png',
         'prepared.png', 'prepared-left.png', 'prepared-back.png', 'prepared-right.png', 'conditioning.png',
+        'workflow-geometry.png', 'workflow-base-color.png',
     ]):
         return await g['files'](identifier, filename)
 

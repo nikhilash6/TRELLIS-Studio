@@ -1,8 +1,8 @@
 // Recipes are persisted by the local server, independently from object history.
 import {detailRefinements} from './hd-master-finishing.js?v=detail-refinement-native';
 import {createProfileHistory} from './profile-history.js';
-import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=studio-timing';
-import {createStandardWorkflowGraph} from './standard-workflow-graph.js?v=studio-timing';
+import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=workflow-visuals';
+import {createStandardWorkflowGraph} from './standard-workflow-graph.js?v=workflow-visuals';
 import {textureMethodChoices,textureMethodHelp,textureMethodOf,textureMethodRestriction} from './texture-methods.js?v=figure-master-ultratex';
 
 const $=id=>document.getElementById(id);
@@ -40,7 +40,7 @@ const inlineFinishingLimit=3000000;
 const detailRefinementLimit=1000000;
 const detailSourceResolutions=[512,1024,1536];
 const retextureHelp='Generates new PBR materials from the reference on the refined geometry. Uses the texture settings below and adds processing time.';
-export async function createProfileControls(advanced,{changed=()=>{},usePixal=()=>false,isMultiview=()=>false,describeMethod=()=>'',useNativeMethod=()=>{},setWorkflow=()=>{}}={}){
+export async function createProfileControls(advanced,{changed=()=>{},usePixal=()=>false,isMultiview=()=>false,describeMethod=()=>'',getReferencePreviews=()=>[],useNativeMethod=()=>{},setWorkflow=()=>{}}={}){
   const history=createProfileHistory($('profileHistory'));
   let profiles=[],selected=null,saving=false,edit=false,sourceRequired=false,previousKeep=false;
   let deletingProfile=null,deleting=false,serverStartup='';
@@ -206,7 +206,11 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
   function sync(){
     if(!selected)return;
     syncFixedWorkflow(selected.workflow);
-    if(selected.workflow){changed();return;}
+    if(selected.workflow){
+      workflowFields?.setReferencePreviews(getReferencePreviews());
+      changed();
+      return;
+    }
     const activePreset=$('preset').value;
     const experimental=activePreset==='humanoid_experimental', dense=activePreset==='dense_master';
     const figureUnsupported=activePreset==='figure_master'&&usePixal();
@@ -381,7 +385,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
         standardGraphKey=key;
         $('assetHint').after(standardGraph.opener);
       }
-      standardGraph.sync(usePixal()?'pixal3d':'trellis2',textureMethod.value);
+      standardGraph.sync(usePixal()?'pixal3d':'trellis2',textureMethod.value,getReferencePreviews());
     }else removeStandardGraph();
   }
   function apply(id){
@@ -544,6 +548,10 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     const settings=selected.workflow
       ? {preset:selected.settings.preset,workflow_options:workflowFields.read()}
       : profileRecipe();
+    const sampling=selected.settings.pixal3d_multiview_sampling;
+    if(sampling&&settings.preset==='high_detail'&&settings.resolution===1024){
+      settings.pixal3d_multiview_sampling=sampling;
+    }
     saving=true;$('confirmProfile').disabled=true;
     try{
       const profile=await request(edit?`/api/profiles/${encodeURIComponent(selected.id)}`:'/api/profiles',{

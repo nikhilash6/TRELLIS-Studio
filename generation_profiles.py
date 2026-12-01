@@ -14,6 +14,10 @@ DENSE_MASTER_DESCRIPTION = ('Keeps the complete decoded geometry and materials b
 DETAIL_STUDY = 'detail_study'
 PROPS_PROFILE = 'high_detail'
 STARTUP_PROFILE = 'high_detail_native'
+PIXAL_MULTIVIEW_SAMPLING_FIELDS = {
+    'structure_steps', 'shape_steps', 'texture_steps',
+    'structure_guidance', 'shape_guidance', 'texture_guidance',
+}
 MAX_CUSTOM_PROFILES = 100
 COMFY_INPUT_FILES = tuple('workflow-input' + extension for extension in ('.png', '.jpg', '.webp'))
 COMFY_PROFILES = {
@@ -110,7 +114,8 @@ def validate_recipe(data):
             stage.pop('seed', None)
         return dict(name=name.strip(), settings=dict(preset=preset, workflow_options=options))
     keys = {'preset', 'resolution', 'triangles', 'texture_size', 'remove_bg', 'advanced'}
-    optional = {'master_finishing', 'retexture_after_refinement', 'multiview_texture_refinement', 'texture_method'}
+    optional = {'master_finishing', 'retexture_after_refinement', 'multiview_texture_refinement', 'texture_method',
+                'pixal3d_multiview_sampling'}
     if not keys <= set(s) <= keys | optional:
         raise ValueError('Incomplete or unknown profile settings.')
     if not isinstance(s['preset'], str) or s['preset'] not in GENERATION_PRESETS:
@@ -136,6 +141,16 @@ def validate_recipe(data):
                                        resolution=s['resolution'], master_finishing=finishing)
     s = dict(s, multiview_texture_refinement=multiview_texture_refinement,
              advanced=profile_options(s['advanced'], GENERATION_PRESETS[s['preset']][0]))
+    if 'pixal3d_multiview_sampling' in s:
+        sampling = s['pixal3d_multiview_sampling']
+        if s['preset'] != PROPS_PROFILE or s['resolution'] != 1024:
+            raise ValueError('Pixal3D Multi-view sampling requires a 1024 High Detail (Props) copy.')
+        if not isinstance(sampling, dict) or set(sampling) - PIXAL_MULTIVIEW_SAMPLING_FIELDS:
+            raise ValueError('Choose supported Pixal3D Multi-view sampling settings.')
+        normalized = normalize_options(sampling)
+        if any(key.endswith('_steps') and value == 0 for key, value in sampling.items()):
+            raise ValueError('Choose at least one step for each customized Pixal3D sampling pass.')
+        s['pixal3d_multiview_sampling'] = {key: normalized[key] for key in sampling}
     if 'texture_method' in s:
         s.update(texture_method=texture_method, multiview_texture_refinement=texture_method == 'multiview')
     return dict(name=name.strip(), settings=s)

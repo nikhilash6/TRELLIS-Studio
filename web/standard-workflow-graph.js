@@ -1,5 +1,6 @@
-import {optionHelp} from './advanced-controls.js?v=studio-timing';
-import {createWorkflowGraph} from './workflow-graph.js?v=studio-timing';
+import {optionHelp} from './advanced-controls.js?v=workflow-visuals';
+import {createWorkflowGraph} from './workflow-graph.js?v=workflow-visuals';
+import {createWorkflowVisuals, referenceVisuals} from './workflow-visuals.js';
 
 const byId = id => document.getElementById(id);
 
@@ -89,6 +90,7 @@ export function createStandardWorkflowGraph(workspace, profileName, preset, fiel
   const figureMaster = preset === 'figure_master';
   const {stages, topology} = standardWorkflowDefinition(preset, fields);
   const update = [];
+  const media = createWorkflowVisuals(['reference']);
   const graph = createWorkflowGraph(workspace, [{stages}], profileName, node => {
     const grid = document.createElement('div');
     grid.className = 'option-grid workflow-graph-fields';
@@ -107,10 +109,11 @@ export function createStandardWorkflowGraph(workspace, profileName, preset, fiel
       if (source) update.push(mirror(grid, source, name, hint));
     }
     return grid;
-  }, topology);
+  }, topology, {media});
   return {
     opener: graph.opener,
-    sync(backend, method) {
+    sync(backend, method, previews) {
+      media.update({reference: referenceVisuals(previews)});
       for (const refresh of update) refresh();
       graph.sync(backend, method);
     },

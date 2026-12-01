@@ -80,7 +80,8 @@ $taskRequired+=@('native_pixal3d.py','native_pixal_layers.py','native_pixal_prep
     'native_game_conditioning.py','native_game_sampling.py','native_game_finish.py','native_game_geometry.py','native_game_profile.py')
 $taskRequired+=@('native_ultratex/dependencies.py','native_ultratex/options.py','native_ultratex/existing_mesh.py','native_ultratex/native_ultratex_models.py',
     'native_ultratex/native_ultratex_recipe.py','native_ultratex/prepare_character05.py','native_ultratex/run_character05_texture.py',
-    'web/workflow-graph.js','web/workflow-topology.js','web/standard-workflow-graph.js','web/workflow-run.js')
+    'web/workflow-graph.js','web/workflow-topology.js','web/standard-workflow-graph.js','web/workflow-run.js',
+    'web/workflow-visuals.js','workflow_previews.py')
 $taskRequired+=@('rig_profiles_blender.py','creature_rig.py','creature_motion.py','creature_verification.py',
     'UniRig/apply-creature.py','web/creature-rig-editor.js','web/creature-rig-viewer.js',
     'creature_motion_edit.py','web/creature-motions.js')

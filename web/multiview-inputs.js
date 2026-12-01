@@ -272,6 +272,13 @@ export function createMultiviewInputs({ changed, invalid }) {
   setCapabilities();
   return {
     accept, restore, referenceRequest, appendRequest, setCapabilities, setWorkflow, sync, applyMethod,
+    referencePreviews() {
+      const angle = Number($('sideAngle').value);
+      const azimuths = {front: 0, left: angle, back: 180, right: -angle};
+      return activeRoles().filter(role => slots.get(role).url).map(role => ({
+        role, azimuth: isMulti() ? azimuths[role] : undefined, url: slots.get(role).url,
+      }));
+    },
     get active() { return isMulti(); },
     get usesPixal() { return usesPixal(); },
     get method() { return method; },
