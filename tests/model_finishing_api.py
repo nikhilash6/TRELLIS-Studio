@@ -41,13 +41,13 @@ def placed_atlas_fixture(path, size):
     fixtures['write_glb'](path, document, binary + png)
 
 
-def check_native_worker(job, original):
+def check_native_worker(job, original, reference_filename):
     from glb_data import read as read_glb, image
     from model_finishing_worker import run as run_worker
     from retexture_worker import append_textures
 
     def mask(reference, output):
-        assert reference.name == 'workflow-input.webp'
+        assert reference.name == reference_filename
         output.write_bytes(b'worker mask fixture')
         return output
 
@@ -60,7 +60,8 @@ def check_native_worker(job, original):
         append_textures(output, document, binary, atlas, atlas)
         return dict(atlas_size=2048, output_sha256=digest(output))
 
-    with (patch('gpu_runtime.select_gpu'), patch('native_pixal3d.prepare_texture_mask', mask),
+    with (patch('gpu_runtime.select_gpu'), patch('gpu_runtime.configure_interactive_process'),
+          patch('native_pixal3d.prepare_texture_mask', mask),
           patch('native_game_profile.texture_mesh', texture)):
         run_worker(job)
     assert read(job / 'status.json')['state'] == 'done'
@@ -358,7 +359,11 @@ def run():
             call(base, 'POST', linked_url, 400, alice)
             with (patch('native_game_profile.texture_runtime_status', return_value=texture_runtime),
                   patch('native_pixal3d.texture_mask_status', return_value=texture_runtime)):
-                for key, workflow, size in (('c', 'game_asset_native', 1024), ('e', 'high_detail_native', 4096)):
+                cases = (('c', 'game_asset_native', 1024, 'single', False),
+                         ('e', 'high_detail_native', 4096, 'single', False),
+                         ('f', 'high_detail_native', 2048, 'multi', False),
+                         ('0', 'high_detail_native', 2048, 'multi', True))
+                for key, workflow, size, view_mode, edited in cases:
                     native = source.parent / (key * 32)
                     native.mkdir()
                     native_model = native / 'model.glb'
@@ -366,13 +371,24 @@ def run():
                     original = digest(native_model)
                     reference = native / 'workflow-input.webp'
                     Image.new('RGB', (16, 16), '#776644').save(reference)
-                    write(native / 'settings.json', dict(name='Native', engine='studio_workflow', workflow_id=workflow,
-                        workflow_input=reference.name, texture_size=size, view_mode='single'))
+                    settings = dict(name='Native', engine='studio_workflow', workflow_id=workflow,
+                                    workflow_input=reference.name, texture_size=size, view_mode=view_mode)
+                    if view_mode == 'multi':
+                        settings['geometry_backend'] = 'pixal3d'
+                        Image.new('RGB', (16, 16), '#119977').save(native / 'input-left.png')
+                    if edited:
+                        settings['reference_edits'] = {'front': {'crop': [.05, .1, .95, .9]}}
+                        reference = native / 'prepared.png'
+                        Image.new('RGBA', (16, 16), '#443322ff').save(reference)
+                    write(native / 'settings.json', settings)
                     write(native / 'status.json', dict(state='done', progress=100))
                     route = f'/api/v1/models/{native.name}/multiview-texture-refinement'
                     methods = call(base, 'GET', route + '?include_methods=true', client=alice).json()['methods']
                     assert not methods['multiview']['ready']
                     assert methods['ultratex']['ready'] and methods['ultratex']['native']
+                    assert methods['ultratex']['reference_role'] == 'front'
+                    if view_mode == 'multi':
+                        assert not methods['multiview']['supported']
                     assert methods['ultratex']['atlas'] == [size, size]
                     native_route = route + '?texture_method=ultratex'
                     call(base, 'POST', native_route, 404, bob)
@@ -383,8 +399,12 @@ def run():
                     assert recipe['source_sha256'] == original and recipe['reference_sha256'] == digest(reference)
                     assert (child / reference.name).read_bytes() == reference.read_bytes()
                     assert read(child / 'settings.json')['texture_size'] == 2048
-                    assert not (child / 'prepared.png').exists()
-                    check_native_worker(child, native_model)
+                    assert (child / 'prepared.png').exists() == edited
+                    workspace = state.runtime.workspaces[users[0]['id']]
+                    worker = SimpleNamespace(poll=lambda: None)
+                    with (patch.object(workspace.studio, 'PROCESS', worker),
+                          patch.object(workspace.studio, 'ACTIVE', child.name)):
+                        check_native_worker(child, native_model, reference.name)
                     assert digest(native_model) == original
             assert state.store.get_user(users[0]['id'])['credits'] == 0
     print('PASS: local derived model requests, source preservation, parent links, queue, credits and isolation.')

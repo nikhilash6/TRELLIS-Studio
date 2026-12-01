@@ -301,16 +301,26 @@ def install(router, app, upload):
     async def native_workflow_reference(folder, record, max_pixels):
         native = False
         for folder, settings in reference_lineage(app['OUTPUT'], services, folder, record):
-            if not single_reference(settings):
+            workflow = settings.get('workflow_id')
+            multiview = (workflow == 'high_detail_native' and settings.get('view_mode') == 'multi'
+                         and settings.get('geometry_backend') == 'pixal3d')
+            if not (single_reference(settings) or multiview):
                 break
-            if settings.get('workflow_id') not in STANDALONE_PROFILES:
+            if workflow not in STANDALONE_PROFILES:
                 continue
             native = True
-            filename = settings.get('workflow_input')
-            if filename in COMFY_INPUT_FILES:
-                path = existing_file(folder, filename)
-                if await asyncio.to_thread(readable_workflow_image, path, max_pixels):
-                    return path, True
+            # Match the inline native workflow: only the edited or original front
+            # image conditions the materials; the extra views inform geometry.
+            edits = settings.get('reference_edits')
+            if multiview and isinstance(edits, dict) and 'front' in edits:
+                filename = 'prepared.png'
+            else:
+                filename = settings.get('workflow_input')
+                if filename not in COMFY_INPUT_FILES:
+                    continue
+            path = existing_file(folder, filename)
+            if await asyncio.to_thread(readable_workflow_image, path, max_pixels):
+                return path, True
         return None, native
 
     async def texture_options(folder, record, source, methods):
@@ -361,7 +371,7 @@ def install(router, app, upload):
                 choices[method] = {**support, 'ready': runtime['available'], 'reason': runtime['reason']}
                 references[method] = reference
             if native_method:
-                choices[method]['native'] = True
+                choices[method].update(native=True, reference_role='front')
         return choices, references
 
     @router.get('/models/{identifier}/multiview-texture-refinement', tags=['Models'],

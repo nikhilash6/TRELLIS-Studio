@@ -84,6 +84,9 @@ def refine_multiview_texture(folder, source, target, recipe, progress, method='m
 
 
 def run(folder):
+    from gpu_runtime import configure_interactive_process
+
+    configure_interactive_process()
     request = read(folder / 'finishing-request.json')
     operation = request['operation']
     source = folder / 'source.glb'

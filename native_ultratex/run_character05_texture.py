@@ -453,6 +453,9 @@ def run_character05_texture(source_glb, source_image, foreground_mask, output_gl
 
 
 if __name__ == '__main__':
+    from gpu_runtime import configure_interactive_process
+
+    configure_interactive_process()
     parser = argparse.ArgumentParser()
     parser.add_argument('--preflight', action='store_true')
     parser.add_argument('--source-glb', type=Path)
