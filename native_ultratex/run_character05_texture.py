@@ -424,7 +424,7 @@ def _vae_phase(vae, phase, device):
 
 
 def run_character05_texture(source_glb, source_image, foreground_mask, output_glb, work_dir, *, assets, options=None,
-                            progress=None, cancelled=None):
+                            progress=None, cancelled=None, preview_job=None):
     """Execute Character 05's two UltraTex branches without its graph host."""
     if not torch.cuda.is_available():
         raise RuntimeError('Character 05 UltraTex requires the CUDA sparse attention backend.')
@@ -432,6 +432,12 @@ def run_character05_texture(source_glb, source_image, foreground_mask, output_gl
     source_glb, source_image, output_glb, work_dir = map(Path, (source_glb, source_image, output_glb, work_dir))
     if output_glb.resolve() in {source_glb.resolve(), source_image.resolve()}:
         raise ValueError('UltraTex output must be distinct from the source files.')
+    if preview_job is not None:
+        preview_job = Path(preview_job).resolve()
+        if not preview_job.is_dir() or not output_glb.resolve().is_relative_to(preview_job):
+            raise ValueError('Write workflow previews inside the current job directory.')
+        from workflow_previews import save_ultratex_view_previews
+
     work_dir.mkdir(parents=True, exist_ok=True)
     prompt = load_texture_recipe(options)
     passes = character05_passes(prompt)
@@ -512,6 +518,8 @@ def run_character05_texture(source_glb, source_image, foreground_mask, output_gl
                 rendered[view_pass.task].append(decode_views(vae, pack, values, setup.runtime, view_pass, cancelled))
                 del values, pack, conditions
                 _vae_phase(vae, 'sample', device)
+                if preview_job is not None and view_pass.yaw == 0:
+                    save_ultratex_view_previews(preview_job, rendered[view_pass.task][-1])
         finally:
             flux_source._SPARSE_ATTENTION = None
         del flux, vae
@@ -547,9 +555,10 @@ if __name__ == '__main__':
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--models', type=Path, default=ROOT / 'models/native-game-texture')
     parser.add_argument('--options', type=Path)
+    parser.add_argument('--preview-job', type=Path)
     args = parser.parse_args()
     if any(not path.is_absolute() for path in (args.source_glb, args.reference, args.foreground_mask, args.output,
-                                                args.work, args.models, args.options)
+                                                args.work, args.models, args.options, args.preview_job)
            if path is not None):
         parser.error('File and directory arguments must use absolute paths.')
     work = args.work.resolve()
@@ -578,5 +587,6 @@ if __name__ == '__main__':
         if mask.ndim != 2 or mask.dtype != np.float32 or not np.isfinite(mask).all() or mask.min() < 0 or mask.max() > 1:
             raise ValueError('Provide a float32 H×W foreground mask with values in [0,1].')
         result = run_character05_texture(source_glb, reference, mask, output, work, assets=args.models, options=options,
-                                        progress=lambda statement: print('STAGE ' + statement, flush=True))
+                                        progress=lambda statement: print('STAGE ' + statement, flush=True),
+                                        preview_job=args.preview_job)
         (work / 'texture-result.json').write_text(json.dumps(result, indent=2, default=str) + '\n')

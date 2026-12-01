@@ -33,7 +33,8 @@ class UltraTexCacheTests(unittest.TestCase):
                 'array.unlink()\n'
                 'Path(args["--output"]).touch()\n'
                 '(Path(args["--work"]) / "texture-result.json").write_text(json.dumps(\n'
-                '    {"cache": os.environ.get("TRITON_CACHE_DIR"), "work": args["--work"]}))\n',
+                '    {"cache": os.environ.get("TRITON_CACHE_DIR"), "work": args["--work"],\n'
+                '     "preview_job": args.get("--preview-job")}))\n',
                 encoding='utf-8',
             )
             job = root / 'server-data' / 'users' / ('0' * 32) / 'outputs' / ('1' * 32)
@@ -46,11 +47,14 @@ class UltraTexCacheTests(unittest.TestCase):
                 arguments = (job / 'surface.glb', job / 'reference.png', job / 'mask.npy', job / 'model.glb', work)
                 result = native_game_profile.texture_mesh(*arguments)
                 self.assertEqual(result['cache'], str(runtime / 'triton-cache'))
+                self.assertIsNone(result['preview_job'])
                 if os.name == 'nt':
                     self.assertTrue(result['work'].startswith('\\\\?\\'))
                     self.assertGreater(len(str(work)) + len('/spill/') + 105, 259)
                 os.environ['TRITON_CACHE_DIR'] = str(root / 'custom-cache')
-                self.assertEqual(native_game_profile.texture_mesh(*arguments)['cache'], str(root / 'custom-cache'))
+                result = native_game_profile.texture_mesh(*arguments, preview_job=job)
+                self.assertEqual(result['cache'], str(root / 'custom-cache'))
+                self.assertEqual(result['preview_job'], str(job.resolve()))
 
 
 if __name__ == '__main__':

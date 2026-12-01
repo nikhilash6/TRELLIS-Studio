@@ -44,6 +44,17 @@ function sameJobCollectionImage(value, jobId) {
   return typeof value === 'string' && value.startsWith(prefix) ? value : null;
 }
 
+export function generationVisualStages(settings) {
+  const stages = ['reference', 'export'];
+  if (settings.workflow_id === 'high_detail_native') {
+    stages.push('14', '23', '25', 'hd-ultratex');
+    if (settings.view_mode === 'multi') stages.push('pixal');
+  } else if (!settings.workflow_id && settings.engine === 'pixal3d') {
+    stages.push('pixal3d', 'texture');
+  }
+  return stages;
+}
+
 export function generationVisuals(job) {
   const {settings} = job;
   const file = name => '/api/jobs/' + encodeURIComponent(job.id) + '/files/' + encodeURIComponent(name);
@@ -70,11 +81,18 @@ export function generationVisuals(job) {
   }
 
   const previews = Array.isArray(job.workflow_previews) ? job.workflow_previews : [];
+  const stages = generationVisualStages(settings);
   for (const preview of previews) {
-    if (!preview || !stageImages.test(preview.file) || !/^[a-z0-9-]+$/.test(preview.stage)) continue;
-    if (preview.stage === 'reference') continue;
-    const category = result[preview.stage] ??= {groups: [{label: 'Preview', images: []}]};
-    category.groups[0].images.push({label: preview.label || 'Stage preview', url: file(preview.file)});
+    if (!preview || !stageImages.test(preview.file) || !stages.includes(preview.stage) ||
+        preview.stage === 'reference') continue;
+    const category = result[preview.stage] ??= {groups: []};
+    const label = preview.group || 'Preview';
+    let group = category.groups.find(group => group.label === label);
+    if (!group) {
+      group = {label, images: []};
+      category.groups.push(group);
+    }
+    group.images.push({label: preview.label || 'Stage preview', url: file(preview.file)});
   }
   if (job.state === 'done' && job.media?.available !== false) {
     const output = result.export ??= {groups: []};

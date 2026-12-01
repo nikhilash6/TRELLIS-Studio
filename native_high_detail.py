@@ -12,6 +12,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -30,6 +31,7 @@ TRELLIS_GEOMETRY = 'trellis2_gguf'
 PIXAL_GEOMETRY = 'pixal3d'
 DINO_DIRECTORY = Path('facebook/dinov3-vitl16-pretrain-lvd1689m')
 ENVIRONMENT_KEYS = {'CC', 'CUDA_PATH', 'TRITON_CACHE_DIR'}
+UV_PROGRESS = re.compile(r'^\s*xatlas: (Computing charts|Packing charts|Building output meshes):\s*(\d{1,3})%')
 MODEL_FILES = (
     'pipeline.json',
     'decoders/Stage1/ss_dec_conv3d_16l8_fp16.safetensors',
@@ -609,7 +611,7 @@ def ultratex_status():
     return texture_mask_status() if texture['available'] else texture
 
 
-def _retexture_ultratex(staging, reference, destination, scratch, mask_future, atlas_size, progress):
+def _retexture_ultratex(staging, reference, destination, scratch, mask_future, atlas_size, progress, *, preview_job=None):
     from native_game_profile import texture_mesh
     from native_workflow_options import settings
 
@@ -622,7 +624,7 @@ def _retexture_ultratex(staging, reference, destination, scratch, mask_future, a
     recipe = settings('game_asset_native', {'377': {'texture_size': atlas_size}})
     candidate = scratch / 'model.glb'
     result = texture_mesh(staging, reference, scratch / 'foreground.npy', candidate, scratch / 'texture',
-                          lambda label: progress(label, 96), options=recipe)
+                          lambda label: progress(label, 96), options=recipe, preview_job=preview_job)
     result['reference_mask'] = dict(elapsed_seconds=round(seconds, 3), wait_seconds=round(critical, 3),
                                     overlap_seconds=round(seconds - critical, 3))
     os.replace(candidate, destination)
@@ -662,12 +664,19 @@ def _isolated_ultratex_donor(ref, donor, work, stages, config_path, pixal_multiv
                           env=dict(os.environ, PYTHONIOENCODING='utf-8'),
                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
         try:
+            uv_percentages = {}
             for line in process.stdout:
                 if line.startswith('DONOR_PROGRESS '):
                     label, percent = json.loads(line.removeprefix('DONOR_PROGRESS '))
                     progress(label, percent)
                 else:
                     print(line, end='', flush=True)
+                    if match := UV_PROGRESS.match(line):
+                        phase, value = match.groups()
+                        percentage = int(value)
+                        if uv_percentages.get(phase, -1) < percentage <= 100:
+                            uv_percentages[phase] = percentage
+                            progress(f'Unwrapping the mesh for UltraTex · {phase} ({percentage}/100)', 90)
             if process.wait() or not donor.is_file() or not receipt.is_file():
                 raise RuntimeError('The High Detail UV donor process failed. See the generation log.')
         finally:
@@ -743,12 +752,18 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
             # loading any GGUF models or creating a CUDA context in this parent.
             _configure(runtime, stages['44']['backend'], work)
             result['texture'] = _retexture_ultratex(donor, ref, destination, scratch, mask_future,
-                                                   material['ultratex_size'], progress)
+                                                   material['ultratex_size'], progress, preview_job=work)
+    from workflow_previews import BASE_COLOR_FILE, baked_color_atlas, save_preview
+
+    save_preview(work, BASE_COLOR_FILE, baked_color_atlas, destination)
     result['elapsed_seconds'] = round(perf_counter() - started, 2)
     return result
 
 
 def _run_stages(ref, destination, work, stages, runtime, progress, started, *, pixal_multiview=None):
+    from workflow_previews import (BASE_COLOR_FILE, FIRST_REPAIR_FILE, REFINED_SURFACE_FILE, UV_CHECKER_FILE,
+                                   baked_color_atlas, decoded_surface, save_preview, uv_checker)
+
     material = stages['25']
     geometry = stages['44']['geometry_backend']
     use_ultratex = material['texture_method'] == 'ultratex'
@@ -781,15 +796,17 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
             raw = _generate(torch, pipeline, reference, stages['17'], progress)
         first = _repair(torch, raw, stages['41'], stages['11'], stages['14'], progress, start=43, pass_name='first pass')
         del raw
+        save_preview(work, FIRST_REPAIR_FILE, decoded_surface, first.vertices, first.faces)
         progress('Refining the TRELLIS.2 mesh', 56)
         refined = _refine(torch, pipeline, reference, first, stages['20'])
         del first
         surface = _repair(torch, refined, stages['42'], stages['22'], stages['23'], progress, start=72, pass_name='second pass')
         del refined
-        if pixal_multiview is not None and (work / '.capture-native-geometry').is_file():
+        if (work / '.capture-native-geometry').is_file():
             from pixal3d_worker import save_geometry_checkpoint
 
             save_geometry_checkpoint(work, 'native-surface', surface.vertices, surface.faces)
+        save_preview(work, REFINED_SURFACE_FILE, decoded_surface, surface.vertices, surface.faces)
         if use_ultratex and material['texture_alpha_mode'] == 'OPAQUE' and getattr(surface.visual, 'uv', None) is None:
             progress('Unwrapping the mesh for UltraTex', 90)
             textured = _unwrap_for_ultratex(pipeline, surface, material)
@@ -802,6 +819,8 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
         del surface, pipeline
 
     progress('Packaging the mesh and its UV atlas', 92 if use_ultratex else 97)
+    if (uvs := getattr(textured.visual, 'uv', None)) is not None:
+        save_preview(work, UV_CHECKER_FILE, uv_checker, textured.vertices, textured.faces, uvs)
     if not stages['25']['use_custom_normals']:
         textured.vertex_normals = trimesh.smoothing.get_vertices_normals(textured)
     material_sides = stages['25']['double_side_material']
@@ -814,6 +833,8 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
         os.replace(staging, destination)
     finally:
         staging.unlink(missing_ok=True)
+    if not use_ultratex:
+        save_preview(work, BASE_COLOR_FILE, baked_color_atlas, destination)
     provenance = (
         {'engine': 'TRELLIS.2 GGUF', 'workflow_sha256': WORKFLOW_SHA256,
          'weights_revision': WEIGHT_REVISION, 'seed': stages['17']['seed']}

@@ -1,6 +1,6 @@
 import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=workflow-visuals';
 import {standardWorkflowDefinition} from './standard-workflow-graph.js?v=workflow-visuals';
-import {createWorkflowVisuals, generationVisuals} from './workflow-visuals.js';
+import {createWorkflowVisuals, generationVisualStages, generationVisuals} from './workflow-visuals.js?v=native-stage-previews';
 import {timingSnapshot} from './workflow-timings.js';
 import {icon} from './card-menu.js';
 
@@ -77,7 +77,8 @@ function reportNode(settings, {stage = '', progress}) {
     if (stage === 'Orienting the mesh · first pass') return '14';
     if (stage === 'Orienting the mesh · second pass') return '23';
     if (stage === 'Refining the TRELLIS.2 mesh') return '20';
-    if (['Generating TRELLIS.2 materials', 'Unwrapping the mesh for UltraTex', 'Unwrapping and baking TRELLIS.2 materials',
+    if (/^Unwrapping the mesh for UltraTex(?:$| · )/.test(stage) ||
+        ['Generating TRELLIS.2 materials', 'Unwrapping and baking TRELLIS.2 materials',
       'Baking TRELLIS.2 vertex materials'].includes(stage)) return '25';
     if (stage === 'Packaging the mesh and its UV atlas') return textureMethod(settings) === 'ultratex' ? '25' : 'export';
     if (/UltraTex|^(Preparing (mr|albedo) at|mr |albedo )/.test(stage)) return 'hd-ultratex';
@@ -156,10 +157,7 @@ export function createRunGraph(workspace, job, nativeStages, fields, openModel) 
     const entries = rows(stage).filter(([, value]) => value != null);
     return {...stage, fields: entries, open: stage.id === 'reference' || stage.id === 'pixal3d' || stage.id === 'export'};
   })}));
-  const mediaStages = ['reference', 'export'];
-  if (!settings.workflow_id && settings.engine === 'pixal3d') mediaStages.push('pixal3d', 'texture');
-  if (settings.workflow_id === 'high_detail_native' && settings.view_mode === 'multi') mediaStages.push('pixal');
-  const media = createWorkflowVisuals(mediaStages, {openModel: openModel && (() => {
+  const media = createWorkflowVisuals(generationVisualStages(settings), {openModel: openModel && (() => {
     graph.close(false);
     openModel();
   })});

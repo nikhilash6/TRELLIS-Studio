@@ -67,6 +67,7 @@ class MemoryPhases(unittest.TestCase):
 
     def test_passes_keep_recipe_and_drop_old_conditions_and_branch_before_next_encode(self):
         old_conditions, old_values, branches, seen = [], [], [], []
+        previews = []
         passes = [SimpleNamespace(task=task, yaw=yaw, use_reprojected_init=False, lora_strength=1,
                                   sparse_retention=.8, seed=42, steps=20)
                   for task, yaw in [('albedo', 0), ('albedo', 45), ('mr', 0), ('mr', 45)]]
@@ -95,7 +96,11 @@ class MemoryPhases(unittest.TestCase):
 
         def decode(*args):
             self.assertEqual([self.vae.encoder.device, self.vae.decoder.device, self.vae.bn.device], ['cpu', 'cuda:0', 'cuda:0'])
-            return SimpleNamespace(plan=SimpleNamespace(active_indices=tuple(range(6))))
+            return SimpleNamespace(plan=SimpleNamespace(active_indices=tuple(range(6))), view_pass=args[-2])
+
+        def capture(path, view_set):
+            self.assertEqual([self.vae.encoder.device, self.vae.decoder.device, self.vae.bn.device], ['cpu'] * 3)
+            previews.append((path, view_set.view_pass.task, view_set.view_pass.yaw))
 
         def load_vae(*args, **kwargs):
             self.assertEqual(kwargs, dict(device='cpu', dtype='bf16'))
@@ -107,6 +112,7 @@ class MemoryPhases(unittest.TestCase):
             return {}, None, {}
 
         modules = {
+            'workflow_previews': SimpleNamespace(save_ultratex_view_previews=capture),
             'utx_graphics': SimpleNamespace(),
             'utx_graphics.conditions': SimpleNamespace(build_tokens=lambda c, r: (SimpleNamespace(conditions=c), None)),
             'utx_graphics.contracts': SimpleNamespace(ViewCollection=tuple),
@@ -133,8 +139,10 @@ class MemoryPhases(unittest.TestCase):
             source, reference, output = (folder / name for name in ('mesh.glb', 'input.png', 'final.glb'))
             source.write_bytes(b'geometry')
             reference.write_bytes(b'image')
-            result = self.runner.run_character05_texture(source, reference, None, output, folder / 'scratch', assets=folder)
+            result = self.runner.run_character05_texture(source, reference, None, output, folder / 'scratch',
+                                                        assets=folder, preview_job=folder)
             self.assertEqual(output.read_bytes(), b'final')
+            self.assertEqual(previews, [(folder.resolve(), 'albedo', 0), (folder.resolve(), 'mr', 0)])
         self.assertEqual(seen, [(p.task, p.yaw, 42, 20) for p in passes])
         self.assertEqual(result['view_counts'], dict(albedo=12, mr=12))
 

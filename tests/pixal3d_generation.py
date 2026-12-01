@@ -323,6 +323,19 @@ app.SERVER.run()
             backend_preview.write_bytes(png())
             assert request('GET', native_route).json()['workflow_previews'][0]['stage'] == 'pixal'
             assert request('GET', native_route + '/files/workflow-geometry.png').content == png()
+            previews = {
+                'workflow-repair-first.png': ('14', None),
+                'workflow-refined-surface.png': ('23', None),
+                'workflow-uv-checker.png': ('25', None),
+                'workflow-ultratex-albedo-front.png': ('hd-ultratex', 'Base color'),
+                'workflow-ultratex-mr-top.png': ('hd-ultratex', 'Metallic & roughness'),
+            }
+            for filename in previews:
+                backend_preview.with_name(filename).write_bytes(png())
+                assert request('GET', native_route + '/files/' + filename).content == png()
+            published = {entry['file']: (entry['stage'], entry.get('group')) for entry in
+                         request('GET', native_route).json()['workflow_previews']}
+            assert published == {'workflow-geometry.png': ('pixal', None), **previews}
             request('POST', native_route + '/cancel')
             request('DELETE', f"/api/profiles/{native_profile['id']}")
             retried_native = request('POST', f'/api/queue/{native_job}/retry', 202, json={}).json()['id']

@@ -211,10 +211,21 @@ def job_record(folder):
             data.update(state='running', stage='Finalizing model', progress=99)
         data.update(id=folder.name, settings=settings)
         if settings.get('engine') == 'pixal3d':
-            data['workflow_previews'] = available_previews(folder)
-        elif settings.get('workflow_id') == 'high_detail_native' and settings.get('view_mode') == 'multi':
-            data['workflow_previews'] = [dict(preview, stage='pixal') for preview in available_previews(folder)
-                                         if preview['stage'] == 'pixal3d']
+            data['workflow_previews'] = [preview for preview in available_previews(folder)
+                                         if preview['stage'] in ('pixal3d', 'texture')]
+        elif settings.get('workflow_id') == 'high_detail_native':
+            stages = {'14': '14', '23': '23', '25': '25', 'ultratex': 'hd-ultratex'}
+            stages['texture'] = 'hd-ultratex' if settings.get('texture_method') == 'ultratex' else '25'
+            if settings.get('view_mode') == 'multi':
+                stages['pixal3d'] = 'pixal'
+            data['workflow_previews'] = []
+            for preview in available_previews(folder):
+                source_stage = preview['stage']
+                if source_stage in stages:
+                    entry = dict(preview, stage=stages[source_stage])
+                    if source_stage == 'texture':
+                        entry['group'] = 'Baked atlas'
+                    data['workflow_previews'].append(entry)
         data['media'] = (model_media(folder/'model.glb') if not finalizing and prepared_output_ready(settings, data)
                          else dict(available=False, animated=False, clips=0, bones=0))
         if data['state'] == 'done' and data['media'].get('available'):
@@ -2125,6 +2136,8 @@ async def files(identifier: str, filename: str):
         return FileResponse(folder/'Blender.zip',filename='TRELLIS-'+name+'-Blender.zip',media_type='application/zip',
                             background=BackgroundTask(EXPORTING.discard,identifier))
     if filename not in (*REFERENCE_FILES,*PREPARED_VIEWS.values(),*COMFY_INPUT_FILES,*WORKFLOW_PREVIEW_FILES,'conditioning.png','model.glb','model.stl','print-report.json','Unity.zip','Blender.zip','settings.json','result.json','heightmap.png','heightmap.raw','original.glb','original.fbx','original.obj','original.stl','original.ply') or not (folder / filename).exists():
+        raise HTTPException(404)
+    if filename in WORKFLOW_PREVIEW_FILES and (folder / filename).is_symlink():
         raise HTTPException(404)
     settings = json.loads((folder/'settings.json').read_text(encoding='utf-8'))
     if filename in COMFY_INPUT_FILES and (settings.get('workflow_id') not in WORKFLOW_PROFILES

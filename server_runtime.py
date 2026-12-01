@@ -24,6 +24,7 @@ from pixal3d_runtime import VIEW_FILES
 from rig_refinement_api import KIND as RIG_REFINEMENT, RECIPE as RIG_REFINEMENT_RECIPE, SCRIPT as RIG_REFINEMENT_WORKER
 from server_store import StoreError
 from studio_workspace import ID, finishing_source, read, write
+from workflow_previews import FILES as WORKFLOW_PREVIEW_FILES
 
 
 ROOT = Path(__file__).resolve().parent
@@ -32,7 +33,7 @@ LOG = logging.getLogger('trellis.server')
 
 SAFE_SCRIPTS = {'worker.py', 'pixal3d_worker.py', 'import_worker.py', 'rig_worker.py', 'print_worker.py', 'asset_work.py', 'animation_worker.py', 'generated_animation_worker.py', 'model_finishing_worker.py', 'face_refine_worker.py', RIG_REFINEMENT_WORKER}
 REFERENCE_FILES = {'settings.json', 'metadata.json', 'status.json', 'generation.log', 'server-work.json',
-                   *COMFY_INPUT_FILES, *VIEW_FILES.values(),
+                   *COMFY_INPUT_FILES, *VIEW_FILES.values(), *WORKFLOW_PREVIEW_FILES,
                    'left.png', 'right.png', 'back.png', 'conditioning.png', 'prepared.png',
                    'prepared-left.png', 'prepared-right.png', 'prepared-back.png'}
 TERMINAL = {'done', 'error', 'cancelled'}

@@ -5,6 +5,7 @@ import {workflowTopology} from '../web/workflow-topology.js';
 import {standardWorkflowDefinition} from '../web/standard-workflow-graph.js';
 import {hasGenerationGraph, runningNode, runTimings} from '../web/workflow-run.js';
 import {formatRunTime, readableStage, timingTotals} from '../web/workflow-timings.js';
+import {generationVisualStages, generationVisuals} from '../web/workflow-visuals.js';
 
 for (const profile of ['game_asset_native', 'high_detail_native']) {
   test(`${profile} displays every configurable stage once`, async () => {
@@ -47,8 +48,27 @@ test('High Detail uses the recorded branch and distinguishes both repeated repai
   assert.equal(node('Reducing triangles and repairing holes', 48), '11');
   assert.equal(node('Reducing triangles and repairing holes', 77), '22');
   assert.equal(node('Unwrapping the mesh for UltraTex', 90), '25');
+  assert.equal(node('Unwrapping the mesh for UltraTex · Computing charts (45/100)', 90), '25');
   assert.equal(node('Waiting for the UltraTex reference mask', 94), 'hd-ultratex');
   assert.equal(node('mr 90 degrees, step 2/4', 96), 'hd-ultratex');
+});
+
+test('High Detail exposes only saved stage previews and groups UltraTex textures separately', () => {
+  const settings = {workflow_id: 'high_detail_native', view_mode: 'multi'};
+  const job = {id: 'job', state: 'running', settings, workflow_previews: [
+    {stage: '14', file: 'workflow-repair-first.png', label: 'First repair'},
+    {stage: '25', file: 'workflow-uv-checker.png', label: 'UV checker'},
+    {stage: 'hd-ultratex', file: 'workflow-ultratex-albedo-front.png', label: 'Front', group: 'Base color'},
+    {stage: 'hd-ultratex', file: 'workflow-ultratex-mr-front.png', label: 'Front', group: 'Metallic & roughness'},
+    {stage: 'hd-ultratex', file: 'workflow-ultratex-albedo-back.png', label: 'Back', group: 'Base color'},
+  ]};
+  assert.deepEqual(generationVisualStages(settings), ['reference', 'export', '14', '23', '25', 'hd-ultratex', 'pixal']);
+  const visuals = generationVisuals(job);
+  assert.equal(visuals['14'].groups[0].images[0].url, '/api/jobs/job/files/workflow-repair-first.png');
+  assert.equal(visuals['25'].groups[0].images[0].url, '/api/jobs/job/files/workflow-uv-checker.png');
+  assert.equal(visuals['23'], undefined);
+  assert.deepEqual(visuals['hd-ultratex'].groups.map(group => [group.label, ...group.images.map(image => image.label)]),
+    [['Base color', 'Front', 'Back'], ['Metallic & roughness', 'Front']]);
 });
 
 test('standard recipes, terminal states and other operations stay separate', () => {

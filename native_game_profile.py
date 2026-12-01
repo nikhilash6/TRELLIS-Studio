@@ -50,7 +50,7 @@ def runtime_status(backend='pixal3d'):
     return {'available': True, 'reason': ''}
 
 
-def texture_mesh(source, image, mask, output, work, progress=None, *, options=None):
+def texture_mesh(source, image, mask, output, work, progress=None, *, options=None, preview_job=None):
     """Generate the configured UltraTex albedo and metal/roughness views and bake them."""
     work = Path(work).resolve()
     # UltraTex's atomic cache writes append a hash and a UUID to nested job paths.
@@ -61,6 +61,8 @@ def texture_mesh(source, image, mask, output, work, progress=None, *, options=No
     command = [str(TEXTURE_PYTHON), '-I', '-B', '-u', str(TEXTURE_RUNNER), '--source-glb', str(source),
                '--reference', str(image), '--foreground-mask', str(mask), '--output', str(output),
                '--work', str(work), '--models', str(TEXTURE_MODELS)]
+    if preview_job is not None:
+        command.extend(('--preview-job', str(Path(preview_job).resolve())))
     if options is not None:
         work.mkdir(parents=True, exist_ok=True)
         recipe = work / 'studio-texture-options.json'

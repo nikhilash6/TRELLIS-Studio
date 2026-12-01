@@ -21,6 +21,20 @@ from pixal3d_runtime import SINGLE_IMAGE_MARKER, runtime_status, single_image_ma
 from pixal3d_worker import (GEOMETRY_CHECKPOINT_MARKER, NafFeatureViews, PixalTiming, generate_source,
                             prepared_single_view, prepared_views, sampling_options, save_geometry_checkpoint)
 from reference_preparation import frame_pixal_single
+from workflow_previews import SIZE, baked_color_atlas
+
+# Native material copies may retain an unused neutral material ahead of the baked atlas.
+document = {
+    'meshes': [{'primitives': [{'material': 1}]}],
+    'materials': [{}, {'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}}}],
+    'textures': [{'source': 3}],
+}
+with patch('glb_data.read', return_value=(document, b'glb')) as read, \
+        patch('glb_data.image', return_value=Image.new('RGB', (SIZE * 2, SIZE), '#a54e23')) as image:
+    preview = baked_color_atlas(Path('model.glb'))
+    read.assert_called_once_with(Path('model.glb'))
+    image.assert_called_once_with(document, b'glb', 3)
+    assert preview.mode == 'RGBA' and preview.size == (SIZE, SIZE // 2)
 
 options = normalize_options(dict(structure_steps=12, shape_steps=20, texture_steps=12))
 original = deepcopy(options)
