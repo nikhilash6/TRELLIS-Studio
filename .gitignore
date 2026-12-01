@@ -555,6 +555,8 @@
 !/tests/import_worker_status.py
 !/tests/native_game_geometry.py
 !/tests/native_pixal_memory.py
+!/orientation_copy.py
+!/tests/orientation_copy.py
 !/tests/workflow_topology.mjs
 !/tests/workflow_game_stages.mjs
 !/tests/workflow_standard_stages.mjs

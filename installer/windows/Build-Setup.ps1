@@ -88,6 +88,7 @@ $taskRequired+=@('rig_profiles_blender.py','creature_rig.py','creature_motion.py
 $taskRequired+=@('creature_rig_detection.py','quadruped_walk.py','jellyfish_motion.py','snake_motion.py','fish_motion.py','hexapod_motion.py')
 $taskRequired+=@('collection_preview.py','collection_preview_renderer.py','web/collection-previews.js',
     'web/collection-preview-capture.js','web/collection-preview-render.js')
+$taskRequired+=@('orientation_copy.py')
 $taskRequired+=@('figure_master_repair.py','ultratex_runtime.py','ultratex_worker.py','web/texture-methods.js',
     'installer/install_ultratex.py','installer/ultratex-manifest.json','installer/requirements-ultratex-comfy.txt',
     'installer/requirements-ultratex-gguf.txt','licenses/FLUX.2-klein-base-9B-LICENSE.md','docs/ULTRATEX.md')

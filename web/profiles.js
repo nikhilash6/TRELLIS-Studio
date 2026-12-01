@@ -613,6 +613,12 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     budget,
     workflowStages: id => profiles.find(profile => profile.id === id)?.workflow?.advanced,
     get workflow(){return selected?.workflow;},
+    get usesPixalGeometry(){
+      if(!selected?.workflow)return usePixal();
+      const options=workflowFields?.read();
+      if(selected.settings.preset==='game_asset_native')return options?.['316']?.value===false;
+      return requiresMultiview(selected)||options?.['44']?.geometry_backend==='pixal3d';
+    },
     appendWorkflow(form){
       if(!workflowFields?.validate())return false;
       form.set('workflow_options',JSON.stringify(workflowFields.read()));

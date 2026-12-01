@@ -1115,14 +1115,18 @@ class StudioServices:
                     options=dict(pivot=raw.get('pivot','ground'),collider=raw.get('collider','box'),rotation=raw.get('rotation',[0,0,0]),offset=raw.get('offset',[0,0,0]),scale=raw.get('scale',1))
                     if options['pivot'] not in ('source','ground','center') or options['collider'] not in ('none','box','convex') or type(options['scale']) not in (int,float) or not .001<=options['scale']<=100:raise ValueError('Invalid pivot, collision or scale.')
                     for field,limit in [('rotation',180),('offset',100)]:
-                        if not isinstance(options[field],list) or len(options[field])!=3 or any(type(v) not in (int,float) or not math.isfinite(v) or abs(v)>limit for v in options[field]):raise ValueError('Invalid '+field)
+                        if not isinstance(options[field],list) or len(options[field])!=3 or any(type(v) not in (int,float) or abs(v)>limit or not math.isfinite(v) for v in options[field]):raise ValueError('Invalid '+field)
                 else:
                     options=dict(clip=raw['clip'],start=float(raw.get('start',0)),end=float(raw.get('end',1)),duration=float(raw.get('duration',2.5)),loop=raw.get('loop',False),blend=float(raw.get('blend',.15)),mode=raw.get('mode','in_place'),distance=float(raw.get('distance',0)))
                     if type(options['loop']) is not bool or not 0<=options['start']<options['end']<=1 or not 2<=options['duration']<=5 or not 0<=options['blend']<=.4 or options['mode'] not in ('in_place','root_motion') or not -10<=options['distance']<=10:raise ValueError('Invalid motion settings.')
             except (ValueError,KeyError,TypeError) as e:raise HTTPException(400,str(e))
             async with self.g['LOCK']:
                 self.g['require_idle']();folder,record=self.available(identifier)
-                if not self.g['find_blender']():raise HTTPException(503,'Blender is required.')
+                cpu_orientation=False
+                if operation=='game' and options['collider']=='none' and not (folder/'LODs').exists():
+                    from orientation_copy import supports_orientation_copy
+                    cpu_orientation=supports_orientation_copy(folder/'model.glb')
+                if not cpu_orientation and not self.g['find_blender']():raise HTTPException(503,'Blender is required.')
                 if operation=='motion':
                     data,binary=read_glb(folder/'model.glb')
                     if options['clip'] not in {c['name'] for c in animation_info(data,binary)}:raise HTTPException(400,'Choose an embedded animation.')

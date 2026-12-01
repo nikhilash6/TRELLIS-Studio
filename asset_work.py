@@ -12,7 +12,18 @@ try:
     if editing:
         stage.mkdir();(stage/'backup').mkdir();shutil.copy2(JOB/'model.glb',stage/'source.glb');write(stage/'settings.json',request['settings']);write(stage/'work-request.json',request)
     status('running','Preparing '+{'lod':'detail levels','game':'game copy','motion':'animation edit'}[request['operation']],8)
-    subprocess.run([str(find_blender()),'--background','--factory-startup','--disable-autoexec','--threads','4','--python-exit-code','1','--python',str(ROOT/'work_blender.py'),'--',str(stage)],check=True,timeout=1800,stdout=sys.stdout,stderr=subprocess.STDOUT)
+    oriented = None
+    if request['operation']=='game' and request['options'].get('collider')=='none' and not (stage/'LODs').exists():
+        from orientation_copy import OrientationUnavailable, orient_static_glb
+        try:
+            oriented=orient_static_glb(stage/'source.glb',stage/'model.glb',request['options'])
+        except OrientationUnavailable:
+            pass  # Complex scenes keep the established Blender preparation path.
+    if oriented is not None:
+        write(stage/'work-result.json',oriented)
+        write(stage/'physics.json',oriented['physics'])
+    else:
+        subprocess.run([str(find_blender()),'--background','--factory-startup','--disable-autoexec','--threads','4','--python-exit-code','1','--python',str(ROOT/'work_blender.py'),'--',str(stage)],check=True,timeout=1800,stdout=sys.stdout,stderr=subprocess.STDOUT)
     validate_glb(stage/'model.glb');result={**request.get('result',{}),**read(stage/'work-result.json'),'revision':time.time_ns()};write(stage/'result.json',result)
     settings=read(stage/'settings.json')
     if editing:

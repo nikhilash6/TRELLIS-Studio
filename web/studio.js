@@ -1,5 +1,5 @@
 import {faceSource, refinedFaceLabel} from './face-lineage.js';
-import {createStudioWorkbench} from './studio-workbench.js?v=native-pixal-multiview';
+import {createStudioWorkbench} from './studio-workbench.js?v=orientation-ground';
 import {createViewerLighting,createViewerStage} from './viewer-lighting.js?v=visual-refresh-2';
 import {createMaterialPreview} from './material-preview.js?v=studio-timing';
 import {createHologramViewer} from './hologram-viewer.js?v=visual-refresh-2';
@@ -22,7 +22,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createAdvancedControls } from './advanced-controls.js?v=workflow-visuals';
-import { createProfileControls } from './profiles.js?v=native-pixal-multiview';
+import { createProfileControls } from './profiles.js?v=orientation-ground';
 import { textureMethodAvailability, textureMethodChoices } from './texture-methods.js?v=figure-master-ultratex';
 import {createCardMenu,updateCardStatus,icon} from './card-menu.js?v=texture-variant';
 import {createCardTurntables} from './card-turntable.js?v=figure-master-ultratex';
@@ -620,7 +620,28 @@ function updateButtons(){
   $('cancel').disabled=!activeId||jobOf()?.settings.asset_type==='terrain_unity';
   $('createTerrain').disabled=busy||shutDown||!features;
 }
-$('copyReferencePrompt').onclick=async()=>{const prompt=`Production reference for a contemporary stylised realism game. Subject: ${$('name').value}. ${$('referencePrompt').value}\nOne complete object fully visible and centred, isolated on a plain neutral grey background, single three-quarter view. Credible construction, readable detail and carefully worked materials. Soft diffuse light and minimal shadow. No surrounding scene, text, logo or multi-view sheet. Keep thin parts readable and show the whole subject without cropping. The grey background is not part of the object.`;try{await navigator.clipboard.writeText(prompt);$('notice').textContent='Brief copied. Use it with your image generator.';}catch{$('referencePrompt').value=prompt;$('referencePrompt').closest('details').open=true;$('referencePrompt').focus();$('referencePrompt').select();$('notice').textContent='The brief is ready in the context field for you to copy.';}};
+$('copyReferencePrompt').onclick=async()=>{
+  const context=$('referencePrompt');
+  const subject=`Production reference for a contemporary stylised realism game. Subject: ${$('name').value}. ${context.value}`;
+  const pixal=profileControls.usesPixalGeometry;
+  const views=multiview.active
+    ? `Create separate front, left, back and right images. Use a straight-on front view, side views ${$('sideAngle').value}° from the front, and a straight-on back view. Keep the same subject, pose, scale, framing, camera height, distance and lighting in every image. Move the camera around the subject on a horizontal arc. Deliver one view per image file.`
+    : 'Create one straight-on front view.';
+  const brief=pixal
+    ? `${views} Keep the camera level, looking horizontally, with no upward or downward tilt or roll. Centre the complete subject on a plain neutral grey background with space around it. If the subject stands or rests, keep all feet visible and show the intended contact points on a flat surface. Keep thin parts readable. Use soft diffuse light, minimal shadow and readable materials. No surrounding scene, text, logo or multi-view sheet.`
+    : 'One complete object fully visible and centred, isolated on a plain neutral grey background, single three-quarter view. Credible construction, readable detail and carefully worked materials. Soft diffuse light and minimal shadow. No surrounding scene, text, logo or multi-view sheet. Keep thin parts readable and show the whole subject without cropping. The grey background is not part of the object.';
+  const prompt=`${subject}\n${brief}`;
+  try{
+    await navigator.clipboard.writeText(prompt);
+    $('notice').textContent='Brief copied. Use it with your image generator.';
+  }catch{
+    context.value=prompt;
+    context.closest('details').open=true;
+    context.focus();
+    context.select();
+    $('notice').textContent='The brief is ready in the context field for you to copy.';
+  }
+};
 $('form').onsubmit=async event=>{
   event.preventDefault();
   if($('generate').disabled)return;

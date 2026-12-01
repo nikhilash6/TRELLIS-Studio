@@ -1,7 +1,7 @@
 import {createQueueStudio} from './queue-studio.js?v=native-pixal-multiview';
 import {createWorkspaceLibrary} from './workspace-library.js?v=3.4.0';
 import {createVersionHistory} from './version-history.js?v=studio-timing';
-import {createModelWorkbench} from './model-workbench.js?v=studio-timing';
+import {canOrientModel,createModelWorkbench} from './model-workbench.js?v=orientation-ground';
 import {createPresentationStudio} from './presentation-studio.js?v=3.4.0';
 import {createCollectionTransfer} from './collection-transfer.js?v=3.4.0';
 import {createFinishingBoard} from './finishing-board.js?v=studio-timing';
@@ -18,7 +18,21 @@ export async function createStudioWorkbench(context){
  const textureProjection=createTextureProjection(context),bakedGameCopy=createBakedGameCopy(context);
  const hdMasterFinishing=createHdMasterFinishing(context);
  const queueButton=button('Queue','list','rail-button',()=>queue.open());queueButton.id='queueTab';queueButton.append(el('b','',''));queueButton.lastChild.id='queueCount';document.querySelector('.rail-status')?.before(queueButton);if(!queueButton.parentNode)document.getElementById('rigTab').after(queueButton);
- const prepareButton=button('Prepare','sliders','secondary');prepareButton.id='prepareModel';prepareButton.setAttribute('aria-haspopup','menu');document.getElementById('compareModel').before(prepareButton);const menu=el('div','wb-popover');menu.id='prepareMenu';menu.setAttribute('popover','auto');menu.setAttribute('role','menu');document.body.append(menu);for(const[mode,title,glyph,desc]of [['lod','Automatic LODs','layers','Reduce detail for distance'],['game','Game preparation','cube','Set pivot, scale and collisions'],['motion','Motion workshop','motion','Loops, root motion and contacts']]){const b=button(title,glyph,'wb-menu-item',()=>{menu.hidePopover();prepare.open(getJob(),mode);});b.append(el('small','',desc));menu.append(b);}prepareButton.onclick = () => {
+ const prepareButton=button('Prepare','sliders','secondary');prepareButton.id='prepareModel';prepareButton.setAttribute('aria-haspopup','menu');document.getElementById('compareModel').before(prepareButton);const menu=el('div','wb-popover');menu.id='prepareMenu';menu.setAttribute('popover','auto');menu.setAttribute('role','menu');document.body.append(menu);
+ let orientationButton,orientationHint;
+ for(const [mode,title,glyph,description] of [
+   ['lod','Automatic LODs','layers','Reduce detail for distance'],
+   ['orientation','Orientation & ground','compass','Rotate the model and place its pivot'],
+   ['game','Game preparation','cube','Set pivot, scale and collisions'],
+   ['motion','Motion workshop','motion','Loops, root motion and contacts'],
+ ]){
+   const entry=button(title,glyph,'wb-menu-item',()=>{menu.hidePopover();prepare.open(getJob(),mode);});
+   const hint=el('small','',description);
+   entry.append(hint);
+   if(mode==='orientation'){orientationButton=entry;orientationHint=hint;entry.disabled=true;}
+   menu.append(entry);
+ }
+ prepareButton.onclick = () => {
      menu.showPopover();
      const rect = prepareButton.getBoundingClientRect();
      menu.style.left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, rect.left)) + 'px';
@@ -51,6 +65,9 @@ export async function createStudioWorkbench(context){
   },
   update(job){
    for(const b of[prepareButton,historyButton,capture])b.disabled=!job||job.state!=='done';
+   orientationButton.disabled=!canOrientModel(job);
+   const orientationLabel=orientationButton.disabled?'Available for static models':'Rotate the model and place its pivot';
+   if(orientationHint.textContent!==orientationLabel)orientationHint.textContent=orientationLabel;
    const nativeWorkflow=['game_asset_native','high_detail_native'].includes(job?.settings?.workflow_id);
    finishButton.hidden=!finishingBoard.canOpen(job);
    const finishLabel=nativeWorkflow&&!job.can_refinish?'Retexture this mesh and compare copies':'Compare geometry and texture variants';
