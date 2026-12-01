@@ -48,9 +48,26 @@ test('High Detail uses the recorded branch and distinguishes both repeated repai
   assert.equal(node('Reducing triangles and repairing holes', 48), '11');
   assert.equal(node('Reducing triangles and repairing holes', 77), '22');
   assert.equal(node('Unwrapping the mesh for UltraTex', 90), '25');
-  assert.equal(node('Unwrapping the mesh for UltraTex · Computing charts (45/100)', 90), '25');
   assert.equal(node('Waiting for the UltraTex reference mask', 94), 'hd-ultratex');
   assert.equal(node('mr 90 degrees, step 2/4', 96), 'hd-ultratex');
+});
+
+test('UltraTex UV progress and saved timings stay on High Detail node 25', () => {
+  const settings = {workflow_id: 'high_detail_native', view_mode: 'multi', texture_method: 'ultratex'};
+  const uvStage = 'Unwrapping the mesh for UltraTex';
+  const stages = ['Computing charts', 'Packing charts', 'Building output meshes'];
+  for (const [index, stage] of stages.entries()) {
+    const label = `${uvStage} · ${stage}`;
+    const job = {state: 'running', settings, progress: 90, stage: `${label} (37/100)`,
+      stage_timings: {version: 1, elapsed_s: 45, entries: [
+        {stage: uvStage, start_s: 1, duration_s: 4, progress: 90},
+        {stage: label, start_s: 5 + index, duration_s: null, progress: 90},
+      ]}};
+    assert.equal(runningNode(job), '25');
+    const {entries, elapsed} = runTimings(job);
+    assert.ok(entries.every(entry => entry.node === '25'));
+    assert.equal(timingTotals(entries, elapsed, entry => entry.node).get('25').state, 'running');
+  }
 });
 
 test('High Detail exposes only saved stage previews and groups UltraTex textures separately', () => {
