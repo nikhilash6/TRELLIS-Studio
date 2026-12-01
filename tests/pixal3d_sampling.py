@@ -6,7 +6,8 @@ import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
@@ -15,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 from generation_options import DEFAULT_GENERATION, DEFAULT_PROFILE, normalize_options, options_for_job
 from pixal3d_runtime import SINGLE_IMAGE_MARKER, runtime_status, single_image_marker, source_path
-from pixal3d_worker import NafFeatureViews, prepared_single_view, prepared_views, sampling_options
+from pixal3d_worker import NafFeatureViews, pace_interactive_sampling, prepared_single_view, prepared_views, sampling_options
 from reference_preparation import frame_pixal_single
 
 options = normalize_options(dict(structure_steps=12, shape_steps=20, texture_steps=12))
@@ -55,6 +56,20 @@ assert calls == []
 assert feature_views[2::4] == [(2, 'C'), (6, 'G')]
 assert feature_views[0::4] == [(0, 'A'), (4, 'E')]
 assert calls == [('naf', 1024, (1024, 1024), 'cpu', 'gpu')] * 2
+
+# Pacing yields after completed blocks and never substitutes their output.
+module = type('ModulatedTransformerCrossBlock', (), {})()
+module.register_forward_hook = Mock()
+model = SimpleNamespace(modules=lambda: [module])
+cuda = SimpleNamespace(synchronize=Mock())
+with patch.dict(os.environ, {'TRELLIS_INTERACTIVE_COMPUTE': '1'}), \
+        patch('pixal3d_worker.time.monotonic', side_effect=[0, .05, .06, .18]), \
+        patch('pixal3d_worker.time.sleep') as sleep:
+    pace_interactive_sampling(SimpleNamespace(cuda=cuda), model)
+    hook = module.register_forward_hook.call_args.args[0]
+    assert hook(module, (), object()) is None
+    cuda.synchronize.assert_called_once()
+    sleep.assert_called_once_with(.12)
 
 assert DEFAULT_PROFILE == 'game_d'
 assert DEFAULT_GENERATION == dict(preset='game_d', resolution=1024, triangles=28000, texture_size=2048)

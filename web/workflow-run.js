@@ -60,6 +60,10 @@ function reportNode(settings, {stage = '', progress}) {
     return match(gameStages, stage);
   }
   if (settings.workflow_id === 'high_detail_native') {
+    if (settings.view_mode === 'multi' && progress <= 41) {
+      const multiviewStage = match(standardStages, stage);
+      if (multiviewStage) return multiviewStage === 'reference' ? 'reference' : 'pixal';
+    }
     if (stage === 'Preparing the reference image') return '12';
     if (stage === 'Loading TRELLIS.2 GGUF model weights') return '44';
     if (stage === 'Generating dense TRELLIS.2 geometry') return '17';
@@ -154,6 +158,7 @@ export function createRunGraph(workspace, job, nativeStages, fields, openModel) 
   })}));
   const mediaStages = ['reference', 'export'];
   if (!settings.workflow_id && settings.engine === 'pixal3d') mediaStages.push('pixal3d', 'texture');
+  if (settings.workflow_id === 'high_detail_native' && settings.view_mode === 'multi') mediaStages.push('pixal');
   const media = createWorkflowVisuals(mediaStages, {openModel: openModel && (() => {
     graph.close(false);
     openModel();

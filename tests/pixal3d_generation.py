@@ -62,6 +62,7 @@ import uvicorn
 original_status = app.status
 app.status = lambda: dict(original_status(), ready=True)
 app.generation_capabilities = lambda: ([512, 1024], [1024, 2048])
+app.workflow_capability = lambda *args, **kwargs: {'available': True, 'reason': ''}
 app.pixal3d_runtime_status = lambda root: {
     'ready': (app.OUTPUT.parent / 'ready').is_file(), 'message': 'Install Pixal3D.',
     'single_image': {
@@ -255,6 +256,57 @@ app.SERVER.run()
             retried = request('POST', f'/api/queue/{test_job}/retry', 202, json={}).json()['id']
             assert request('GET', f'/api/jobs/{retried}').json()['settings']['generation_options'] == options[1]
             request('POST', f'/api/jobs/{retried}/cancel')
+            native_profile = request('POST', '/api/profiles', 201, json={
+                'name': 'High Detail Pixal3D multiview', 'settings': {
+                    'preset': 'high_detail_native', 'workflow_options': {
+                        '44': {'geometry_backend': 'pixal3d'},
+                        '22': {'target_face_num': 1500000},
+                        '25': {'texture_method': 'trellis', 'texture_size': 4096},
+                    },
+                },
+            }).json()
+            native_refs = {}
+            for field, data in zip(('upload_id', 'left_upload_id', 'back_upload_id', 'right_upload_id'),
+                                   (silhouette(24, (165, 98, 40, 255)), silhouette(48, (70, 155, 190, 255)),
+                                    silhouette(30, (192, 98, 90, 255)), silhouette(44, (94, 164, 60, 255)))):
+                native_refs[field] = request('POST', '/api/v1/uploads', 201, files={'file': upload(data)}).json()['id']
+            native_recipe = {'profile_id': native_profile['id'], 'asset_type': 'object', 'side_angle': 90,
+                             'reference_edits': corrections, **native_refs}
+            multiview_route = '/api/v1/generations/multiview'
+            request('POST', multiview_route, 422, json={**native_recipe, 'profile_id': 'high_detail_native'})
+            request('POST', multiview_route, 400, json={**native_recipe, 'triangles': 10_000})
+            wrong_backend = request('POST', '/api/profiles', 201, json={
+                'name': 'High Detail TRELLIS.2 mono',
+                'settings': {'preset': 'high_detail_native', 'workflow_options': {}},
+            }).json()
+            request('POST', multiview_route, 400, json={**native_recipe, 'profile_id': wrong_backend['id']})
+            native_job = request('POST', multiview_route, 202, json=native_recipe).json()['id']
+            native_route = f'/api/jobs/{native_job}'
+            native = request('GET', native_route).json()['settings']
+            assert native['workflow_id'] == 'high_detail_native' and native['engine'] == 'studio_workflow'
+            assert native['view_mode'] == 'multi' and native['profile']['id'] == native_profile['id']
+            assert native['workflow_input'] == 'workflow-input.png' and native['geometry_resolution'] == 1024
+            assert native['seed'] == 42 and native['texture_size'] == 4096 and native['triangles'] == 1500000
+            assert native['workflow_options']['44']['geometry_backend'] == 'pixal3d'
+            assert native['generation_options']['shape_steps'] == 20
+            assert native['reference_edits'] == corrections
+            assert [v['azimuth'] for v in native['views']] == [0, 90, 180, -90]
+            backend_preview = root / 'outputs' / native_job / 'workflow-geometry.png'
+            backend_preview.write_bytes(png())
+            assert request('GET', native_route).json()['workflow_previews'][0]['stage'] == 'pixal'
+            assert request('GET', native_route + '/files/workflow-geometry.png').content == png()
+            request('POST', native_route + '/cancel')
+            request('DELETE', f"/api/profiles/{native_profile['id']}")
+            retried_native = request('POST', f'/api/queue/{native_job}/retry', 202, json={}).json()['id']
+            retry_route = f'/api/jobs/{retried_native}'
+            native_retry = request('GET', retry_route).json()['settings']
+            for key in ('workflow_id', 'workflow_options', 'view_mode', 'views', 'geometry_resolution', 'seed', 'reference_edits'):
+                assert native_retry[key] == native[key]
+            files = [native['workflow_input'], *(v['file'] for v in native['views'])]
+            files.extend(v['file'].replace('input', 'prepared', 1) for v in native['views'])
+            for filename in files:
+                endpoint = '/files/' + filename
+                assert request('GET', retry_route + endpoint).content == request('GET', native_route + endpoint).content
             (root/'face-ready').touch()
             assert request('GET','/api/status').json()['pixal3d']['face_projection']['ready']
             api = request('POST','/api/v1/generations/multiview',202,json={
@@ -270,12 +322,13 @@ app.SERVER.run()
             request('POST','/api/jobs/'+first+'/cancel',200)
             request('PATCH','/api/queue/'+first,json={'retry':True})
             request('PATCH','/api/queue',json={'paused':False})
-            for ident in [second,first]:
+            for ident, worker in [(second, 'pixal3d_worker.py'), (first, 'pixal3d_worker.py'),
+                                  (retried_native, 'worker.py')]:
                 for _ in range(50):
                     if request('GET','/api/jobs/'+ident).json()['state']=='done':
                         break
                     time.sleep(.1)
-                assert json.loads((root/'outputs'/ident/'worker-test.json').read_text())['script']=='pixal3d_worker.py'
+                assert json.loads((root/'outputs'/ident/'worker-test.json').read_text())['script'] == worker
             d = request('GET','/api/profiles').json()
             assert d['default_profile']=='game_d' and d['profiles'][0]['settings']['triangles']==28000
             print('Reference brush/crop, exact generation framing, Pixal3D readiness, face opt-in, UI revision, four views, typed API, queue retry/dispatch and default D passed.')

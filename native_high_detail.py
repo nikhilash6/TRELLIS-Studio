@@ -13,6 +13,7 @@ import json
 import math
 import os
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -123,7 +124,16 @@ def _runtime(config_path):
     return paths
 
 
-def _check_geometry_backend(backend):
+def _check_geometry_backend(backend, *, view_mode='single'):
+    if view_mode == 'multi':
+        if backend != PIXAL_GEOMETRY:
+            raise ValueError('Choose Pixal3D geometry to use multiple High Detail references.')
+        from pixal3d_runtime import runtime_status as pixal_status
+
+        status = pixal_status(ROOT)
+        if not status['ready']:
+            raise ValueError(status['message'])
+        return
     if backend == TRELLIS_GEOMETRY:
         return
     if backend != PIXAL_GEOMETRY:
@@ -137,10 +147,10 @@ def _check_geometry_backend(backend):
         raise ValueError(status['reason'] or 'The standalone Pixal3D geometry runtime is not ready.')
 
 
-def runtime_status(*, config_path=None, geometry_backend=TRELLIS_GEOMETRY):
+def runtime_status(*, config_path=None, geometry_backend=TRELLIS_GEOMETRY, view_mode='single'):
     try:
         _runtime(config_path)
-        _check_geometry_backend(geometry_backend)
+        _check_geometry_backend(geometry_backend, view_mode=view_mode)
     except ValueError as exc:
         return {'available': False, 'reason': str(exc)}
     return {'available': True, 'reason': ''}
@@ -415,6 +425,48 @@ def _generate_pixal_reference(ref, work, progress):
     )
 
 
+def _generate_pixal_multiview(work, settings, progress):
+    import numpy as np
+    from pixal3d_worker import multiview_geometry_recipe
+    from reference_preparation import PREPARED_VIEWS
+
+    views, _, sampling = multiview_geometry_recipe(settings)
+    filenames = [view['file'] for view in views]
+    if 'reference_edits' in settings:
+        filenames.extend(PREPARED_VIEWS[view['role']] for view in views)
+    if any(not (work / name).is_file() or (work / name).is_symlink() for name in filenames):
+        raise ValueError('A Pixal3D multi-view reference is missing.')
+
+    progress('Preparing the Pixal3D reference views', 8)
+    with TemporaryDirectory(prefix='.high-detail-pixal-', dir=work) as directory:
+        scratch = Path(directory)
+        request = scratch / 'request.json'
+        request.write_text(json.dumps(settings), encoding='utf-8')
+        output = scratch / 'geometry.npz'
+        command = [sys.executable, '-B', '-u', str(ROOT / 'pixal3d_worker.py'), '--geometry-only',
+                   str(work), str(request), str(output)]
+        with subprocess.Popen(command, cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, encoding='utf-8', errors='replace',
+                              env=dict(os.environ, PYTHONIOENCODING='utf-8'),
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
+            try:
+                for line in process.stdout:
+                    if line.startswith('GEOMETRY_PROGRESS '):
+                        label, percent = json.loads(line.removeprefix('GEOMETRY_PROGRESS '))
+                        progress(label, 8 + 33 * percent // 100)
+                    else:
+                        print(line, end='', flush=True)
+                if process.wait() or not output.is_file():
+                    raise RuntimeError('Pixal3D multi-view geometry failed. See the generation log.')
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+        with np.load(output, allow_pickle=False) as arrays:
+            mesh = arrays['vertices'], arrays['faces']
+    return mesh, dict(views=views, seed=settings['seed'], sampling={key: sampling[key] for key in (
+        'structure', 'shape_low', 'shape_high')}, raw_triangles=len(mesh[1]))
+
+
 def _pixal_mesh_in_trellis_frame(torch, result):
     import numpy as np
     from trellis2_gguf.representations import Mesh
@@ -578,7 +630,8 @@ def _retexture_ultratex(staging, reference, destination, scratch, mask_future, a
     return result
 
 
-def run_profile(image_path, output_path, job_dir, options=None, progress=None, *, config_path=None):
+def run_profile(image_path, output_path, job_dir, options=None, progress=None, *, config_path=None,
+                pixal_multiview=None):
     """Generate the native High Detail GLB inside the current job directory."""
     started = perf_counter()
     ref, destination, work = (Path(path).resolve() for path in (image_path, output_path, job_dir))
@@ -605,7 +658,7 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
     progress = progress or (lambda _label, _percent: None)
     geometry = stages['44']['geometry_backend']
     runtime = _runtime(config_path)
-    _check_geometry_backend(geometry)
+    _check_geometry_backend(geometry, view_mode='single' if pixal_multiview is None else 'multi')
     if geometry == PIXAL_GEOMETRY and stages['17'] != DEFAULTS['17']:
         raise ValueError('The first TRELLIS.2 pass settings apply only to TRELLIS.2 GGUF geometry.')
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -623,10 +676,12 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
                     mask_future.result()
                 report(label, percent)
 
-        return _run_stages(ref, destination, work, stages, runtime, progress, started, scratch, mask_future)
+        return _run_stages(ref, destination, work, stages, runtime, progress, started, scratch, mask_future,
+                           pixal_multiview=pixal_multiview)
 
 
-def _run_stages(ref, destination, work, stages, runtime, progress, started, scratch, mask_future):
+def _run_stages(ref, destination, work, stages, runtime, progress, started, scratch, mask_future, *,
+                pixal_multiview=None):
     material = stages['25']
     geometry = stages['44']['geometry_backend']
     use_ultratex = mask_future is not None
@@ -634,8 +689,11 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, scra
     pixal_result = None
     if use_pixal:
         # Pixal3D owns its environment and unloads it before loading this worker's
-        # TRELLIS.2 dependencies. It conditions on the original reference.
-        pixal_result = _generate_pixal_reference(ref, work, progress)
+        # TRELLIS.2 dependencies. The native stages below use the front image.
+        if pixal_multiview is None:
+            pixal_result = _generate_pixal_reference(ref, work, progress)
+        else:
+            pixal_result, multiview_receipt = _generate_pixal_multiview(work, pixal_multiview, progress)
 
     _configure(runtime, stages['44']['backend'], work)
 
@@ -705,6 +763,8 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, scra
         'texture_size': material['ultratex_size'] if use_ultratex else 0 if material['bake_on_vertices'] else material['texture_size'],
         'triangles': len(textured.faces), 'vertices': len(textured.vertices),
     }
+    if pixal_multiview is not None:
+        output_details.update(engine='Pixal3D Multi-view + TRELLIS.2 GGUF', pixal3d_multiview=multiview_receipt)
     if ultratex is not None:
         output_details['texture'] = ultratex
     return output_details

@@ -13,6 +13,7 @@ import struct
 import sys
 import threading
 import time
+from unittest.mock import patch
 
 from PIL import Image
 import requests
@@ -20,6 +21,7 @@ import uvicorn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server_app import app_for
+from server_runtime import remove_child
 from studio_workspace import write
 
 
@@ -374,6 +376,40 @@ def run():
             eventually(lambda: store.jobs(bob_id)[0]['state'] == 'error')
             assert store.get_user(bob_id)['credits_available'] == 1
             assert not (bob_output / 'raw_state.pt').exists() and (bob_output / 'input.png').is_file()
+
+            bob_process = FixtureProcess()
+            cancel_id = call(base, 'POST', '/api/generate', client=bob, **request_data).json()['id']
+            cancelled_folder = bob_workspace.outputs / cancel_id
+            eventually(lambda: any(row['id'] == cancel_id and row['state'] == 'running' for row in store.jobs(bob_id)))
+            scratch = cancelled_folder / '.high-detail-pixal-fixture'
+            scratch.mkdir()
+            references = ('input-left.png', 'input-back.png', 'input-right.png', 'prepared-right.png')
+            for filename in references:
+                (cancelled_folder / filename).write_bytes(png)
+            locked = threading.Event()
+            locked.set()
+
+            def sharing_violation(parent, path):
+                if path == scratch and locked.is_set():
+                    error = PermissionError('Fixture Windows sharing violation')
+                    error.winerror = 32
+                    raise error
+                return remove_child(parent, path)
+
+            with patch('server_runtime.remove_child', side_effect=sharing_violation), patch.object(
+                    bob_workspace.studio, 'stop_worker', side_effect=lambda: setattr(bob_process, 'completed', True)):
+                try:
+                    call(base, 'POST', '/api/v1/jobs/' + cancel_id + '/cancel', client=bob)
+                    assert call(base, 'GET', '/api/jobs/' + cancel_id, client=bob).json()['state'] == 'cancelled'
+                    assert scratch.is_dir()
+                    assert any(row['id'] == cancel_id and row['state'] == 'running' for row in store.jobs(bob_id))
+                finally:
+                    locked.clear()
+                eventually(lambda: any(row['id'] == cancel_id and row['state'] == 'cancelled'
+                                       for row in store.jobs(bob_id)))
+            assert not scratch.exists()
+            assert all((cancelled_folder / filename).read_bytes() == png for filename in references)
+            assert store.get_user(bob_id)['credits_available'] == 1
 
             call(base, 'PATCH', '/server/api/admin/users/' + alice_id, client=admin, json={'status': 'disabled'})
             call(base, 'GET', '/api/jobs', 401, alice)

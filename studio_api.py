@@ -548,13 +548,25 @@ class StudioServices:
             if filename not in COMFY_INPUT_FILES:
                 raise HTTPException(409, 'Restore the original workflow image before retrying.')
             sources = [folder / 'input.png', folder / filename]
+            multiview = saved.get('view_mode') == 'multi'
+            if multiview:
+                views = validate_views(saved.get('views'))
+                sources = [folder / filename, *(folder / view['file'] for view in views)]
+                if 'reference_edits' in saved:
+                    sources.extend(folder / PREPARED_VIEWS[view['role']] for view in views)
             if any(not source.is_file() or source.is_symlink() for source in sources):
-                raise HTTPException(409, 'Restore the original workflow image before retrying.')
+                raise HTTPException(409, 'Restore the original workflow images before retrying.' if multiview
+                                    else 'Restore the original workflow image before retrying.')
             options = workflow_settings(workflow_id, changes.get('workflow_options', saved.get('workflow_options')))
-            self.g['require_workflow_options'](workflow_id, options)
+            if multiview:
+                self.g['require_workflow_options'](workflow_id, options, view_mode='multi')
+            else:
+                self.g['require_workflow_options'](workflow_id, options)
             revised = dict(saved, created=time.time(), parent_id=folder.name, retry_of=folder.name,
                            height_m=height, workflow_options=options)
             revised.update(workflow_summary(workflow_id, options))
+            if multiview:
+                revised.update(seed=saved['seed'], geometry_resolution=saved['geometry_resolution'])
             return revised, priority, sources
         if 'workflow_options' in changes:
             raise ValueError('Choose a profile that uses workflow settings.')

@@ -53,10 +53,11 @@ export function generationVisuals(job) {
   const result = Object.create(null);
   const reference = referenceVisuals(views.map(view => ({...view, url: file(roles[view.role][1])})));
   if (reference) {
-    const pixal = settings.engine === 'pixal3d';
+    const nativeMultiview = settings.workflow_id === 'high_detail_native' && settings.view_mode === 'multi';
+    const pixal = settings.engine === 'pixal3d' || nativeMultiview;
     const preparationComplete = pixal ? 12 : 8;
     const history = job.stage_timings?.entries;
-    const prepared = !settings.workflow_id && (settings.reference_edits || job.state === 'done' ||
+    const prepared = (!settings.workflow_id || nativeMultiview) && (settings.reference_edits || job.state === 'done' ||
       job.progress >= preparationComplete || Array.isArray(history) &&
       history.some(entry => entry.progress >= preparationComplete));
     if (prepared) {

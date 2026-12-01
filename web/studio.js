@@ -175,7 +175,40 @@ try{
   });
   controls.addEventListener('start',()=>setViewPreset());
   new ResizeObserver(()=>{const w=Math.max(1,viewport.clientWidth),h=Math.max(1,viewport.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}).observe(viewport);
-  renderer.setAnimationLoop(()=>{if(document.hidden||textureOpen||document.getElementById('compareDialog')?.open||document.getElementById('textureProjection')?.open||document.body.classList.contains('library-mode'))return;if(rotating&&model)model.rotation.y+=.004;if(mixer&&clipPlaying&&!rigRefinementViewer?.model){mixer.update(Math.min(clock.getDelta(),.1));clipCameraFollow?.update();if(clipAction){$('clipTime').value=clipAction.time;$('clipTimeValue').value=clipAction.time.toFixed(1)+' s';}}else clock.getDelta();if(skeletonHelper&&boneDots){boneDots.visible=skeletonHelper.visible;model?.updateMatrixWorld(true);skeletonHelper.bones.forEach((bone,index)=>{boneDotPosition.setFromMatrixPosition(bone.matrixWorld);boneDotMatrix.makeTranslation(boneDotPosition.x,boneDotPosition.y,boneDotPosition.z);boneDots.setMatrixAt(index,boneDotMatrix);});boneDots.instanceMatrix.needsUpdate=true;}controls.update();rigSetupViewer?.update();creatureRigViewer?.update();hologramViewer?.update(performance.now());renderer.render(scene,camera);});
+  const workspace = $('workspace');
+  const computeFrameInterval = 1000 / 15;
+  let lastFrame = -Infinity;
+  renderer.setAnimationLoop(now => {
+    if (document.hidden || textureOpen || $('compareDialog')?.open || $('textureProjection')?.open ||
+        document.body.classList.contains('library-mode') || workspace.querySelector('.workflow-graph-panel')) return;
+    if (busy && now - lastFrame < computeFrameInterval) return;
+    lastFrame = now;
+    const elapsed = Math.min(clock.getDelta(), .1);
+    if (rotating && model) model.rotation.y += .24 * elapsed;
+    if (mixer && clipPlaying && !rigRefinementViewer?.model) {
+      mixer.update(elapsed);
+      clipCameraFollow?.update();
+      if (clipAction) {
+        $('clipTime').value = clipAction.time;
+        $('clipTimeValue').value = clipAction.time.toFixed(1) + ' s';
+      }
+    }
+    if (skeletonHelper && boneDots) {
+      boneDots.visible = skeletonHelper.visible;
+      model?.updateMatrixWorld(true);
+      skeletonHelper.bones.forEach((bone, index) => {
+        boneDotPosition.setFromMatrixPosition(bone.matrixWorld);
+        boneDotMatrix.makeTranslation(boneDotPosition.x, boneDotPosition.y, boneDotPosition.z);
+        boneDots.setMatrixAt(index, boneDotMatrix);
+      });
+      boneDots.instanceMatrix.needsUpdate = true;
+    }
+    controls.update();
+    rigSetupViewer?.update();
+    creatureRigViewer?.update();
+    hologramViewer?.update(now);
+    renderer.render(scene, camera);
+  });
 }catch(e){$('viewerError').hidden=false;errorAt('viewerError',e);}
 function disposeModel(root){if(!root)return;const mats=new Set(),textures=new Set();root.traverse(x=>{x.geometry?.dispose();for(const m of [...(Array.isArray(x.material)?x.material:[x.material]),...(x.userData.baseMaterials||[])]){if(!m)continue;mats.add(m);for(const v of Object.values(m))if(v?.isTexture)textures.add(v);}});textures.forEach(x=>x.dispose());mats.forEach(x=>x.dispose());}
 const angleButtons = [...viewport.querySelectorAll('[data-angle]')];

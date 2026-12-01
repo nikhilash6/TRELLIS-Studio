@@ -12,6 +12,44 @@ import sys
 ROOT = Path(__file__).resolve().parent
 
 
+def configure_interactive_process():
+    """Let the Windows desktop preempt this opt-in local computation."""
+    if os.name != 'nt':
+        return
+    configured = os.environ.get('TRELLIS_INTERACTIVE_COMPUTE')
+    if configured is None:
+        config = ROOT / 'config' / 'runtime.json'
+        settings = json.loads(config.read_text(encoding='utf-8-sig')) if config.is_file() else {}
+        if settings.get('interactive_compute') is True:
+            configured = os.environ['TRELLIS_INTERACTIVE_COMPUTE'] = '1'
+    if configured != '1':
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    # Apply before CUDA contexts and numerical thread pools are created.
+    os.environ.update(OMP_NUM_THREADS='4', MKL_NUM_THREADS='4', OPENBLAS_NUM_THREADS='4')
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    process = kernel.GetCurrentProcess()
+    kernel.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.SetPriorityClass.restype = wintypes.BOOL
+    if not kernel.SetPriorityClass(process, 0x4000):  # BELOW_NORMAL_PRIORITY_CLASS
+        raise ctypes.WinError(ctypes.get_last_error())
+    graphics = ctypes.WinDLL('gdi32')
+    graphics.D3DKMTSetProcessSchedulingPriorityClass.argtypes = [wintypes.HANDLE, ctypes.c_int]
+    graphics.D3DKMTSetProcessSchedulingPriorityClass.restype = ctypes.c_long
+    status = graphics.D3DKMTSetProcessSchedulingPriorityClass(process, 0)  # IDLE
+    if status != 0:
+        raise RuntimeError(f'Windows rejected background GPU scheduling (0x{status & 0xffffffff:08x}).')
+    graphics.D3DKMTGetProcessSchedulingPriorityClass.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_int)]
+    graphics.D3DKMTGetProcessSchedulingPriorityClass.restype = ctypes.c_long
+    priority = ctypes.c_int()
+    if graphics.D3DKMTGetProcessSchedulingPriorityClass(process, ctypes.byref(priority)) != 0 or priority.value != 0:
+        raise RuntimeError('Windows did not retain background GPU scheduling.')
+    print('Interactive compute: CPU below normal, GPU idle priority, four CPU threads.', flush=True)
+
+
 def load_profiles(root=ROOT):
     manifest = json.loads((root / 'installer' / 'gpu-runtime-profiles.json').read_text(encoding='utf-8-sig'))
     if manifest.get('schema') != 1:

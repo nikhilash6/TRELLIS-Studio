@@ -7,13 +7,14 @@ import math
 import os
 from pathlib import Path
 import sys
+import time
 import traceback
 
 from pixal3d_runtime import (
     CAMERA_FOV, VIEW_FILES, SINGLE_IMAGE_SETUP_HINT, camera_matrix, load_manifest, runtime_root, runtime_status,
     source_path, validate_views, weight_path,
 )
-from gpu_runtime import configure_attention, probe, select_gpu
+from gpu_runtime import configure_attention, configure_interactive_process, probe, select_gpu
 from workflow_previews import BASE_COLOR_FILE, GEOMETRY_FILE, baked_color_atlas, decoded_surface, save_preview
 
 ROOT = Path(__file__).resolve().parent
@@ -26,6 +27,7 @@ SINGLE_MAX_TOKENS = 49_152
 
 
 def configure_runtime():
+    configure_interactive_process()
     select_gpu(ROOT)
     manifest = load_manifest(ROOT)
     # Comfy and Studio each have an app.py. Keep the isolated backend first.
@@ -42,8 +44,13 @@ def configure_runtime():
         'FLEX_GEMM_AUTOTUNE_CACHE_PATH': str(RUNTIME / 'flex-gemm-cache.json'),
     })
     # The shared Studio worker has already read its own command line.
+    reserve = '3.0' if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') == '1' else '1.1'
+    if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') == '1':
+        print(f'Interactive compute: Pixal3D reserves {reserve} GiB of free GPU memory.', flush=True)
     sys.argv = [sys.argv[0], '--lowvram', '--disable-dynamic-vram', '--use-pytorch-cross-attention',
-                '--reserve-vram', '1.1', '--disable-smart-memory']
+                '--reserve-vram', reserve, '--disable-smart-memory']
+    if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') == '1':
+        sys.argv.append('--disable-async-offload')
     import comfy.options
     comfy.options.enable_args_parsing()
 
@@ -144,6 +151,23 @@ def sampling_options(options, seed, settings_version=2):
     }
 
 
+def multiview_geometry_recipe(settings):
+    """Resolve the same cascade settings for a native geometry handoff."""
+    from generation_options import GAME_D_ADVANCED, normalize_options
+
+    views = validate_views(settings.get('views'))
+    seed = settings.get('seed')
+    version = settings.get('settings_version', 3)
+    overrides = settings.get('generation_options', {})
+    if type(seed) is not int or not 0 <= seed < 2**31 or type(version) is not int or version < 1:
+        raise ValueError('Invalid Pixal3D geometry seed or settings version.')
+    if not isinstance(overrides, dict):
+        raise ValueError('Invalid Pixal3D geometry settings.')
+    defaults = dict(GAME_D_ADVANCED, structure_steps=12, shape_steps=20, texture_steps=12, texture_guidance=1.0)
+    options = normalize_options(defaults | overrides, base_steps=20)
+    return views, options, sampling_options(options, seed, version)
+
+
 class NafFeatureViews:
     """Materialize only the view slice that Comfy is about to project."""
 
@@ -160,6 +184,32 @@ class NafFeatureViews:
     def __getitem__(self, selection):
         return self.upsample(self.model, self.features[selection], self.composites[selection], self.resolution,
                              self.target, self.out_device, self.compute_device)
+
+
+def pace_interactive_sampling(torch, model):
+    """Yield the display GPU between complete transformer blocks in the local interactive mode."""
+    if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') != '1':
+        return
+    last_yield = time.monotonic()
+
+    def yield_to_desktop(_module, _inputs, _output):
+        nonlocal last_yield
+        if time.monotonic() - last_yield < .025:
+            return
+        torch.cuda.synchronize()
+        elapsed = time.monotonic() - last_yield
+        time.sleep(min(elapsed * 2, .5))
+        last_yield = time.monotonic()
+
+    blocks = {'ModulatedSparseTransformerCrossBlock', 'ModulatedTransformerCrossBlock'}
+    count = 0
+    for module in model.modules():
+        if type(module).__name__ in blocks:
+            module.register_forward_hook(yield_to_desktop)
+            count += 1
+    if not count:
+        raise RuntimeError('The installed Pixal3D model has no supported interactive sampling blocks.')
+    print(f'Interactive compute: pacing {count} transformer blocks to yield time to the desktop.', flush=True)
 
 
 def build_multiview_conditioning(torch, vision, images, matrices, fov, scale, view_count):
@@ -191,7 +241,8 @@ def build_multiview_conditioning(torch, vision, images, matrices, fov, scale, vi
     return [[global_512, extras]], [[torch.zeros_like(global_512), dict(extras, embeds=torch.zeros_like(global_1024))]]
 
 
-def generate_source(torch, job, views, options, sampling, status, reviewed=False, *, single_image=False):
+def generate_source(torch, job, views, options, sampling, status, reviewed=False, *, single_image=False,
+                    geometry_only=False):
     import comfy.clip_vision
     import comfy.model_management as mm
     import comfy.sd
@@ -255,6 +306,7 @@ def generate_source(torch, job, views, options, sampling, status, reviewed=False
     )
     if model is None:
         raise RuntimeError('The installed Pixal3D checkpoint could not be loaded.')
+    pace_interactive_sampling(torch, model.model.diffusion_model)
     shape_vae = vae('trellis_2_shape_vae_bf16.safetensors')
 
     status('running', 'Building Pixal3D volume', 28)
@@ -287,6 +339,9 @@ def generate_source(torch, job, views, options, sampling, status, reviewed=False
     del mesh, shape, shape_vae
 
     save_preview(job, GEOMETRY_FILE, decoded_surface, vertices.numpy(), faces.numpy())
+    if geometry_only:
+        return {'vertices': vertices, 'faces': faces, 'coordinate_system': 'y_up'}, calibration
+
     status('running', 'Generating Pixal3D materials', 66)
     texture = ModelSamplingSD3().patch(model, options['texture_rescale_t'])[0]
     if options['texture_rescale']:
@@ -330,6 +385,31 @@ def check_runtime(single_image=False):
         load_moge_estimator(torch)
     probe()
     print('Pixal3D runtime imports verified on ' + torch.cuda.get_device_name(), flush=True)
+
+
+def run_geometry_job(job, request, output):
+    """Run only the standalone Pixal3D geometry cascade for a native workflow."""
+    settings = json.loads(request.read_text(encoding='utf-8'))
+    views, options, sampling = multiview_geometry_recipe(settings)
+    configure_runtime()
+    import comfy.model_management  # Initialize Comfy's selected device before inference.
+    import numpy as np
+    import torch
+
+    if not torch.cuda.is_available():
+        raise RuntimeError('CUDA is unavailable in this environment.')
+    torch.set_num_threads(4 if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') == '1' else 6)
+    configure_attention(torch)
+
+    def report(_state, label, percent):
+        print('GEOMETRY_PROGRESS ' + json.dumps([label, percent]), flush=True)
+
+    with torch.inference_mode():
+        geometry, _ = generate_source(torch, job, views, options, sampling, report,
+                                      reviewed='reference_edits' in settings, geometry_only=True)
+    report('running', 'Saving decoded Pixal3D geometry', 96)
+    np.savez(output, vertices=geometry['vertices'].numpy(), faces=geometry['faces'].numpy())
+    report('running', 'Pixal3D multi-view geometry ready', 100)
 
 
 def run_job():
@@ -435,7 +515,10 @@ def run_job():
 if __name__ == '__main__':
     if sys.argv[1:] in (['--check-runtime'], ['--check-single-image-runtime']):
         check_runtime(sys.argv[1] == '--check-single-image-runtime')
+    elif len(sys.argv) == 5 and sys.argv[1] == '--geometry-only':
+        run_geometry_job(*(Path(arg).resolve() for arg in sys.argv[2:]))
     elif len(sys.argv) == 2:
         sys.exit(run_job())
     else:
-        sys.exit('Usage: pixal3d_worker.py <job-folder> | --check-runtime | --check-single-image-runtime')
+        sys.exit('Usage: pixal3d_worker.py <job-folder> | --check-runtime | --check-single-image-runtime '
+                 '| --geometry-only <job-folder> <request-json> <output-npz>')

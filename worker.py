@@ -26,11 +26,12 @@ from generation_options import (options_for_job, sampler_options, export_options
                                 FIGURE_MASTER, MASTER_FINISHING_METHODS, MASTER_FINISHING_TRIANGLES, NO_MASTER_FINISHING,
                                 TRIANGLE_MIN, hi3d_refinement_options, validate_hd_reconstruction,
                                 validate_post_refinement_texturing, resolve_texture_method, validate_texture_method)
-from gpu_runtime import configure_attention, select_gpu
+from gpu_runtime import configure_attention, configure_interactive_process, select_gpu
 from hi3d_runtime import HI3D_METHODS, hi3d_source_status
 from generation_timings import GenerationTimings
 from studio_workspace import write
 
+configure_interactive_process()
 select_gpu(ROOT)
 options = options_for_job(settings)
 started = time.time()
@@ -589,10 +590,23 @@ def generate_standalone_workflow():
     if not image_path.is_file() or image_path.is_symlink():
         raise ValueError('The original workflow image is missing.')
 
+    pipeline_inputs = {}
+    result_seed = summary['seed']
+    if settings.get('view_mode') == 'multi':
+        if profile_id != 'high_detail_native':
+            raise ValueError('This native workflow does not support multiple references.')
+        keys = ('views', 'seed', 'settings_version', 'generation_options', 'reference_edits')
+        pipeline_inputs['pixal_multiview'] = {key: settings[key] for key in keys if key in settings}
+        result_seed = settings['seed']
+        if 'front' in settings.get('reference_edits', {}):
+            image_path = JOB / 'prepared.png'
+            if not image_path.is_file() or image_path.is_symlink():
+                raise ValueError('The edited front reference is missing.')
+
     with TemporaryDirectory(prefix='.workflow-result-', dir=JOB) as scratch:
         native = Path(scratch) / 'native.glb'
         receipt = run_profile(image_path, native, JOB, recipe,
-                              progress=lambda label, percent: status('running', label, percent))
+                              progress=lambda label, percent: status('running', label, percent), **pipeline_inputs)
         status('running', 'Writing the Studio GLB', 98)
         document, binary = read(native)
         low, high = posed_bounds(document, binary)
@@ -632,7 +646,7 @@ def generate_standalone_workflow():
         os.replace(staged, JOB / 'model.glb')
     result = dict(name=settings['name'], engine=receipt['engine'], workflow=receipt, pipeline_type=profile_id,
                   height_m=settings['height_m'], dimensions_m=(size * scale).tolist(),
-                  seed=summary['seed'], resolution=summary['resolution'], triangles=triangles, vertices=vertices,
+                  seed=result_seed, resolution=summary['resolution'], triangles=triangles, vertices=vertices,
                   texture_size=summary['texture_size'], texture_method=summary['texture_method'],
                   seconds=round(time.time() - started, 1))
     status('done', 'Model ready', 100, result=result)
