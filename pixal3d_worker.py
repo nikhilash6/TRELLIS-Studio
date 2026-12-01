@@ -191,10 +191,8 @@ class NafFeatureViews:
                              self.target, self.out_device, self.compute_device)
 
 
-class InteractivePacing:
-    """Drain this worker's CUDA work and give the desktop a turn after each watched forward."""
-
-    sleep_multiplier = 4
+class PixalTiming:
+    """Measure completed CUDA work only when explicitly tracing a Pixal3D run."""
 
     def __init__(self, torch, job):
         self.cuda = torch.cuda
@@ -202,6 +200,7 @@ class InteractivePacing:
         self.watched = WeakSet()
         self.hooks = ExitStack()
         self.phases = {}
+        self.sampler_pass = None
 
     def __enter__(self):
         return self
@@ -209,17 +208,15 @@ class InteractivePacing:
     def __exit__(self, *_exc):
         self.hooks.close()
         try:
-            write_workspace_json(self.job / 'pixal3d-interactive.json',
-                                 dict(sleep_multiplier=self.sleep_multiplier, phases=self.phases))
+            write_workspace_json(self.job / 'pixal3d-timing.json',
+                                 dict(enabled_by='TRELLIS_PIXAL3D_TRACE', phases=self.phases))
         except OSError as error:
-            print(f'Could not save Pixal3D interactive timings: {error}', flush=True)
+            print(f'Could not save Pixal3D timings: {error}', flush=True)
 
-    def watch(self, module, phase):
+    def watch(self, module, phase, *, diffusion=False):
         if module in self.watched:
             return
         self.watched.add(module)
-        timing = self.phases.setdefault(phase, dict(calls=0, work_seconds=0., max_work_seconds=0.,
-                                                    sync_wait_seconds=0., sleep_seconds=0.))
         started = 0.
 
         def begin(_module, _inputs):
@@ -231,12 +228,13 @@ class InteractivePacing:
             self.cuda.synchronize()
             completed = time.monotonic()
             duration = completed - started
-            time.sleep(duration * self.sleep_multiplier)
+            key = f'{self.sampler_pass}.{phase}' if diffusion and self.sampler_pass else phase
+            timing = self.phases.setdefault(key, dict(calls=0, work_seconds=0., max_work_seconds=0.,
+                                                       sync_wait_seconds=0.))
             timing['calls'] += 1
             timing['work_seconds'] += duration
             timing['max_work_seconds'] = max(timing['max_work_seconds'], duration)
             timing['sync_wait_seconds'] += completed - before_sync
-            timing['sleep_seconds'] += time.monotonic() - completed
 
         self.hooks.callback(module.register_forward_pre_hook(begin).remove)
         self.hooks.callback(module.register_forward_hook(finish).remove)
@@ -244,11 +242,11 @@ class InteractivePacing:
     def watch_diffusion(self, model):
         names = {'ModulatedSparseTransformerCrossBlock', 'ModulatedTransformerCrossBlock'}
         blocks = [module for module in model.modules() if type(module).__name__ in names]
-        if not blocks:
-            raise RuntimeError('The installed Pixal3D model has no supported interactive sampling blocks.')
         for block in blocks:
-            self.watch(block, 'transformer')
-        print(f'Interactive compute: pacing {len(blocks)} Pixal3D transformer blocks.', flush=True)
+            self.watch(block.self_attn, 'attention.self', diffusion=True)
+            self.watch(block.cross_attn, 'attention.cross', diffusion=True)
+            self.watch(block.mlp, 'mlp', diffusion=True)
+        print(f'Pixal3D timing enabled for attention and MLP in {len(blocks)} transformer blocks.', flush=True)
 
 
 def build_multiview_conditioning(torch, vision, images, matrices, fov, scale, view_count):
@@ -282,13 +280,13 @@ def build_multiview_conditioning(torch, vision, images, matrices, fov, scale, vi
 
 def generate_source(torch, job, views, options, sampling, status, reviewed=False, *, single_image=False,
                     geometry_only=False):
-    scheduling = InteractivePacing(torch, job) if os.environ.get('TRELLIS_INTERACTIVE_COMPUTE') == '1' else nullcontext()
-    with scheduling as pacing:
+    measurement = PixalTiming(torch, job) if os.environ.get('TRELLIS_PIXAL3D_TRACE') == '1' else nullcontext()
+    with measurement as timing:
         return _generate_source(torch, job, views, options, sampling, status, reviewed, single_image, geometry_only,
-                                pacing)
+                                timing)
 
 
-def _generate_source(torch, job, views, options, sampling, status, reviewed, single_image, geometry_only, pacing):
+def _generate_source(torch, job, views, options, sampling, status, reviewed, single_image, geometry_only, timing):
     import comfy.clip_vision
     import comfy.model_management as mm
     import comfy.sd
@@ -313,6 +311,8 @@ def _generate_source(torch, job, views, options, sampling, status, reviewed, sin
         return model
 
     def sample(model, positive, negative, latent, pass_name, guidance, scheduler='normal'):
+        if timing is not None:
+            timing.sampler_pass = pass_name
         recipe = sampling[pass_name]
         return common_ksampler(model, recipe['seed'], recipe['steps'], guidance,
                                'euler', scheduler, positive, negative, latent)[0]
@@ -337,10 +337,10 @@ def _generate_source(torch, job, views, options, sampling, status, reviewed, sin
                    for view, hash_value, angle, matrix in zip(views, fingerprints, fov.tolist(), matrices.tolist(), strict=True)]
     status('running', 'Encoding Pixal3D reference views', 12)
     vision = comfy.clip_vision.load(model_file('clip_vision/dino_v3_L_naf_fp32.safetensors'))
-    if pacing is not None:
-        pacing.watch(vision.model, 'dino')
+    if timing is not None:
+        timing.watch(vision.model, 'dino')
         if vision.naf is not None:
-            pacing.watch(vision.naf.model, 'naf')
+            timing.watch(vision.naf.model, 'naf')
     if single_image:
         positive, negative = _build_pixal3d_conditioning(vision, images, matrices, fov, scale).result
     else:
@@ -356,8 +356,8 @@ def _generate_source(torch, job, views, options, sampling, status, reviewed, sin
     )
     if model is None:
         raise RuntimeError('The installed Pixal3D checkpoint could not be loaded.')
-    if pacing is not None:
-        pacing.watch_diffusion(model.model.diffusion_model)
+    if timing is not None:
+        timing.watch_diffusion(model.model.diffusion_model)
     shape_vae = vae('trellis_2_shape_vae_bf16.safetensors')
 
     status('running', 'Building Pixal3D volume', 28)

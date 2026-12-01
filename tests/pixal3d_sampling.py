@@ -8,6 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from weakref import ref
 
 import numpy as np
 from PIL import Image
@@ -17,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from generation_options import DEFAULT_GENERATION, DEFAULT_PROFILE, normalize_options, options_for_job
 from pixal3d_runtime import SINGLE_IMAGE_MARKER, runtime_status, single_image_marker, source_path
-from pixal3d_worker import (GEOMETRY_CHECKPOINT_MARKER, InteractivePacing, NafFeatureViews, generate_source,
+from pixal3d_worker import (GEOMETRY_CHECKPOINT_MARKER, NafFeatureViews, PixalTiming, generate_source,
                             prepared_single_view, prepared_views, sampling_options, save_geometry_checkpoint)
 from reference_preparation import frame_pixal_single
 
@@ -59,43 +60,77 @@ assert feature_views[2::4] == [(2, 'C'), (6, 'G')]
 assert feature_views[0::4] == [(0, 'A'), (4, 'E')]
 assert calls == [('naf', 1024, (1024, 1024), 'cpu', 'gpu')] * 2
 
-# Pacing is local to interactive generation and never substitutes a forward's output.
-with TemporaryDirectory(prefix='trellis-pixal-pacing-') as directory:
+# Interactive runs do not trace unless explicitly asked. The trace never changes a forward's output.
+with TemporaryDirectory(prefix='trellis-pixal-timing-') as directory:
     job = Path(directory)
-    trace = job / 'pixal3d-interactive.json'
-    with patch.dict(os.environ, {'TRELLIS_INTERACTIVE_COMPUTE': '0'}), \
+    trace = job / 'pixal3d-timing.json'
+    historical_trace = job / 'pixal3d-interactive.json'
+    historical_trace.write_bytes(b'Historical timing receipt')
+    with patch.dict(os.environ, {'TRELLIS_INTERACTIVE_COMPUTE': '1'}), \
             patch('pixal3d_worker._generate_source', return_value=object()) as generate:
+        os.environ.pop('TRELLIS_PIXAL3D_TRACE', None)
         assert generate_source(None, job, [], {}, {}, None) is generate.return_value
         assert generate.call_args.args[-1] is None
     assert not trace.exists()
 
-    block = type('ModulatedTransformerCrossBlock', (), {})()
-    block.register_forward_pre_hook = Mock()
-    block.register_forward_hook = Mock()
-    model = SimpleNamespace(modules=lambda: [block])
+    class ObservedModule:
+        def __init__(self):
+            self.register_forward_pre_hook = Mock()
+            self.register_forward_hook = Mock()
+
+    block = type('ModulatedSparseTransformerCrossBlock', (ObservedModule,), {})()
+    block.self_attn = ObservedModule()
+    block.cross_attn = ObservedModule()
+    block.mlp = ObservedModule()
     cuda = SimpleNamespace(synchronize=Mock())
+    output = object()
+
+    def trace_generation(*arguments):
+        timing = arguments[-1]
+        assert isinstance(timing, PixalTiming)
+        timing.watch_diffusion(SimpleNamespace(modules=lambda: [block]))
+        timing.watch(block.self_attn, 'attention.self', diffusion=True)
+        block.register_forward_hook.assert_not_called()
+        block.register_forward_pre_hook.assert_not_called()
+        for child in (block.self_attn, block.cross_attn, block.mlp):
+            child.register_forward_pre_hook.assert_called_once()
+            child.register_forward_hook.assert_called_once()
+
+        timing.sampler_pass = 'shape_high'
+        before = block.self_attn.register_forward_pre_hook.call_args.args[0]
+        after = block.self_attn.register_forward_hook.call_args.args[0]
+        assert before(block.self_attn, ()) is None
+        assert after(block.self_attn, (), output) is None
+
+        naf = ObservedModule()
+        weak_naf = ref(naf)
+        timing.watch(naf, 'naf')
+        naf.register_forward_pre_hook.call_args.args[0](naf, ())
+        naf.register_forward_hook.call_args.args[0](naf, (), object())
+        del naf
+        assert weak_naf() is None
+        return output
+
     with patch('pixal3d_worker.time.monotonic',
-               side_effect=[0, .00390625, .015625, .078125, 1, 1.125, 1.5, 3.5]), \
-            patch('pixal3d_worker.time.sleep') as sleep:
-        with InteractivePacing(SimpleNamespace(cuda=cuda), job) as pacing:
-            pacing.watch_diffusion(model)
-            pacing.watch(block, 'transformer')
-            block.register_forward_pre_hook.assert_called_once()
-            block.register_forward_hook.assert_called_once()
-            before = block.register_forward_pre_hook.call_args.args[0]
-            after = block.register_forward_hook.call_args.args[0]
-            for _ in range(2):
-                assert before(block, ()) is None
-                assert after(block, (), object()) is None
-            assert cuda.synchronize.call_count == 2
-            assert [call.args[0] for call in sleep.call_args_list] == [.0625, 2.]
-        block.register_forward_pre_hook.return_value.remove.assert_called_once()
-        block.register_forward_hook.return_value.remove.assert_called_once()
+               side_effect=[0, .5, 7., 8., 8.125, 8.25]), \
+            patch('pixal3d_worker.time.sleep') as sleep, \
+            patch.dict(os.environ, {'TRELLIS_PIXAL3D_TRACE': '1', 'TRELLIS_INTERACTIVE_COMPUTE': '0'}), \
+            patch('pixal3d_worker._generate_source', side_effect=trace_generation):
+        assert generate_source(SimpleNamespace(cuda=cuda), job, [], {}, {}, None) is output
+        assert cuda.synchronize.call_count == 2
+        sleep.assert_not_called()
+        for child in (block.self_attn, block.cross_attn, block.mlp):
+            child.register_forward_pre_hook.return_value.remove.assert_called_once()
+            child.register_forward_hook.return_value.remove.assert_called_once()
     assert json.loads(trace.read_text(encoding='utf-8')) == {
-        'sleep_multiplier': 4,
-        'phases': {'transformer': {'calls': 2, 'work_seconds': .515625, 'max_work_seconds': .5,
-                                   'sync_wait_seconds': .38671875, 'sleep_seconds': 2.0625}},
+        'enabled_by': 'TRELLIS_PIXAL3D_TRACE',
+        'phases': {
+            'shape_high.attention.self': {'calls': 1, 'work_seconds': 7., 'max_work_seconds': 7.,
+                                          'sync_wait_seconds': 6.5},
+            'naf': {'calls': 1, 'work_seconds': .25, 'max_work_seconds': .25, 'sync_wait_seconds': .125},
+        },
     }
+    assert historical_trace.read_bytes() == b'Historical timing receipt'
 
 assert DEFAULT_PROFILE == 'game_d'
 assert DEFAULT_GENERATION == dict(preset='game_d', resolution=1024, triangles=28000, texture_size=2048)

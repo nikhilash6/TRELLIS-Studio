@@ -34,7 +34,9 @@ Select **TRELLIS.2 image-to-3D**, then **High Detail and Game Asset**. After you
 
 Studio reports the availability of each locally verified engine and texture method in the profile picker. The following files describe the native runtimes for diagnostics or manual installation.
 
-On Windows, `"interactive_compute": true` in `config/runtime.json` enables background CPU/GPU scheduling and four-thread CPU budgets for generation workers. PiXal3D also yields between complete diffusion blocks and DINO/NAF image passes. This trades generation time for desktop responsiveness while keeping the saved recipe and seeds. Each interactive PiXal3D run records aggregated work and pause durations in `pixal3d-interactive.json` in its job folder.
+On Windows, `"interactive_compute": true` in `config/runtime.json` enables background CPU/GPU scheduling and four-thread CPU budgets for generation workers. Sampling uses its normal loop and the saved recipe and seeds. Native UltraTex also applies this CPU budget to its raster workers and math pools.
+
+For local diagnostics, `TRELLIS_PIXAL3D_TRACE=1` enables synchronized timings of DINO, NAF and the diffusion attention/MLP modules. The worker records aggregated durations in `pixal3d-timing.json` in its job folder. This diagnostic synchronization adds overhead and is enabled separately from interactive scheduling.
 
 ### High Detail geometry
 
