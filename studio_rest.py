@@ -12,6 +12,7 @@ from api_contract import *
 from studio_workspace import read,write
 from studio_import import FORMATS,validate_glb
 from PIL import Image
+from workflow_previews import FILES as WORKFLOW_PREVIEW_FILES
 
 def install(app,g):
     root=g['ROOT'];uploads=g['STUDIO'].workspace.root/'uploads'
@@ -281,7 +282,7 @@ def install(app,g):
         'model.glb', 'model.stl', 'settings.json', 'result.json', 'print-report.json',
         'input.png', 'input-left.png', 'input-back.png', 'input-right.png',
         'prepared.png', 'prepared-left.png', 'prepared-back.png', 'prepared-right.png', 'conditioning.png',
-        'workflow-geometry.png', 'workflow-base-color.png',
+        *WORKFLOW_PREVIEW_FILES,
     ]):
         return await g['files'](identifier, filename)
 

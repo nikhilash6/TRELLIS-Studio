@@ -333,6 +333,7 @@ app.SERVER.run()
             for filename in previews:
                 backend_preview.with_name(filename).write_bytes(png())
                 assert request('GET', native_route + '/files/' + filename).content == png()
+                assert request('GET', f'/api/v1/models/{native_job}/files/' + filename).content == png()
             published = {entry['file']: (entry['stage'], entry.get('group')) for entry in
                          request('GET', native_route).json()['workflow_previews']}
             assert published == {'workflow-geometry.png': ('pixal', None), **previews}
