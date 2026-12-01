@@ -14,7 +14,8 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from api_contract import PROTECTED_REGION_LIMIT
 from generation_view_projection import digest, generation_reference_name, save_generation_views
-from pixal3d_runtime import CAMERA_FOV, camera_matrix
+from pixal3d_runtime import CAMERA_FOV, VIEW_FILES, camera_matrix
+from reference_preparation import PREPARED_VIEWS
 from server_lan import account, call, login, PASSWORD, serve
 from studio_workspace import read, write
 
@@ -373,9 +374,16 @@ def run():
                     Image.new('RGB', (16, 16), '#776644').save(reference)
                     settings = dict(name='Native', engine='studio_workflow', workflow_id=workflow,
                                     workflow_input=reference.name, texture_size=size, view_mode=view_mode)
+                    saved_references = [reference.name]
                     if view_mode == 'multi':
                         settings['geometry_backend'] = 'pixal3d'
-                        Image.new('RGB', (16, 16), '#119977').save(native / 'input-left.png')
+                        settings['views'] = []
+                        for role, angle in (('front', 0), ('left', 90), ('back', 180), ('right', -90)):
+                            names = VIEW_FILES[role], PREPARED_VIEWS[role]
+                            settings['views'].append(dict(role=role, azimuth=angle, file=names[0]))
+                            saved_references.extend(names)
+                            for name in names:
+                                Image.new('RGB', (16, 16), '#119977').save(native / name)
                     if edited:
                         settings['reference_edits'] = {'front': {'crop': [.05, .1, .95, .9]}}
                         reference = native / 'prepared.png'
@@ -394,12 +402,18 @@ def run():
                     call(base, 'POST', native_route, 404, bob)
                     accepted = call(base, 'POST', native_route, 202, alice).json()
                     child = source.parent / accepted['id']
-                    recipe = read(child / 'finishing-request.json')['multiview_reference']
+                    request = read(child / 'finishing-request.json')
+                    recipe = request['multiview_reference']
                     assert recipe['native_ultratex'] and recipe['reference_file'] == reference.name
                     assert recipe['source_sha256'] == original and recipe['reference_sha256'] == digest(reference)
                     assert (child / reference.name).read_bytes() == reference.read_bytes()
-                    assert read(child / 'settings.json')['texture_size'] == 2048
-                    assert (child / 'prepared.png').exists() == edited
+                    child_settings = read(child / 'settings.json')
+                    assert child_settings['texture_size'] == 2048
+                    assert (child / 'prepared.png').exists() == (view_mode == 'multi')
+                    assert child_settings.get('views') == settings.get('views')
+                    assert 'retained_generation_views' not in request
+                    for filename in saved_references:
+                        assert digest(child / filename) == digest(native / filename)
                     workspace = state.runtime.workspaces[users[0]['id']]
                     worker = SimpleNamespace(poll=lambda: None)
                     with (patch.object(workspace.studio, 'PROCESS', worker),

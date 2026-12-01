@@ -16,6 +16,8 @@ from generation_view_projection import (
     digest, generation_reference, generation_reference_name, inspect_generation_reference, inspect_generation_views,
 )
 from generation_profiles import COMFY_INPUT_FILES, STANDALONE_PROFILES
+from pixal3d_runtime import VIEW_FILES
+from reference_preparation import PREPARED_VIEWS
 from studio_workspace import ID, finishing_source, write
 
 
@@ -34,6 +36,11 @@ OPERATION_LABELS = {
 REFERENCE_LINEAGE = {'refinish', 'baked_game_copy', 'texture_projection', MULTIVIEW_OPERATION,
                      'restored', 'game', 'lod', 'face_refinement'}
 REFERENCE_LINEAGE_LIMIT = 16
+
+
+def native_high_detail_multiview(settings):
+    return (settings.get('workflow_id') == 'high_detail_native' and settings.get('view_mode') == 'multi'
+            and settings.get('geometry_backend') == 'pixal3d')
 
 
 def existing_file(folder, name):
@@ -178,8 +185,13 @@ def install(router, app, upload):
                 request['generation_reference'] = dict(source_sha256=digest(source),
                                                        reference_sha256=digest(generation_cutout))
             shutil.copy2(source, target / 'source.glb')
-            for key in REFERENCE_LABELS:
-                path = existing_file(folder, f'{key}.png')
+            reference_names = {f'{key}.png' for key in REFERENCE_LABELS}
+            if native_high_detail_multiview(settings):
+                reference_names.update(VIEW_FILES.values(), PREPARED_VIEWS.values())
+                if settings.get('workflow_input') in COMFY_INPUT_FILES:
+                    reference_names.add(settings['workflow_input'])
+            for name in reference_names:
+                path = existing_file(folder, name)
                 if path:
                     shutil.copy2(path, target / path.name)
             for name, reference in staged_references.items():
@@ -302,8 +314,7 @@ def install(router, app, upload):
         native = False
         for folder, settings in reference_lineage(app['OUTPUT'], services, folder, record):
             workflow = settings.get('workflow_id')
-            multiview = (workflow == 'high_detail_native' and settings.get('view_mode') == 'multi'
-                         and settings.get('geometry_backend') == 'pixal3d')
+            multiview = native_high_detail_multiview(settings)
             if not (single_reference(settings) or multiview):
                 break
             if workflow not in STANDALONE_PROFILES:
