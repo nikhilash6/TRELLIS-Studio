@@ -162,6 +162,23 @@ def _quad_reconstruction_with_progress(remeshing, source, progress):
     # retaining the final level's points/distances overlaps dual-contouring maps.
     retire = ast.Delete(targets=[ast.Name(id=name, ctx=ast.Del()) for name in ('pts', 'dist')])
     sparse.body.insert(index, ast.copy_location(retire, sparse.body[index - 1]))
+    boundary = [ast.parse(code).body[0] for code in (
+        'pbar.close()', "print('Dual Contouring ...')", 'Nvox = coords.shape[0]',
+        'hashmap_vox = _init_hashmap(resolution, 2 * Nvox, device)',
+    )]
+    boundary_start = reconstruct.body.index(sparse) + 1
+    following = reconstruct.body[boundary_start:boundary_start + len(boundary)]
+    flush = ast.parse('torch.cuda.empty_cache()').body[0]
+    if (len(following) != len(boundary)
+            or any(ast.dump(actual) != ast.dump(expected) for actual, expected in zip(following, boundary))
+            or any(sum(ast.dump(node) == ast.dump(anchor) for node in ast.walk(reconstruct)) != 1
+                   for anchor in boundary)
+            or any(ast.dump(node) == ast.dump(flush) for node in ast.walk(reconstruct))):
+        raise ValueError('The verified QuadDC sparse-grid/contouring boundary changed.')
+    # The retired tensors can remain in Torch's reserved cache. CuMesh's native
+    # CUDA allocations cannot reuse those blocks: release them once, outside the
+    # grid loop and before allocating dual-contouring maps on the worker's GPU.
+    reconstruct.body.insert(boundary_start + 1, ast.copy_location(flush, following[0]))
     if progress is not None:
         inner_filters = [node for node in reconstruct.body if isinstance(node, ast.FunctionDef)
                          and node.name == 'chunked_sdf_raystab']

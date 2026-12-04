@@ -155,6 +155,7 @@ class NativeGeometryOptionsTests(unittest.TestCase):
                 '    device, chunk_size = "cuda:0", 2\n'
                 '    coords, bvh = coords_for(points), None\n'
                 '    base_res, scale, center, eps, cell = 1, 1, 0, 0, 1\n'
+                '    resolution, pbar = 2, progress_bar\n'
                 '    def chunked_sdf_raystab(pts):\n'
                 '        N = len(pts)\n'
                 '        result = []\n'
@@ -166,6 +167,10 @@ class NativeGeometryOptionsTests(unittest.TestCase):
                 '        dist = chunked_udf(bvh, pts)\n'
                 '        coords = coords[torch.abs(dist - eps) < 0.87 * cell + eps * 0.5]\n'
                 '        break\n'
+                '    pbar.close()\n'
+                '    print("Dual Contouring ...")\n'
+                '    Nvox = coords.shape[0]\n'
+                '    hashmap_vox = _init_hashmap(resolution, 2 * Nvox, device)\n'
                 '    return chunked_sdf_raystab(points)\n', encoding='utf-8')
             events = []
 
@@ -178,11 +183,13 @@ class NativeGeometryOptionsTests(unittest.TestCase):
                 events.append('synchronized')
 
             class Coordinates:
+                shape=(5,3)
                 def float(self):return 0.
                 def __getitem__(self, _):return self
 
             remeshing = SimpleNamespace(query=query, coords_for=lambda _:Coordinates(), chunked_udf=lambda *_:0.,
-                torch=SimpleNamespace(abs=abs, cuda=SimpleNamespace(synchronize=synchronize)))
+                progress_bar=SimpleNamespace(close=lambda:None), _init_hashmap=lambda *_:None, print=lambda *_:None,
+                torch=SimpleNamespace(abs=abs, cuda=SimpleNamespace(synchronize=synchronize,empty_cache=lambda:None)))
             reconstruct = native_game_finish._quad_reconstruction_with_progress(remeshing, source, events.append)
             with patch.object(native_game_finish.time, 'perf_counter', side_effect=[10, 14, 18]):
                 self.assertEqual(reconstruct([1, 2, 3, 4, 5]), [1, 2, 3, 4, 5])
@@ -263,6 +270,7 @@ class QuadSparseLifetimeTests(unittest.TestCase):
     FIXTURE = '''def reconstruct_mesh_dc_quad(points):
     device, chunk_size = "cuda:0", 2
     coords, bvh = points, None
+    pbar = progress_bar
     base_res, resolution, scale, center, eps, cell = 1, 2, 1., 0., 0., 1.
     def chunked_udf(bvh, pts):
         return udf(pts)
@@ -280,12 +288,17 @@ class QuadSparseLifetimeTests(unittest.TestCase):
             break
         base_res *= 2
         coords = expand(coords)
+    pbar.close()
+    print('Dual Contouring ...')
+    Nvox = coords.shape[0]
+    hashmap_vox = _init_hashmap(resolution, 2 * Nvox, device)
+    hashmap_vert = _init_hashmap(resolution + 1, 2 * Nvox, device)
     before_dc(coords)
     return chunked_sdf_raystab(points)
 '''
 
     def test_dead_points_and_distances_retire_before_expansion_and_dc_without_progress(self):
-        references, events = [], []
+        references, events, flushes = [], [], []
         case = self
 
         class Buffer:
@@ -300,6 +313,8 @@ class QuadSparseLifetimeTests(unittest.TestCase):
         class Coordinates:
             def __init__(self, values):self.values = values
             def __len__(self):return len(self.values)
+            @property
+            def shape(self):return (len(self),3)
             def __getitem__(self, key):
                 if isinstance(key, bool):
                     case.assertTrue(key)
@@ -315,11 +330,13 @@ class QuadSparseLifetimeTests(unittest.TestCase):
 
         def expand(coords):
             self.assertTrue(references and all(ref() is None for ref in references))
+            self.assertEqual(flushes,[])
             events.append(('expand', len(coords)))
             return Coordinates(coords.values[:])
 
         def before_dc(coords):
             self.assertTrue(all(ref() is None for ref in references))
+            self.assertEqual(flushes,[True])
             events.append(('dc', len(coords)))
 
         def query(points):
@@ -327,8 +344,19 @@ class QuadSparseLifetimeTests(unittest.TestCase):
             return points
 
         def forbidden(*_):self.fail('No progress callback or new CUDA synchronization is allowed.')
+        def flush():
+            self.assertTrue(all(ref() is None for ref in references))
+            self.assertEqual(flushes,[])
+            flushes.append(True);events.append('flush')
+        def hashmap(resolution,capacity,device):
+            self.assertEqual(flushes,[True])
+            self.assertTrue(all(ref() is None for ref in references))
+            self.assertEqual(device,'cuda:0')
+            events.append(('hashmap',resolution,capacity))
         remeshing = SimpleNamespace(udf=udf, expand=expand, before_dc=before_dc, query=query,
-            torch=SimpleNamespace(abs=lambda value:abs(value.value), cuda=SimpleNamespace(synchronize=forbidden)))
+            progress_bar=SimpleNamespace(close=lambda:events.append('close')), _init_hashmap=hashmap,
+            print=lambda *_:events.append('print'),
+            torch=SimpleNamespace(abs=lambda value:abs(value.value), cuda=SimpleNamespace(synchronize=forbidden,empty_cache=flush)))
         with TemporaryDirectory(prefix='quad-sparse-lifetime-') as directory:
             source=Path(directory)/'remeshing.py';source.write_text(self.FIXTURE, encoding='utf-8')
             original=source.read_bytes()
@@ -336,11 +364,14 @@ class QuadSparseLifetimeTests(unittest.TestCase):
             self.assertEqual(reconstruct(Coordinates([1,2,3,4,5])), [1,2,3,4,5])
             self.assertEqual(source.read_bytes(), original)
         self.assertEqual(events, [('float',(5,3)),('udf',(5,3)),('expand',5),
-            ('float',(5,3)),('udf',(5,3)),('dc',5),('query',2),('query',2),('query',1)])
+            ('float',(5,3)),('udf',(5,3)),'close','flush','print',('hashmap',2,10),('hashmap',3,10),
+            ('dc',5),('query',2),('query',2),('query',1)])
+        self.assertEqual(flushes,[True])
         self.assertTrue(all(ref() is None for ref in references))
 
     def test_cleanup_ast_preserves_all_math_calls_shapes_and_loop_settings(self):
         captured=[]
+        pins=copy.deepcopy(native_game_finish.QUAD_WHEEL)
         compile_original=compile
         def capture(tree,*args,**kwargs):
             if isinstance(tree,ast.Module):captured.append(copy.deepcopy(tree))
@@ -356,8 +387,14 @@ class QuadSparseLifetimeTests(unittest.TestCase):
         self.assertIsInstance(retire,ast.Delete)
         self.assertEqual([node.id for node in retire.targets],['pts','dist'])
         self.assertEqual(sum(isinstance(node,ast.Delete) for node in ast.walk(rewritten)),0)
+        flush=ast.parse('torch.cuda.empty_cache()').body[0]
+        flushes=[node for node in rewritten.body if ast.dump(node)==ast.dump(flush)]
+        self.assertEqual(len(flushes),1)
+        self.assertEqual(sum(ast.dump(node)==ast.dump(flush) for node in ast.walk(sparse)),0)
+        rewritten.body.remove(flushes[0])
         original=ast.parse(self.FIXTURE).body[0]
         self.assertEqual(ast.dump(rewritten),ast.dump(original))
+        self.assertEqual(native_game_finish.QUAD_WHEEL,pins)
 
     def test_missing_changed_or_ambiguous_sparse_anchors_are_rejected(self):
         anchor='        coords = coords[torch.abs(dist - eps) < 0.87 * cell + eps * 0.5]\n'
@@ -373,6 +410,27 @@ class QuadSparseLifetimeTests(unittest.TestCase):
             'duplicate_loop':self.FIXTURE.replace('    before_dc(coords)','    while True:\n        break\n    before_dc(coords)'),
         }
         with TemporaryDirectory(prefix='quad-sparse-anchors-') as directory:
+            source=Path(directory)/'remeshing.py'
+            for label,content in cases.items():
+                with self.subTest(label=label):
+                    source.write_text(content,encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError,'verified QuadDC'):
+                        native_game_finish._quad_reconstruction_with_progress(SimpleNamespace(),source,None)
+
+    def test_missing_changed_or_duplicate_contouring_boundary_is_rejected(self):
+        close='    pbar.close()\n'
+        boundary=(close+"    print('Dual Contouring ...')\n"+'    Nvox = coords.shape[0]\n'
+                  '    hashmap_vox = _init_hashmap(resolution, 2 * Nvox, device)\n')
+        cases={
+            'missing_close':self.FIXTURE.replace(close,''),
+            'missing_print':self.FIXTURE.replace("    print('Dual Contouring ...')\n",''),
+            'changed_shape':self.FIXTURE.replace('Nvox = coords.shape[0]','Nvox = len(coords)'),
+            'changed_capacity':self.FIXTURE.replace('resolution, 2 * Nvox','resolution, 3 * Nvox'),
+            'duplicate_boundary':self.FIXTURE.replace(boundary,boundary+boundary),
+            'duplicate_close':self.FIXTURE.replace(close,close+close),
+            'preexisting_flush':self.FIXTURE.replace('    before_dc(coords)','    torch.cuda.empty_cache()\n    before_dc(coords)'),
+        }
+        with TemporaryDirectory(prefix='quad-contouring-boundary-') as directory:
             source=Path(directory)/'remeshing.py'
             for label,content in cases.items():
                 with self.subTest(label=label):
