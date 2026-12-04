@@ -2,7 +2,9 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,10 +16,55 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'installer'))
 from audit_public import audit
 import install_caddy
-from studio_model_assets import model_asset_path
+from studio_model_assets import model_asset_path, _pinned_weights
 
 
 class PublicPackage(unittest.TestCase):
+    def test_resolved_model_root_keeps_shared_pin_lookup_and_distinct_directories(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            root, shared = base / 'checkout', base / 'canonical-models'
+            (root / 'installer').mkdir(parents=True)
+            shared.mkdir()
+            link = root / 'models'
+            # Both the junction and its destination stay inside this disposable fixture.
+            self.assertTrue(link.parent.resolve().is_relative_to(base))
+            self.assertTrue(shared.resolve().is_relative_to(base))
+            if os.name == 'nt':
+                subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+                    'New-Item -ItemType Junction -Path $env:TRELLIS_TEST_MODEL_LINK '
+                    '-Target $env:TRELLIS_TEST_MODEL_TARGET -ErrorAction Stop | Out-Null'],
+                    env=dict(os.environ, TRELLIS_TEST_MODEL_LINK=str(link), TRELLIS_TEST_MODEL_TARGET=str(shared)),
+                    check=True, capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            else:
+                link.symlink_to(shared, target_is_directory=True)
+            for name in ('native-game-geometry-manifest.json', 'native-ultratex-manifest.json',
+                         'pixal3d-manifest.json', 'ultratex-manifest.json'):
+                (root / 'installer' / name).write_bytes((ROOT / 'installer' / name).read_bytes())
+            for legacy, name, canonical_directory, legacy_directory in (
+                ('pixal3d', 'diffusion_models/pixal3d_int8_convrot.safetensors', 'native-pixal3d', 'pixal3d/models'),
+                ('ultratex', 'vae/flux2-vae.safetensors', 'native-game-texture', 'ultratex'),
+            ):
+                canonical = root / 'models' / canonical_directory / name
+                canonical.parent.mkdir(parents=True)
+                canonical.touch()
+                configured = (root / 'models' / legacy_directory).resolve()
+                self.assertEqual(model_asset_path(root, legacy, name, directory=configured), canonical)
+                self.assertEqual(model_asset_path(root, legacy, name, directory=root / 'models' / legacy_directory), canonical)
+                distinct = base / 'different-model-directory'
+                self.assertEqual(model_asset_path(root, legacy, name, directory=distinct), distinct / name)
+            manifest_path = root / 'installer/ultratex-manifest.json'
+            original = json.loads(manifest_path.read_text(encoding='utf-8'))
+            for changed in ('sha256', 'bytes'):
+                manifest = json.loads(json.dumps(original))
+                entry = next(item for item in manifest['assets'] if item['path'] == 'vae/flux2-vae.safetensors')
+                entry[changed] = '0' * 64 if changed == 'sha256' else entry['bytes'] + 1
+                manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+                _pinned_weights.cache_clear()
+                own = root / 'models/ultratex'
+                self.assertEqual(model_asset_path(root, 'ultratex', 'vae/flux2-vae.safetensors', directory=own.resolve()),
+                                 own / 'vae/flux2-vae.safetensors')
+
     def test_identical_pinned_weights_share_one_path(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

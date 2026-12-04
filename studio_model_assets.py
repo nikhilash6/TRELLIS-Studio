@@ -38,7 +38,7 @@ def model_asset_path(studio_root, component, relative, *, directory=None):
     if relative.anchor or '..' in relative.parts:
         raise ValueError('A model weight requires a path relative to its model directory.')
     own_directory = root / COMPONENTS[component][2]
-    if directory is not None and Path(directory).resolve() != own_directory:
+    if directory is not None and Path(directory).resolve() != own_directory.resolve():
         return Path(directory) / relative
     canonical, legacy = FAMILIES[component]
     name = relative.as_posix()
