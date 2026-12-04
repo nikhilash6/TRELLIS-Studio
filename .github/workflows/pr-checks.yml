@@ -52,6 +52,7 @@ jobs:
         run: |
           python -m pip install --no-deps numpy==2.2.6 pillow==12.3.0 psutil==7.2.2
           python -B tests/native_high_detail.py
+          TRELLIS_RECOVERY_UNIT_ONLY=1 python -B tests/native_recovery.py
           python -B tests/orientation_copy.py
           python -B tests/worker_memory.py
           python -B tests/native_pixal_memory.py

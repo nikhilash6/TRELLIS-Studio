@@ -18,6 +18,17 @@ High Detail saves small images of the first repaired surface, the refined surfac
 
 During UV preparation, the stage label also reports xatlas **Computing charts**, **Packing charts** and **Building output meshes**, with the native counter for each phase. Overall progress stays at 90% until the UV work completes; the phase counter is not an estimate of remaining time.
 
+For new opaque High Detail jobs using UltraTex and a UV atlas, Studio saves a
+verified private restart point before UV processing and a completed UV donor
+before materials. After failure or cancellation, open **Queue → Edit and retry**
+and choose **Resume UV and materials** or **Resume materials** when available.
+Recovery creates a linked attempt with the original references, seeds, height and
+recipe; only priority can change. Pre-UV recovery restarts chart calculation and
+does not resume inside xatlas. It loads no GGUF/DINO generation models. Other
+workflows and historical jobs without a checkpoint retain full retry and explain
+why recovery is unavailable. Checkpoints count toward Server disk quota, follow
+the existing generation credit rules and are removed after successful output.
+
 Use **Save a copy** to name your own **Game Asset** or **High Detail** recipe. It stores the geometry engine and workflow settings. The reference image, model name, height and seeds belong to each generation. Select the saved recipe to restore its settings, or choose **Edit this profile** to update it. Existing jobs retain the recipe they used.
 
 **High Detail** uses TRELLIS.2 4B GGUF Q4_K_M, 1024 cascade, a second shape pass, two QuadDC and MeshLib iterations, and a target of 2,000,000 triangles. **Geometry engine** selects the first mesh generator. For single-image jobs using PiXal3D, Studio generates the first mesh at 1536 and uses the same QuadDC, refinement and material stages afterward. Seed values are saved per stage. Model scale and ground placement are applied as a scene transform to the completed GLB. When UltraTex is installed, new runs default to the same 2K multiview pass as Game Asset, applied to the finished High Detail mesh and its existing UVs. Under **Texturing → Texture generation**, **TRELLIS.2 PBR** uses a 4K atlas and 25 texture steps by default. Saved generations retain the method in their recorded recipe.

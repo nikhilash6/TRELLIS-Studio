@@ -27,7 +27,8 @@ from hi3d_runtime import HI3D_TRIANGLE_CAP, hi3d_source_status, hi3d_status
 RETRY_STATES = {'error', 'cancelled'}
 RETRY_FIELDS = {'resolution', 'texture_size', 'triangles', 'height_m', 'priority',
                 'mesh_mode', 'pre_simplify', 'repair_holes', 'bake_normals', 'repair_surface', 'hd_reconstruction',
-                'wtivo_reconstruction', 'multiview_texture_refinement', 'texture_method', 'workflow_options'}
+                'wtivo_reconstruction', 'multiview_texture_refinement', 'texture_method', 'workflow_options',
+                'resume_from_checkpoint'}
 RETRY_FINISHING_FIELDS = ('mesh_mode', 'pre_simplify', 'repair_holes')
 PREPARED_REFERENCES = (*PREPARED_VIEWS.values(), 'conditioning.png')
 PRESENTATION_FILES = dict(thumbnail='thumbnail.png', capture='capture.png', turntable='turntable.webm')
@@ -525,6 +526,20 @@ class StudioServices:
         return identifiers
 
     def retry_recipe(self, folder, saved, priority, changes):
+        if isinstance(changes, dict) and 'resume_from_checkpoint' in changes:
+            resume = changes['resume_from_checkpoint']
+            if type(resume) is not bool:
+                raise ValueError('Choose a valid checkpoint recovery mode.')
+            rest = {key: value for key, value in changes.items() if key != 'resume_from_checkpoint'}
+            if resume:
+                if set(rest) - {'priority'}:
+                    raise ValueError('Checkpoint recovery keeps the original recipe, height, seeds and references.')
+                from native_recovery import inspect
+                inspect(folder, saved)
+                revised, priority, sources = self.retry_recipe(folder, saved, priority, rest)
+                revised['native_resume'] = True
+                return revised, priority, sources
+            changes = rest
         if saved.get('source_kind') == 'face_refinement':
             raise ValueError('Open Refine face on the original model to make a new preview.')
         if saved.get('source_kind') == RIG_REFINEMENT:
@@ -564,6 +579,7 @@ class StudioServices:
                 self.g['require_workflow_options'](workflow_id, options)
             revised = dict(saved, created=time.time(), parent_id=folder.name, retry_of=folder.name,
                            height_m=height, workflow_options=options)
+            revised.pop('native_resume', None)
             revised.update(workflow_summary(workflow_id, options))
             if multiview:
                 revised.update(seed=saved['seed'], geometry_resolution=saved['geometry_resolution'])
@@ -761,6 +777,9 @@ class StudioServices:
             for source in files:
                 shutil.copy2(source, staged / source.name)
             write(staged / 'settings.json', settings)
+            if settings.get('native_resume'):
+                from native_recovery import clone
+                clone(folder, staged, settings)
             metadata = record['metadata']
             label = metadata.get('display_name') or settings['name']
             suffix = f' · Retry {identifier[:6]}'
@@ -877,6 +896,17 @@ class StudioServices:
                     if state.get('state') not in ('error','cancelled'):raise HTTPException(409,'Only interrupted, failed or cancelled jobs can be retried.')
                     entry['cancelled']=False;entry['held']=False;write(folder/'status.json',dict(state='queued',stage='Waiting in queue',progress=0))
                 self.workspace.save_queue();return queue()
+        @app.get('/api/queue/{identifier}/recovery')
+        async def recovery_options(identifier: str):
+            folder = self.g['job_path'](identifier)
+            record = self.g['job_record'](folder)
+            if not record:
+                raise HTTPException(404, 'Queue entry not found.')
+            if record['state'] not in RETRY_STATES:
+                return dict(available=False, reason='Only failed or cancelled jobs can resume from a checkpoint.')
+            from native_recovery import availability
+            return await asyncio.to_thread(availability, folder, record['settings'])
+
         @app.post('/api/queue/{identifier}/retry', status_code=202)
         async def retry_queue(identifier: str, request: Request):
             try:

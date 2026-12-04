@@ -91,6 +91,7 @@ function reportNode(settings, {stage = '', progress}) {
     return match(gameStages, stage);
   }
   if (settings.workflow_id === 'high_detail_native') {
+    if (stage === 'Restoring the saved mesh and UV atlas') return '25';
     if (stage.startsWith('Unwrapping the mesh for UltraTex')) return '25';
     if (stage === 'Preparing the reference image') return '12';
     if (stage === 'Loading TRELLIS.2 GGUF model weights') return '44';
