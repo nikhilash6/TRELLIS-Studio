@@ -139,7 +139,7 @@ def qualify_game_multiview(root, front, left, *, side_angle=90, seed=42, output=
     target.mkdir(parents=True, exist_ok=False)
     for image, name in zip(images, ('input.png', 'input-left.png')):
         image.save(target / name)
-    recipe = settings('game_asset_native')
+    recipe = settings('game_asset_native', view_mode='multi')
     request = dict(seed=seed, settings_version=4, views=[
         dict(role='front', file='input.png', azimuth=0), dict(role='left', file='input-left.png', azimuth=side_angle)],
         generation_options=dict(GAME_D_ADVANCED, structure_steps=12, shape_steps=20, texture_steps=12, texture_guidance=1.0))
@@ -152,7 +152,7 @@ def qualify_game_multiview(root, front, left, *, side_angle=90, seed=42, output=
     model = target / 'model.glb'
     result = _run_qualification_worker(target)
     measured = _qualified_output(model)
-    record = dict(schema=1, recipe_sha256=game.multiview_recipe_sha256(), references=inputs,
+    record = dict(schema=1, recipe_sha256=game.multiview_recipe_sha256(recipe), references=inputs,
                   output=measured, elapsed_seconds=round(perf_counter() - started, 3), result=result,
                   visual_acceptance=False, experimental=True)
     write_json(root, target / 'qualification-result.json', record)

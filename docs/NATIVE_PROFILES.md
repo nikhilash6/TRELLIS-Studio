@@ -11,16 +11,25 @@ Create opens with **High Detail** when its local geometry runtime is ready, with
 **High Detail · Pixal3D Multi-view** is an additional built-in profile for every workspace in Desktop and Server. Selecting it opens multi-view input: supply a front image and at least one matching side or back image, with up to four views in total. Its 1024 Pixal3D geometry is followed by the native High Detail refinement and a 2K UltraTex material pass, targeting 2,000,000 triangles. The additional images guide the initial geometry; native refinement and UltraTex use the front reference. The default profile and startup selection remain unchanged. **Save a copy** creates an editable personal multi-view recipe.
 
 **Game Asset · Pixal3D Multi-view** is an additional **experimental** profile.
-It uses two to four matching images for Pixal3D geometry at 1024, then the existing
-Game Asset QuadDC, WTiVo, reduction, PEC UV, normal baking and UltraTex recipe,
-targeting 12,000 triangles with 2K textures. Materials use the front image;
+It uses two to four matching images for Pixal3D geometry at 1024. Its distinct
+multi-view defaults use QuadDC at 1024 and WTiVo input/output grids at 1024,
+followed by Game Asset reduction, PEC UV and normal baking. UltraTex uses 768 px
+internal color and metallic/roughness views, baked to a 2K atlas. The triangle
+target remains 12,000 and texture token chunks remain 4096. Materials use the front image;
 UltraTex synthesizes its own material views. The graph exposes the active finishing
 and material controls. Single-image geometry controls are unavailable for this
 profile and changed values are rejected rather than ignored. **Save a copy**,
 **Reuse settings** and **Retry** retain multi-view mode, references and angles.
 The profile remains unavailable until its complete GPU combination is qualified;
-installed monoview components alone do not mark it ready. Defaults and startup
-selection remain unchanged. No general quality or runtime improvement is claimed.
+installed monoview components alone do not mark it ready. Compared with the
+single-image Game Asset defaults (1536 grids and 1024 px texture views), the
+smaller grids and views may soften geometry and texture detail. They do not
+guarantee a VRAM ceiling or a successful run on every GPU. The single-image
+recipe, `game_d` and startup selection remain unchanged. Existing explicit
+settings in personal recipes and saved jobs take precedence over the new
+multi-view defaults; copying the builtin or filling missing fields uses its
+distinct defaults. Reset restores the selected recipe. No general quality or
+runtime improvement is claimed.
 
 Select **Open workflow graph** to display connected nodes in the central workspace. Drag the grid to pan, scroll to zoom, and expand a node to edit its parameters directly. The graph and the form share the same values. Escape or **Close workflow graph** returns to the 3D preview. **Figure Master** and **High Detail (Props)** have a shorter graph with the sections used by Studio's standard pipeline. Their nodes edit the same settings as Advanced Settings, and **Save a copy** stores the resulting recipe.
 
@@ -79,8 +88,10 @@ For local diagnostics, `TRELLIS_PIXAL3D_TRACE=1` enables synchronized timings of
 
 ### Game Asset multi-view qualification
 
-This experimental combination is unavailable until a complete local GPU test has
-succeeded. Installing the monoview components does not qualify it. A local Desktop
+This experimental combination is unavailable until a complete local GPU test of
+the current multi-view recipe has succeeded. The command uses the same distinct
+1024 QuadDC/WTiVo and 768 px UltraTex defaults as the builtin profile, not the
+single-image recipe. Installing the monoview components does not qualify it. A local Desktop
 owner or Server administrator can run the following command from the installation
 folder in PowerShell, with two matching references and the installed components:
 
@@ -102,6 +113,9 @@ Only a completed generation with a structurally valid textured GLB and baked
 normal map records the separate `pixal3d_multiview` entry and its recipe-bound
 receipt in `config/native-game-asset-verified.json`. Failure or interruption
 preserves the previous receipt. Reload Studio's profile catalogue afterward.
+The recorded hash is computed from the effective recipe passed to the worker.
+An older receipt for different defaults does not qualify this recipe, and a
+geometry-only finishing replay never activates the complete workflow.
 
 This qualifies technical execution, not visual quality. Review silhouette,
 openings, UVs, baked normals and material fidelity in the retained GLB. The profile

@@ -639,8 +639,9 @@ def generate_standalone_workflow():
     else:
         from native_high_detail import run_profile
 
-    recipe = workflow_settings(profile_id, settings['workflow_options'])
-    summary = workflow_summary(profile_id, recipe)
+    mode = settings.get('view_mode', 'single')
+    recipe = workflow_settings(profile_id, settings['workflow_options'], view_mode=mode)
+    summary = workflow_summary(profile_id, recipe, view_mode=mode)
     filename = settings.get('workflow_input')
     if filename not in COMFY_INPUT_FILES:
         raise ValueError('The original workflow image is missing.')

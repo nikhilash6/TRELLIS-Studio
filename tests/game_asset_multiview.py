@@ -1,9 +1,11 @@
-"""Game Asset multi-view recipes, unchanged finishing, API persistence and retries on CPU."""
+"""Game Asset multi-view defaults, finishing orchestration, API persistence and retries on CPU."""
 
 from contextlib import contextmanager
 from functools import partial
 from importlib.util import find_spec
 import io
+import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,7 +24,19 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import native_game_profile as native
 from generation_profiles import GAME_MULTIVIEW_PROFILE, PIXAL_MULTIVIEW_PROFILE, ProfileStore, builtin_profiles
-from native_workflow_options import settings, validate_multiview_options
+from native_workflow_options import schema, settings, summary, validate_multiview_options
+
+MULTIVIEW_DEFAULTS = {'325': {'resolution':1024}, '327': {'input_res':1024,'final_res':1024},
+                      '358': {'view_resolution':768}, '364': {'view_resolution':768}}
+
+
+def assert_multiview_defaults(case, options):
+    for stage, values in MULTIVIEW_DEFAULTS.items():
+        for field, value in values.items():case.assertEqual(options[stage][field], value, (stage,field))
+
+
+def recipe_hash(options):
+    return hashlib.sha256(json.dumps(options,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 
 
 def complete_qualification():
@@ -38,6 +52,70 @@ def complete_qualification():
 
 
 class RecipeTests(unittest.TestCase):
+    def test_multi_defaults_change_only_five_fields_and_leave_monoview_and_hd_intact(self):
+        mono=settings('game_asset_native')
+        self.assertEqual(mono,settings('game_asset_native',view_mode='single'))
+        self.assertEqual([mono['325']['resolution'],mono['327']['input_res'],mono['327']['final_res']], [1536]*3)
+        self.assertEqual([mono['358']['view_resolution'],mono['364']['view_resolution']], [1024]*2)
+        multi=settings('game_asset_native',view_mode='multi')
+        expected=copy.deepcopy(mono)
+        for stage,values in MULTIVIEW_DEFAULTS.items():expected[stage].update(values)
+        self.assertEqual(multi,expected)
+        self.assertIs(multi['316']['value'],False)
+        self.assertEqual(settings('game_asset_native',{'316':{'value':False}},view_mode='multi'),multi)
+        self.assertEqual((multi['335']['target_tris'],multi['377']['texture_size'],multi['387']['token_chunk']),
+                         (12000,2048,4096))
+        self.assertEqual(summary('game_asset_native',multi,view_mode='multi')['resolution'],1024)
+        self.assertEqual(summary('game_asset_native',mono,view_mode='single')['resolution'],1536)
+        self.assertEqual(settings('high_detail_native',view_mode='single'),settings('high_detail_native',view_mode='multi'))
+        self.assertEqual(schema('high_detail_native',view_mode='single'),schema('high_detail_native',view_mode='multi'))
+        profiles={profile['id']:profile for profile in builtin_profiles()}
+        self.assertEqual(settings('game_asset_native',profiles[GAME_MULTIVIEW_PROFILE]['settings']['workflow_options'],
+                                  view_mode='multi'),multi)
+        self.assertEqual((profiles['game_d']['settings']['resolution'],profiles['game_d']['settings']['triangles'],
+                          profiles['game_d']['settings']['texture_size']), (1024,28000,2048))
+
+    def test_schema_cache_separates_single_and_multi_regardless_of_load_order(self):
+        def defaults(document):
+            return {stage['id']:{field['name']:field['default'] for field in stage['fields']} for stage in document['stages']}
+        for order in (('single','multi'),('multi','single')):
+            with self.subTest(order=order):
+                schema.cache_clear()
+                documents={mode:schema('game_asset_native',view_mode=mode) for mode in order}
+                self.assertIsNot(documents['single'],documents['multi'])
+                assert_multiview_defaults(self,defaults(documents['multi']))
+                self.assertEqual(defaults(documents['single'])['325']['resolution'],1536)
+                for mode in order[::-1]:
+                    self.assertEqual(schema('game_asset_native',view_mode=mode),documents[mode])
+        schema.cache_clear()
+
+    def test_partial_copies_use_new_defaults_but_explicit_saved_resolutions_win(self):
+        mono=settings('game_asset_native',view_mode='single')
+        partial=settings('game_asset_native',{'335':{'target_tris':14000}},view_mode='multi')
+        assert_multiview_defaults(self,partial)
+        self.assertEqual(partial['335']['target_tris'],14000)
+        self.assertEqual(settings('game_asset_native',saved=mono,view_mode='multi'),mono)
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'profiles.json';store=ProfileStore(path)
+            new=store.save(dict(name='New multi defaults',settings={'preset':'game_asset_native','multiview_only':True,
+                'workflow_options':{'335':{'target_tris':14000}}}))
+            old=store.save(dict(name='Explicit old multi',settings={'preset':'game_asset_native','multiview_only':True,
+                'workflow_options':mono}))
+            restored={profile['id']:profile for profile in ProfileStore(path).list()}
+            assert_multiview_defaults(self,restored[new['id']]['settings']['workflow_options'])
+            self.assertEqual(settings('game_asset_native',restored[old['id']]['settings']['workflow_options'],
+                                      view_mode='multi'),mono)
+            for stage,fields in MULTIVIEW_DEFAULTS.items():
+                for field in fields:self.assertEqual(restored[old['id']]['settings']['workflow_options'][stage][field],mono[stage][field])
+
+    def test_qualification_hash_uses_effective_multi_recipe_and_refuses_previous_default_receipt(self):
+        multi=settings('game_asset_native',view_mode='multi')
+        self.assertEqual(native.multiview_recipe_sha256(),recipe_hash(multi))
+        old_hash=recipe_hash(settings('game_asset_native',view_mode='single'))
+        self.assertNotEqual(native.multiview_recipe_sha256(),old_hash)
+        previous=complete_qualification();previous['recipe_sha256']=old_hash
+        self.assertFalse(native.valid_multiview_qualification(previous))
+
     def test_incomplete_or_inconsistent_qualification_never_activates_multiview(self):
         from types import SimpleNamespace
         ready={'available':True,'reason':''}
@@ -135,6 +213,9 @@ class RecipeTests(unittest.TestCase):
             write(root/setup.GAME_RECEIPT,original)
             def execute(work):
                 request=read(work/'qualification-request.json')
+                self.assertEqual(request['recipe'],settings('game_asset_native',view_mode='multi'))
+                self.assertIs(request['recipe']['316']['value'],False)
+                assert_multiview_defaults(self,request['recipe'])
                 self.assertEqual(request['request']['seed'],73)
                 self.assertEqual([view['azimuth'] for view in request['request']['views']],[0,90])
                 (work/'model.glb').write_bytes(b'complete output fixture')
@@ -176,6 +257,7 @@ class RecipeTests(unittest.TestCase):
         self.assertIn('Experimental', game['description'])
         self.assertEqual(game['settings']['resolution'], 1024)
         self.assertEqual(game['settings']['triangles'], 12000)
+        assert_multiview_defaults(self,game['settings']['workflow_options'])
         self.assertIn(PIXAL_MULTIVIEW_PROFILE, profiles)
         from generation_profiles import STARTUP_PROFILE
         from generation_options import DEFAULT_PROFILE
@@ -200,7 +282,7 @@ class RecipeTests(unittest.TestCase):
         vertices = np.array([[0.,0.,0.], [1.,0.,0.], [0.,1.,0.]], dtype=np.float32)
         faces = np.array([[0,1,2]], dtype=np.int32)
         receipt = {'views': [{'role':'front'}, {'role':'left'}], 'raw_triangles':1}
-        recipe = settings('game_asset_native')
+        recipe = settings('game_asset_native',view_mode='multi')
         with TemporaryDirectory() as directory:
             work = Path(directory)
             image, output = work / 'front.png', work / 'model.glb'
@@ -365,6 +447,7 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual((saved['seed'],saved['resolution'],saved['geometry_resolution']),(77,1024,1024))
                 self.assertEqual([v['azimuth'] for v in saved['views']],[0,90,180,-90])
                 self.assertEqual(saved['workflow_options']['335']['target_tris'],14000)
+                assert_multiview_defaults(self,saved['workflow_options'])
                 self.assertEqual(saved['reference_edits'],edits)
                 self.assertTrue(saved['experimental'])
                 call('POST','/api/v1/generations/multiview',422,json={**body,'workflow_options':{'3':{'steps':30}}})
@@ -385,7 +468,22 @@ class ApiTests(unittest.TestCase):
                     self.assertEqual((app.OUTPUT/identifier/view['file']).read_bytes(),(app.OUTPUT/retried['id']/view['file']).read_bytes())
                 multipart=call('POST','/api/generate-multiview',202,
                     files={'image':reference(),'left_image':reference()},data={'profile_id':GAME_MULTIVIEW_PROFILE,'seed':'43'})
-                self.assertEqual(call('GET','/api/jobs/'+multipart['id'])['settings']['seed'],43)
+                multipart_settings=call('GET','/api/jobs/'+multipart['id'])['settings']
+                self.assertEqual(multipart_settings['seed'],43)
+                assert_multiview_defaults(self,multipart_settings['workflow_options'])
+                partial=call('POST','/api/profiles',201,json={'name':'Partial multiview defaults','settings':{
+                    'preset':'game_asset_native','multiview_only':True,'workflow_options':{'335':{'target_tris':11000}}}})
+                assert_multiview_defaults(self,partial['settings']['workflow_options'])
+                partial_job=call('POST','/api/v1/generations/multiview',202,json={**copied_body,'profile_id':partial['id']})
+                partial_saved=call('GET','/api/jobs/'+partial_job['id'])['settings']
+                assert_multiview_defaults(self,partial_saved['workflow_options'])
+                legacy_options=settings('game_asset_native',view_mode='single')
+                legacy=call('POST','/api/profiles',201,json={'name':'Explicit legacy multiview','settings':{
+                    'preset':'game_asset_native','multiview_only':True,'workflow_options':legacy_options}})
+                legacy_job=call('POST','/api/v1/generations/multiview',202,json={**copied_body,'profile_id':legacy['id']})
+                legacy_saved=call('GET','/api/jobs/'+legacy_job['id'])['settings']
+                for stage,fields in MULTIVIEW_DEFAULTS.items():
+                    for field in fields:self.assertEqual(legacy_saved['workflow_options'][stage][field],legacy_options[stage][field])
 
 
 if __name__=='__main__':

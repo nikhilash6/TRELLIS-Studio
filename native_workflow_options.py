@@ -10,6 +10,12 @@ from native_ultratex.options import EDITABLE_TEXTURE_FIELDS, validate_texture_op
 
 RECIPES = Path(__file__).resolve().parent / 'native_workflows'
 PROFILE_IDS = ('game_asset_native', 'high_detail_native')
+GAME_MULTIVIEW_DEFAULTS = {
+    '325': {'resolution': 1024},
+    '327': {'input_res': 1024, 'final_res': 1024},
+    '358': {'view_resolution': 768},
+    '364': {'view_resolution': 768},
+}
 GAME_ASSET_EDITABLE = {
     '316': {'value'},
     '312': {'width', 'height', 'pad_factor', 'grow_mask', 'background'},
@@ -30,10 +36,12 @@ GAME_ASSET_ENGINE_STAGES = {'55': 'pixal3d', '56': 'pixal3d', '242': 'pixal3d',
                             '319': 'pixal3d', '40': 'trellis2'}
 
 
-@lru_cache(maxsize=len(PROFILE_IDS))
-def schema(profile_id):
+@lru_cache(maxsize=2 * len(PROFILE_IDS))
+def schema(profile_id, *, view_mode='single'):
     if profile_id not in PROFILE_IDS:
         raise ValueError('Unknown standalone generation profile.')
+    if view_mode not in ('single', 'multi'):
+        raise ValueError('Choose single-image or multi-view mode.')
     path = RECIPES / f'{profile_id}.json'
     document = json.loads(path.read_text(encoding='utf-8'))
     if profile_id == 'game_asset_native':
@@ -43,6 +51,8 @@ def schema(profile_id):
                 stage['geometry_backend'] = GAME_ASSET_ENGINE_STAGES[identifier]
             for field in stage['fields']:
                 name = field['name']
+                if view_mode == 'multi' and name in GAME_MULTIVIEW_DEFAULTS.get(identifier, {}):
+                    field['default'] = GAME_MULTIVIEW_DEFAULTS[identifier][name]
                 finishing = identifier in GAME_ASSET_FINISHING and name != 'load_output_images'
                 if not finishing and name not in GAME_ASSET_EDITABLE.get(identifier, ()) and not field.get('locked'):
                     field['locked'] = True
@@ -91,9 +101,9 @@ def _value(field, value):
     return value
 
 
-def settings(profile_id, overrides=None, *, saved=None):
+def settings(profile_id, overrides=None, *, saved=None, view_mode='single'):
     """Validate named options, with saved values falling back to the reference recipe."""
-    stages = schema(profile_id)['stages']
+    stages = schema(profile_id, view_mode=view_mode)['stages']
     if overrides is None:
         overrides = {}
     if not isinstance(overrides, dict) or overrides.keys() - {stage['id'] for stage in stages}:
@@ -147,21 +157,25 @@ def _validate_high_options(options):
             raise ValueError('Rescale T must be positive when using DINO lock.')
 
 
-def summary(profile_id, options):
+def summary(profile_id, options, *, view_mode='single'):
+    if view_mode not in ('single', 'multi'):
+        raise ValueError('Choose single-image or multi-view mode.')
     if profile_id == 'game_asset_native':
-        return dict(resolution=int(options['94']['target_resolution']),
+        return dict(resolution=1024 if view_mode == 'multi' else int(options['94']['target_resolution']),
                     triangles=options['335']['target_tris'], texture_size=options['377']['texture_size'],
                     seed=int(options['3']['seed']), remove_bg=True, texture_method='ultratex',
-                    geometry_backend=geometry_backend(profile_id, options))
+                    geometry_backend=geometry_backend(profile_id, options),
+                    **({'geometry_resolution': 1024} if view_mode == 'multi' else {}))
     backend = geometry_backend(profile_id, options)
     material = options['25']
     size = material['ultratex_size'] if material['texture_method'] == 'ultratex' else (
         0 if material['bake_on_vertices'] else material['texture_size'])
-    return dict(resolution=int(options['17']['pipeline_type'].split('_')[0]),
+    return dict(resolution=1024 if view_mode == 'multi' else int(options['17']['pipeline_type'].split('_')[0]),
                 triangles=options['22']['target_face_num'],
                 texture_method=material['texture_method'], texture_size=size,
                 seed=56 if backend == 'pixal3d' else options['17']['seed'],
-                geometry_resolution=1536 if backend == 'pixal3d' else int(options['17']['pipeline_type'].split('_')[0]),
+                geometry_resolution=1024 if view_mode == 'multi' else (
+                    1536 if backend == 'pixal3d' else int(options['17']['pipeline_type'].split('_')[0])),
                 geometry_backend=backend, remove_bg=options['12']['remove_background'])
 
 
@@ -175,6 +189,6 @@ def validate_multiview_options(profile_id, options):
     if profile_id not in PROFILE_IDS or geometry_backend(profile_id, options) != 'pixal3d':
         raise ValueError('Multi-view requires a native profile with Pixal3D geometry.')
     if profile_id == 'game_asset_native':
-        baseline = settings(profile_id)
+        baseline = settings(profile_id, view_mode='multi')
         if any(options[stage] != baseline[stage] for stage in baseline if stage not in GAME_MULTIVIEW_STAGE_IDS):
             raise ValueError('Single-image geometry controls do not apply to Game Asset multi-view. Reset those controls before saving this multi-view recipe.')

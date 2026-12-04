@@ -980,22 +980,23 @@ def profile_response(profile, descriptions, availability):
     preset = settings['preset']
     if preset not in STANDALONE_PROFILES:
         return profile
-    if preset not in descriptions:
-        descriptor = workflow_descriptor(preset)
+    mode = 'multi' if settings.get('multiview_only') else 'single'
+    descriptor_key = (preset, mode)
+    if descriptor_key not in descriptions:
+        descriptor = workflow_descriptor(preset, view_mode=mode)
         descriptor['advanced'] = workflow_advanced_capabilities(preset, descriptor['advanced'])
         descriptor['custom_profiles'] = True
-        descriptor.update(workflow_capability(preset))
-        descriptions[preset] = descriptor
-    workflow = dict(descriptions[preset])
+        descriptor.update(workflow_capability(preset, view_mode=mode))
+        descriptions[descriptor_key] = descriptor
+    workflow = dict(descriptions[descriptor_key])
     settings = dict(settings)
     if 'workflow_options' in settings:
-        options = workflow_settings(preset, settings['workflow_options'])
-        summary = workflow_summary(preset, options)
+        options = workflow_settings(preset, settings['workflow_options'], view_mode=mode)
+        summary = workflow_summary(preset, options, view_mode=mode)
         summary.pop('seed')
         settings.update(summary)
         workflow.update(resolution=summary['resolution'], target_faces=summary['triangles'],
                         texture_size=summary['texture_size'])
-        mode = 'multi' if settings.get('multiview_only') else 'single'
         key = (preset, summary['geometry_backend'], summary['texture_method'], mode)
         if key not in availability:
             availability[key] = workflow_capability(*key[:3], view_mode=mode)
@@ -1032,7 +1033,11 @@ def profile_response(profile, descriptions, availability):
         workflow['texture_size'] = size
     description = profile.get('description', STANDALONE_PROFILES[preset]['description'])
     if preset == 'game_asset_native' and settings.get('multiview_only'):
-        description = 'Experimental: 2–4 views guide Pixal3D geometry at 1024. Finishing and UltraTex use the existing Game Asset recipe; materials use the front image. Review geometry, normals and materials before keeping the result.'
+        description = ('Experimental: 2–4 views guide Pixal3D geometry at 1024. '
+                       f"QuadDC {options['325']['resolution']}, WTiVo {options['327']['input_res']}/{options['327']['final_res']}, "
+                       f"UltraTex color/metal-roughness views {options['358']['view_resolution']}/{options['364']['view_resolution']} px, "
+                       f"{options['377']['texture_size'] // 1024}K atlas. "
+                       'Smaller grids and views may soften geometry and texture detail. Materials use the front image. Review the exported result.')
     return {**profile, 'description': description, 'settings': settings, 'workflow': workflow}
 
 
@@ -1096,9 +1101,9 @@ def require_workflow_options(profile_id, options, *, view_mode='single'):
         if options['17'] != DEFAULTS['17']:
             raise HTTPException(422, 'First TRELLIS.2 pass settings apply to TRELLIS.2 GGUF geometry only.')
 
-def new_workflow_options(profile_id, overrides, *, saved=None):
+def new_workflow_options(profile_id, overrides, *, saved=None, view_mode='single'):
     """Use local defaults for new submissions and saved settings for named recipes."""
-    options = workflow_settings(profile_id, overrides, saved=saved)
+    options = workflow_settings(profile_id, overrides, saved=saved, view_mode=view_mode)
     if profile_id == 'high_detail_native' and saved is None:
         material = options['25']
         if 'texture_method' not in (overrides or {}).get('25', {}) and not material['bake_on_vertices']:
@@ -1635,7 +1640,7 @@ async def generate_multiview(
                 if len(workflow_options) > 26000:
                     raise ValueError('Workflow settings are too large.')
                 overrides = json.loads(workflow_options) if workflow_options else {}
-                options = workflow_settings(workflow_id, overrides, saved=saved_recipe['workflow_options'])
+                options = workflow_settings(workflow_id, overrides, saved=saved_recipe['workflow_options'], view_mode='multi')
             except (ValueError, TypeError, OverflowError) as error:
                 raise HTTPException(400, str(error)) from error
             return await generate_workflow(
@@ -1779,7 +1784,8 @@ async def generate_workflow(image, workflow_id, *, options, name, height_m, asse
                     profile=dict(id=profile['id'], name=profile['name']), engine='studio_workflow', view_mode='single',
                     pipeline_type=workflow_id, height_m=height_m, asset_type=asset_type,
                     workflow_options=options,
-                    settings_version=4, created=time.time(), **workflow_summary(workflow_id, options))
+                    settings_version=4, created=time.time(),
+                    **workflow_summary(workflow_id, options, view_mode='multi' if extra_views else 'single'))
     sources = {'front': source}
     frames = {}
     if extra_views:
@@ -1869,7 +1875,9 @@ async def generate(image: UploadFile = File(...), name: str = Form('Object'), pr
             if len(workflow_options) > 24000:
                 raise ValueError('Workflow settings are too large.')
             saved = profile['settings']['workflow_options'] if custom_workflow else None
-            options = new_workflow_options(workflow_id, json.loads(workflow_options) if workflow_options else {}, saved=saved)
+            mode = 'multi' if custom_workflow and profile['settings'].get('multiview_only') else 'single'
+            options = new_workflow_options(workflow_id, json.loads(workflow_options) if workflow_options else {},
+                                           saved=saved, view_mode=mode)
         except (TypeError, ValueError, OverflowError) as error:
             raise HTTPException(400, str(error)) from error
         return await generate_workflow(image, workflow_id, options=options, name=name, height_m=height_m, asset_type=asset_type,

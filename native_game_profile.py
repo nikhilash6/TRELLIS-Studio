@@ -37,9 +37,10 @@ def texture_runtime_status():
     return {'available': True, 'reason': ''}
 
 
-def multiview_recipe_sha256():
+def multiview_recipe_sha256(options=None):
     from native_workflow_options import settings
-    return hashlib.sha256(json.dumps(settings('game_asset_native'), sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    recipe = settings('game_asset_native', options, view_mode='multi')
+    return hashlib.sha256(json.dumps(recipe, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
 def valid_multiview_qualification(record):
@@ -178,7 +179,7 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
     reference, output, work = (Path(value).resolve() for value in (image_path, output_path, job_dir))
     if not output.is_relative_to(work) or output.suffix.lower() != '.glb' or reference == output:
         raise ValueError('Write the Game Asset GLB inside the job directory.')
-    options = settings('game_asset_native', options)
+    options = settings('game_asset_native', options, view_mode='multi' if pixal_multiview is not None else 'single')
     backend = geometry_backend('game_asset_native', options)
     started = perf_counter()
     progress = progress or (lambda _label, _percent: None)
