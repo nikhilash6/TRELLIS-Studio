@@ -29,6 +29,7 @@ Studio adds restart points for eligible long High Detail jobs, a goal-based entr
 - The additional views guide the **initial geometry only**. UltraTex materials use the front image and synthesize their own material views. Use consistent pose, scale and framing, with subject-relative side roles and the matching side angle. Copies, saved recipes and retries retain the supplied views and settings.
 - This combination remains **experimental and unavailable until a complete local GPU test succeeds**. Installing or verifying the monoview workflow does not enable it. A Desktop owner or Server administrator must explicitly run the documented qualification command using the installed components and an idle compute queue.
 - A completed, structurally valid textured output with baked normals writes a separate recipe-bound multi-view qualification receipt. Failure or interruption preserves the previous receipt. This is technical execution evidence, not visual acceptance or support for every GPU. [Administrator qualification guide](NATIVE_PROFILES.md#game-asset-multi-view-qualification)
+- Fix a false WTiVo failure on Windows when stage progress is enabled: line endings in its final report are now read consistently with the ordinary subprocess path. Existing mesh checks and component pins are preserved.
 
 ## Edit and reuse motions
 
