@@ -52,7 +52,7 @@ def new_image():
     stream=io.BytesIO();Image.new('RGBA',(48,64),'#1199ccff').save(stream,format='PNG');return stream.getvalue()
 
 
-def check_copy(folder,parent,original,*,memory_mode='low_vram',memory_diagnostics=False):
+def check_copy(folder,parent,original,*,memory_mode='low_vram',memory_diagnostics=False,allocator_budget_mib=0):
     assert (folder/'source.glb').read_bytes()==original['model.glb']
     settings=read(folder/'settings.json');assert settings['asset_type']=='imported' and settings['source_kind']==OPERATION
     assert settings['parent_id']==parent.name and settings['texture_size']==2048
@@ -66,7 +66,9 @@ def check_copy(folder,parent,original,*,memory_mode='low_vram',memory_diagnostic
     from reference_retexture import runtime_options
     provenance=request['reference_retexture']
     assert provenance['memory_mode']==memory_mode and provenance['memory_diagnostics'] is memory_diagnostics
-    assert provenance['runtime_options']==runtime_options(memory_mode,memory_diagnostics)
+    assert provenance['runtime_options']==runtime_options(memory_mode,memory_diagnostics,allocator_budget_mib=allocator_budget_mib)
+    if allocator_budget_mib:assert provenance['experimental_allocator_budget_mib']==allocator_budget_mib
+    else:assert 'experimental_allocator_budget_mib' not in provenance
     assert settings['reference_retexture']=={**provenance,'source_sha256':digest(folder/'source.glb')}
     assert request['multiview_reference']['reference_file']=='input.png' and request['multiview_reference']['native_ultratex']
     assert (folder/'reference-original.png').read_bytes()==new_image()
@@ -109,6 +111,7 @@ def run():
             call(base,'POST',route,422,alice,json={**recipe,'crop':[0,0,0,1]})
             call(base,'POST',route,422,alice,json={**recipe,'memory_mode':'unknown'})
             call(base,'POST',route,422,alice,json={**recipe,'memory_diagnostics':'yes'})
+            call(base,'POST',route,422,alice,json={**recipe,'allocator_budget_mib':8192})
             call(base,'POST',route,403,alice,headers={'Origin':'https://unrelated.example.test'},json=recipe)
             before=set(workspace.outputs.iterdir())
             call(base,'POST',route,400,alice,json={**recipe,'crop':[0,0,.01,1]})
@@ -151,6 +154,22 @@ def run():
             assert read(child/'result.json')[OPERATION]['geometry_uv_equal']
             provenance=read(child/'result.json')[OPERATION]['reference_retexture']
             assert provenance['memory_mode']=='balanced' and provenance['runtime_options']=={'387':{'token_chunk':4096,'adaptive_diagnostics':True}}
+            # The private-process experiment is recorded at admission, then survives
+            # clearing that environment before the real queued worker dispatch.
+            from reference_retexture import PRIVATE_ALLOCATOR_BUDGET_ENV
+            with patch.dict('os.environ',{PRIVATE_ALLOCATOR_BUDGET_ENV:'8192'}):
+                experimental=call(base,'POST',route,202,alice,json=recipe).json()
+                budget_child=workspace.outputs/experimental['id']
+                check_copy(budget_child,parent,original,allocator_budget_mib=8192)
+                balanced=call(base,'POST',route,202,alice,json={**recipe,'memory_mode':'balanced'}).json()
+                check_copy(workspace.outputs/balanced['id'],parent,original,memory_mode='balanced')
+                call(base,'POST',f'/api/v1/jobs/{balanced["id"]}/cancel',client=alice)
+            state.runtime.set_paused(False)
+            eventually(lambda:call(base,'GET',experimental['status_url'],client=alice).json()['state']=='done')
+            state.runtime.set_paused(True)
+            budget_result=read(budget_child/'result.json')[OPERATION]['reference_retexture']
+            assert budget_result['experimental_allocator_budget_mib']==8192
+            assert budget_result['runtime_options']=={'387':{'token_chunk':1024,'max_vram_mb':8192}}
             chained=call(base,'POST',f'/api/v1/models/{child.name}/retexture',202,alice,json=recipe).json()
             grandchild=workspace.outputs/chained['id']
             assert read(grandchild/'settings.json')['parent_id']==child.name

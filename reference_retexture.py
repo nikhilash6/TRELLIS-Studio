@@ -2,6 +2,7 @@
 from copy import deepcopy
 from pathlib import Path
 import math
+import os
 import shutil
 
 from PIL import Image,ImageOps
@@ -12,17 +13,37 @@ OPERATION='reference_retexture'
 MAX_REFERENCE_PIXELS=16_777_216
 ORIGINAL_REFERENCE_FILES=tuple('reference-original'+suffix for suffix in ('.png','.jpg','.jpeg','.webp'))
 MEMORY_CHUNKS={'low_vram':1024,'balanced':4096}
+PRIVATE_ALLOCATOR_BUDGET_ENV='TRELLIS_RETEXTURE_ALLOCATOR_BUDGET_MIB'
 
 
-def runtime_options(memory_mode='low_vram',memory_diagnostics=False):
+def checked_allocator_budget(value):
+    if type(value) is not int or (value!=0 and not (256<=value<=131072 and value%256==0)):
+        raise ValueError('Allocator budget must be zero or a multiple of 256 MiB between 256 and 131072 MiB.')
+    return value
+
+
+def runtime_options(memory_mode='low_vram',memory_diagnostics=False,*,allocator_budget_mib=0):
     """Change projection storage only, independently of the parent's recipe."""
     if type(memory_mode) is not str or memory_mode not in MEMORY_CHUNKS:
         raise ValueError('Choose Low VRAM or Balanced memory mode.')
     if type(memory_diagnostics) is not bool:
         raise ValueError('Memory diagnostics must be on or off.')
+    budget=checked_allocator_budget(allocator_budget_mib)
+    if budget and memory_mode!='low_vram':
+        raise ValueError('The private allocator experiment is available only in Low VRAM mode.')
     options={'387':{'token_chunk':MEMORY_CHUNKS[memory_mode]}}
     if memory_diagnostics:options['387']['adaptive_diagnostics']=True
+    if budget:options['387']['max_vram_mb']=budget
     return options
+
+
+def private_allocator_budget(memory_mode):
+    """An explicit private-process experiment; ordinary admissions remain unchanged."""
+    raw=os.environ.get(PRIVATE_ALLOCATOR_BUDGET_ENV,'') if memory_mode=='low_vram' else ''
+    if not raw:return 0
+    if not raw.isascii() or not raw.isdecimal():
+        raise ValueError('The private allocator budget must be a whole number of MiB.')
+    return checked_allocator_budget(int(raw))
 
 
 def inspect(source):

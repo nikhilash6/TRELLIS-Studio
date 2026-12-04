@@ -36,9 +36,11 @@ def check_runtime_recipe():
         load=namespace['load_texture_recipe'];original=load()
         for mode in ('low_vram','balanced'):
             for diagnostics in (False,True):
-                expected=deepcopy(original);options=runtime_options(mode,diagnostics)
-                expected['387']['inputs'].update(options['387'])
-                assert load(options)==expected
+                for budget in ((0,8192) if mode=='low_vram' else (0,)):
+                    expected=deepcopy(original);options=runtime_options(mode,diagnostics,allocator_budget_mib=budget)
+                    expected['387']['inputs'].update(options['387'])
+                    assert load(options)==expected
+                    assert options.keys()=={'387'}
 
 
 def write_glb(path,document,binary):
@@ -177,6 +179,23 @@ def run():
             else:raise AssertionError('Invalid memory mode accepted')
         assert runtime_options()=={'387':{'token_chunk':1024}}
         assert runtime_options('balanced')=={'387':{'token_chunk':4096}}
+        from reference_retexture import PRIVATE_ALLOCATOR_BUDGET_ENV,private_allocator_budget
+        for invalid in (-1,True,'8192',255,8193,131328):
+            try:runtime_options(allocator_budget_mib=invalid)
+            except ValueError:pass
+            else:raise AssertionError('Invalid private allocator budget accepted')
+        try:runtime_options('balanced',allocator_budget_mib=8192)
+        except ValueError:pass
+        else:raise AssertionError('Private allocator budget accepted in Balanced')
+        with patch.dict('os.environ',{PRIVATE_ALLOCATOR_BUDGET_ENV:'8192'}):
+            assert private_allocator_budget('low_vram')==8192 and private_allocator_budget('balanced')==0
+            assert runtime_options()=={'387':{'token_chunk':1024}}
+        for raw in ('-1','1.5','garbage','8193','131328'):
+            with patch.dict('os.environ',{PRIVATE_ALLOCATOR_BUDGET_ENV:raw}):
+                try:private_allocator_budget('low_vram')
+                except ValueError:pass
+                else:raise AssertionError('Invalid private allocator environment accepted')
+                assert private_allocator_budget('balanced')==0
         assert source.read_bytes()==original
     print('Reference retexture CPU atlas, image/crop provenance, source preservation, geometry/UV bits and corrupt-output checks passed.')
 

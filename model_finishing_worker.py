@@ -143,7 +143,8 @@ def run(folder):
                     provenance=dict(request['reference_retexture'])
                     mode=provenance.get('memory_mode','low_vram')
                     diagnostics=provenance.get('memory_diagnostics',False)
-                    options=runtime_options(mode,diagnostics)
+                    options=runtime_options(mode,diagnostics,
+                        allocator_budget_mib=provenance.get('experimental_allocator_budget_mib',0))
                     if provenance.get('runtime_options',options)!=options:
                         raise ValueError('Retexture runtime options do not match the selected memory mode.')
                     provenance.update(memory_mode=mode,memory_diagnostics=diagnostics,runtime_options=options)

@@ -201,10 +201,12 @@ def install(router, app, upload):
                                                        reference_sha256=digest(generation_cutout))
             shutil.copy2(source, target / 'source.glb')
             if operation == RETEXTURE_OPERATION:
-                from reference_retexture import stage_reference,runtime_options
+                from reference_retexture import stage_reference,runtime_options,private_allocator_budget
                 provenance=stage_reference(new_reference,target,reference_crop)
+                budget=private_allocator_budget(reference_memory_mode)
                 provenance.update(memory_mode=reference_memory_mode,memory_diagnostics=reference_memory_diagnostics,
-                    runtime_options=runtime_options(reference_memory_mode,reference_memory_diagnostics))
+                    runtime_options=runtime_options(reference_memory_mode,reference_memory_diagnostics,allocator_budget_mib=budget))
+                if budget:provenance['experimental_allocator_budget_mib']=budget
                 request['reference_retexture']=provenance
                 request['multiview_reference']=dict(reference_file='input.png',source_sha256=digest(source),
                     reference_sha256=provenance['reference_sha256'],native_ultratex=True)
