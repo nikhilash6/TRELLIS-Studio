@@ -13,6 +13,8 @@ PROFILE_IDS = ('game_asset_native', 'high_detail_native')
 GAME_MULTIVIEW_DEFAULTS = {
     '325': {'resolution': 1024},
     '327': {'input_res': 768, 'final_res': 768, 'proxy_points': 4_000_000},
+    # Keep donor voxel rebuilding, with coarser voxels than the single-image recipe.
+    '328': {'relative_voxel_size': 0.0015},
     '358': {'view_resolution': 768},
     '364': {'view_resolution': 768},
 }

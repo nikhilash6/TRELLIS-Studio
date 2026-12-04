@@ -117,7 +117,7 @@ def builtin_profiles():
                          settings=dict(preset='game_asset_native', resolution=1024, triangles=12_000,
                                        texture_size=2048, remove_bg=True, advanced={}, texture_method='ultratex',
                                        multiview_texture_refinement=False, workflow_options=options, multiview_only=True),
-                         description='Experimental: Pixal3D geometry at 1024 from 2–4 views, QuadDC at 1024, WTiVo at 768 with 4 million proxy points and 768 px UltraTex views baked to 2K. Smaller grids, proxy sample counts and views may soften detail. Materials use the front image. Review the exported result.',
+                         description='Experimental: Pixal3D geometry at 1024 from 2–4 views, QuadDC at 1024, WTiVo at 768 with 4 million proxy points, relative dense-donor voxels of 0.0015 and 768 px UltraTex views baked to 2K. Smaller grids and views, fewer proxy samples and coarser donor voxels may soften detail. Materials use the front image. Review the exported result.',
                          workflow=workflow_descriptor('game_asset_native', view_mode='multi')))
     return profiles
 
