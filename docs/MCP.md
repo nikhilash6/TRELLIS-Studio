@@ -1,5 +1,7 @@
 # TRELLIS Studio MCP
 
+`save_model_animation(model_id, selection)` saves an embedded skeletal clip without inference. Pass `selection={"clip_index":0,"expected_name":"Walk","name":"My walk"}` using the current model's clip index and exact name. The completed card reports **Imported** origin. Use the existing `add_generated_animation` tool to apply its ID with `in_place=false` to a model with the same rest skeleton. Library read/delete operations are shared; no generation credit is spent. Different rest rigs and unsupported morph/object tracks are refused. This adds neither BVH nor motion-only FBX import. [Supported tracks and limits](MOTION_GENERATION.md#save-an-embedded-clip-for-reuse).
+
 The local bridge exposes selected Studio REST v1 operations as typed MCP tools. It uses
 the official Python MCP SDK 2.3.0 in `.mcp-venv`, separate from TRELLIS and UniRig.
 No GPU model is loaded by the bridge itself. Start Studio before calling its tools.

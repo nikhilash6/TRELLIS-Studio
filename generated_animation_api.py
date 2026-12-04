@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 from fastapi import HTTPException
 from fastapi.responses import FileResponse
-from api_contract import GeneratedAnimationCreate, GeneratedAnimationApply
+from api_contract import GeneratedAnimationCreate, GeneratedAnimationApply, SaveModelAnimation
 from generated_animations import SOURCE_FILES, create_entry, discard_entry, library_path, list_records, record
 from generated_animation_runtime import public_status
 from studio_import import validate_glb
@@ -184,6 +184,21 @@ def install(app,g):
         return FileResponse(target,media_type={'preview.glb':'model/gltf-binary','skeleton.json':'application/json','motion.npz':'application/octet-stream'}[filename],
                             headers={'Cache-Control':'private, max-age=3600'})
 
+    @app.post('/api/jobs/{identifier}/my-animations/save-clip',status_code=201)
+    async def save_model_animation(identifier:str,data:SaveModelAnimation):
+        async with g['LOCK']:
+            if g.get('SHUTTING_DOWN'):raise HTTPException(503,'Studio is stopping.')
+            source,_=g['STUDIO'].available(identifier)
+            if not data.name.strip():raise HTTPException(422,'Choose a non-empty animation name.')
+            from imported_motions import save_clip
+            try:
+                return await asyncio.to_thread(save_clip,root(),source/'model.glb',
+                    index=data.clip_index,expected_name=data.expected_name,name=data.name.strip(),source_model_id=identifier)
+            except (ValueError,KeyError,IndexError) as error:
+                raise HTTPException(422,str(error)) from error
+            except OSError as error:
+                raise HTTPException(409,'The model or animation storage changed. Reload and try again.') from error
+
     @app.post('/api/jobs/{identifier}/my-animations',status_code=202)
     async def apply_generated_animation(identifier:str,data:GeneratedAnimationApply):
         async with g['LOCK']:
@@ -191,6 +206,8 @@ def install(app,g):
             if not g.get('WORKSPACE_CONFIG'):g['require_idle']()
             library=path(data.animation_id);motion=record(library)
             if motion['state']!='done':raise HTTPException(409,'Choose a completed generated animation.')
+            if motion['engine']=='imported' and data.in_place:
+                raise HTTPException(422,'Imported clips retain their original root motion. Use in_place=false.')
             source,previous=g['STUDIO'].available(identifier)
             model=validate_glb(source/'model.glb')
             if motion['rig_bound']:
@@ -236,4 +253,5 @@ def install(app,g):
              generate_animation=generate_animation,cancel_generated_animation=cancel_generated_animation,
              delete_generated_animation=delete_generated_animation,
              generated_animation_file=generated_animation_file,apply_generated_animation=apply_generated_animation,
-             generated_animations_root=root,generated_animation_options=generated_animation_options)
+             generated_animations_root=root,generated_animation_options=generated_animation_options,
+             save_model_animation=save_model_animation)

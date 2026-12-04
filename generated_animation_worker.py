@@ -91,7 +91,10 @@ def apply_update(folder):
     manifest=read(library/'manifest.json')
     if read(library/'status.json',{}).get('state')!='done':raise ValueError('This animation is not ready.')
     in_place=request.get('in_place') is True
-    if manifest.get('rig_signature'):
+    if manifest.get('engine')=='imported':
+        from imported_motions import append_imported_clip
+        append_motion=partial(append_imported_clip,library=library,manifest=manifest,in_place=in_place)
+    elif manifest.get('rig_signature'):
         from generated_creature_motion import append_creature_preview
         append_motion=partial(append_creature_preview,library=library,manifest=manifest,in_place=in_place)
     else:

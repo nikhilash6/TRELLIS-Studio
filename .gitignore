@@ -414,6 +414,9 @@
 
 # Persistent personal motions and generation progress UI; runtime data stay private.
 !/generated_animations.py
+!/imported_motions.py
+!/tests/imported_motions.py
+!/tests/imported_motions_server.py
 !/generated_creature_motion.py
 !/generated_bound_preview.py
 !/unimate_runtime.py

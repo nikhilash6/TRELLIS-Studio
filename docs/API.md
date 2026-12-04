@@ -1,5 +1,9 @@
 # TRELLIS Studio REST API v1
 
+To save one embedded skeletal clip, call `POST /api/v1/models/{id}/my-animations/save-clip` with `{"clip_index":0,"expected_name":"Walk","name":"My walk"}`. Read the exact index and name from the model's animation list. The response is a completed personal animation (`201`, `origin="imported"`, `engine="imported"`, `rig_bound=true`). This storage kind is not a generation engine. It consumes disk quota and no generation credit.
+
+Apply the returned animation ID through the existing `POST /api/v1/models/{id}/my-animations` route with `in_place=false`. The target must have the same joint names, hierarchy and rest transforms; mesh variants are allowed. The original times and supported joint TRS interpolation remain exact. Morph/object tracks, changed rest rigs and `in_place=true` are refused. Both routes use the authenticated account's workspace. Existing library list, file-download and delete routes handle imported cards. [Scope and supported tracks](MOTION_GENERATION.md#save-an-embedded-clip-for-reuse).
+
 | Edition | Base URL |
 | --- | --- |
 | Desktop from source | `http://127.0.0.1:7860/api/v1` |
