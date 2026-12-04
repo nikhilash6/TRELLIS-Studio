@@ -566,7 +566,7 @@ class StudioServices:
                            height_m=height, workflow_options=options)
             revised.update(workflow_summary(workflow_id, options))
             if multiview:
-                revised.update(seed=saved['seed'], geometry_resolution=saved['geometry_resolution'])
+                revised.update(seed=saved['seed'], resolution=saved['geometry_resolution'], geometry_resolution=saved['geometry_resolution'])
             return revised, priority, sources
         if 'workflow_options' in changes:
             raise ValueError('Choose a profile that uses workflow settings.')

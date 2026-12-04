@@ -23,6 +23,8 @@ GAME_ASSET_EDITABLE = {
     **EDITABLE_TEXTURE_FIELDS,
 }
 GAME_ASSET_FINISHING = {'325', '327', '328', '335', '337', '338', '341', '342'}
+GAME_MULTIVIEW_STAGE_IDS = {'316', *GAME_ASSET_FINISHING,
+                            '368', '354', '355', '356', '357', '376', '374', '375', '387', '358', '364', '377', '384'}
 GAME_ASSET_SAMPLERS = {'euler', 'ddim', 'heun', 'dpm_2', 'dpmpp_2m', 'euler_ancestral', 'ipndm'}
 GAME_ASSET_ENGINE_STAGES = {'55': 'pixal3d', '56': 'pixal3d', '242': 'pixal3d',
                             '319': 'pixal3d', '40': 'trellis2'}
@@ -167,3 +169,12 @@ def geometry_backend(profile_id, options):
     if profile_id == 'game_asset_native':
         return 'trellis2' if options['316']['value'] else 'pixal3d'
     return options['44']['geometry_backend']
+
+
+def validate_multiview_options(profile_id, options):
+    if profile_id not in PROFILE_IDS or geometry_backend(profile_id, options) != 'pixal3d':
+        raise ValueError('Multi-view requires a native profile with Pixal3D geometry.')
+    if profile_id == 'game_asset_native':
+        baseline = settings(profile_id)
+        if any(options[stage] != baseline[stage] for stage in baseline if stage not in GAME_MULTIVIEW_STAGE_IDS):
+            raise ValueError('Single-image geometry controls do not apply to Game Asset multi-view. Reset those controls before saving this multi-view recipe.')

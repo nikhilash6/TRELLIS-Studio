@@ -49,12 +49,23 @@ const detail = {
   ],
 };
 
+const gameMultiColumns = [['reference','316','pixal'], ['325','327','328'], ['335','337','338'], ['341','342','374'],
+  ['368','375','354','355','356','387'], ['358','364','357','376'], ['377','384','export']];
+const gameMultiNodes = new Set(gameMultiColumns.flat());
+const gameMulti = {
+  columns: gameMultiColumns,
+  stages: {pixal: {title: 'Pixal3D multi-view shape · 1024', type: 'geometry', geometry_backend: 'pixal3d'}},
+  links: [['reference','pixal','image'], ['316','pixal','condition'], ['pixal','325','mesh'],
+    ...game.links.filter(([from,to]) => from !== 'reference' && gameMultiNodes.has(from) && gameMultiNodes.has(to)),
+    ['reference','375','image']],
+};
+
 const endpoints = {
   reference: {title: 'Reference image', type: 'reference'},
   export: {title: 'Model GLB', type: 'output'},
 };
 
-export function workflowTopology(stages, recipe = stages.some(stage => stage.id === '316') ? game : detail) {
+export function workflowTopology(stages, recipe = stages.some(stage => stage.id === '316' && stage.multiview_only) ? gameMulti : stages.some(stage => stage.id === '316') ? game : detail) {
   const nodes = new Map(Object.entries({...endpoints, ...recipe.stages}).map(([id, node]) => [id, {id, ...node}]));
   for (const stage of stages) nodes.set(stage.id, stage);
   const placed = new Set(recipe.columns.flat());

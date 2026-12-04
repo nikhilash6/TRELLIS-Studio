@@ -1,7 +1,7 @@
 import {button, dialog, el, field, input, select, action} from './workbench-ui.js?v=3.4.0';
 import {faceSource, refinedFaceLabel} from './face-lineage.js';
 import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=studio-timing';
-import {highDetailMultiviewProfile, requiresMultiview} from './multiview-inputs.js?v=native-pixal-multiview';
+import {nativeMultiviewProfile, requiresMultiview} from './multiview-inputs.js?v=native-pixal-multiview';
 import {textureMethodAvailability,textureMethodChoices,textureMethodHelp,textureMethodOf,textureMethodRestriction} from './texture-methods.js?v=figure-master-ultratex';
 
 const PRIORITIES = [['2', 'Highest'], ['1', 'High'], ['0', 'Normal'], ['-1', 'Low'], ['-2', 'Lowest']];
@@ -375,8 +375,8 @@ export function createQueueStudio({api, refresh, canViewGraph, viewJobGraph, get
   async function editRetry(item) {
     const saved = item.settings;
     if (saved.workflow_id) {
-      const multiview = saved.view_mode === 'multi' && saved.workflow_id === 'high_detail_native';
-      const profile = (multiview && [profileOf(saved.profile?.id), profileOf(highDetailMultiviewProfile)]
+      const multiview = saved.view_mode === 'multi' && Boolean(nativeMultiviewProfile(saved.workflow_id));
+      const profile = (multiview && [profileOf(saved.profile?.id), profileOf(nativeMultiviewProfile(saved.workflow_id))]
         .find(requiresMultiview)) || profileOf(saved.workflow_id);
       const workflow = profile?.workflow;
       const height = heightInput(saved.height_m);

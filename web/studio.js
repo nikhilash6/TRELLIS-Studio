@@ -130,7 +130,7 @@ profileControls=await createProfileControls(advancedControls,{
 });
 
 const generationMonitor = createGenerationMonitor($('workspace'), {
-  getStages: id => profileControls.workflowStages(id), fields: advancedControls.fields,
+  getStages: (id, settings) => profileControls.workflowStages(id, settings), fields: advancedControls.fields,
   openModel: () => { setView(false); $('view3d').focus({preventScroll: true}); },
 });
 async function viewJobGraph(id, closeQueue) {

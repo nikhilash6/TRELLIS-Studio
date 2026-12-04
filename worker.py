@@ -651,7 +651,7 @@ def generate_standalone_workflow():
     pipeline_inputs = {}
     result_seed = summary['seed']
     if settings.get('view_mode') == 'multi':
-        if profile_id != 'high_detail_native':
+        if profile_id not in STANDALONE_PROFILES or summary['geometry_backend'] != 'pixal3d':
             raise ValueError('This native workflow does not support multiple references.')
         keys = ('views', 'seed', 'settings_version', 'generation_options', 'reference_edits')
         pipeline_inputs['pixal_multiview'] = {key: settings[key] for key in keys if key in settings}
@@ -702,7 +702,7 @@ def generate_standalone_workflow():
         os.replace(staged, JOB / 'model.glb')
     result = dict(name=settings['name'], engine=receipt['engine'], workflow=receipt, pipeline_type=profile_id,
                   height_m=settings['height_m'], dimensions_m=(size * scale).tolist(),
-                  seed=result_seed, resolution=summary['resolution'], triangles=triangles, vertices=vertices,
+                  seed=result_seed, resolution=settings.get('geometry_resolution', summary['resolution']), triangles=triangles, vertices=vertices,
                   texture_size=summary['texture_size'], texture_method=summary['texture_method'],
                   seconds=round(time.time() - started, 1))
     status('done', 'Model ready', 100, result=result)

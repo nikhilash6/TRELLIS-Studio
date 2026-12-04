@@ -49,6 +49,8 @@ export function generationVisualStages(settings) {
   if (settings.workflow_id === 'high_detail_native') {
     stages.push('14', '23', '25', 'hd-ultratex');
     if (settings.view_mode === 'multi') stages.push('pixal');
+  } else if (settings.workflow_id === 'game_asset_native' && settings.view_mode === 'multi') {
+    stages.push('pixal');
   } else if (!settings.workflow_id && settings.engine === 'pixal3d') {
     stages.push('pixal3d', 'texture');
   }
@@ -64,7 +66,7 @@ export function generationVisuals(job) {
   const result = Object.create(null);
   const reference = referenceVisuals(views.map(view => ({...view, url: file(roles[view.role][1])})));
   if (reference) {
-    const nativeMultiview = settings.workflow_id === 'high_detail_native' && settings.view_mode === 'multi';
+    const nativeMultiview = ['high_detail_native', 'game_asset_native'].includes(settings.workflow_id) && settings.view_mode === 'multi';
     const pixal = settings.engine === 'pixal3d' || nativeMultiview;
     const preparationComplete = pixal ? 12 : 8;
     const history = job.stage_timings?.entries;

@@ -162,7 +162,7 @@ async def queue_generation(recipe:Generation)->dict[str,Any]:
 
 @tool()
 async def queue_multiview_generation(recipe:MultiViewGeneration)->dict[str,Any]:
-    """Queue Pixal3D from a front image and at least one matching side or back image. Choose a generation profile and optionally select master_finishing='none' for the full decoded surface, or an available reconstruction. Upload images first and poll get_model."""
+    """Queue Pixal3D from 2–4 matching images. Native High Detail and experimental Game Asset multi-view profiles use all views for initial geometry, then the front for native refinement/materials. Choose profiles from list_profiles; native workflow_options set finishing/textures. Upload images first and poll get_model."""
     return await api('POST','/generations/multiview',recipe.model_dump(exclude_none=True))
 
 @tool()

@@ -7,6 +7,17 @@ import {hasGenerationGraph, runningNode, runTimings} from '../web/workflow-run.j
 import {formatRunTime, readableStage, timingTotals} from '../web/workflow-timings.js';
 import {generationVisualStages, generationVisuals} from '../web/workflow-visuals.js';
 
+test('Game Asset multi-view graph connects Pixal3D directly to native finishing without unused single-image controls', () => {
+  const stages = [{id:'316',multiview_only:true}, ...['325','327','328','335','337','338','341','342','375','384'].map(id=>({id}))];
+  const graph = workflowTopology(stages);
+  assert.ok(graph.nodes.has('pixal'));
+  assert.ok(!graph.nodes.has('decode') && !graph.nodes.has('3'));
+  assert.ok(graph.links.some(([from,to])=>from==='reference'&&to==='pixal'));
+  assert.ok(graph.links.some(([from,to])=>from==='pixal'&&to==='325'));
+  assert.ok(graph.links.some(([from,to])=>from==='342'&&to==='384'));
+  assert.deepEqual(generationVisualStages({workflow_id:'game_asset_native',view_mode:'multi'}),['reference','export','pixal']);
+});
+
 for (const profile of ['game_asset_native', 'high_detail_native']) {
   test(`${profile} displays every configurable stage once`, async () => {
     const schema = JSON.parse(await readFile(new URL(`../native_workflows/${profile}.json`, import.meta.url), 'utf8'));
