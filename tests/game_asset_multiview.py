@@ -26,7 +26,7 @@ import native_game_profile as native
 from generation_profiles import GAME_MULTIVIEW_PROFILE, PIXAL_MULTIVIEW_PROFILE, ProfileStore, builtin_profiles
 from native_workflow_options import schema, settings, summary, validate_multiview_options
 
-MULTIVIEW_DEFAULTS = {'325': {'resolution':1024}, '327': {'input_res':1024,'final_res':1024,'proxy_points':4_000_000},
+MULTIVIEW_DEFAULTS = {'325': {'resolution':1024}, '327': {'input_res':768,'final_res':768,'proxy_points':4_000_000},
                       '358': {'view_resolution':768}, '364': {'view_resolution':768}}
 
 
@@ -115,16 +115,32 @@ class RecipeTests(unittest.TestCase):
     def test_qualification_hash_uses_effective_multi_recipe_and_refuses_previous_default_receipt(self):
         multi=settings('game_asset_native',view_mode='multi')
         self.assertEqual(native.multiview_recipe_sha256(),recipe_hash(multi))
-        self.assertEqual(native.multiview_recipe_sha256(),'70e9ad19d4f154a3ded6c0d9ae28739c8422ef0da183c43dbe0570dfca2323ef')
+        self.assertEqual(native.multiview_recipe_sha256(),'7f270c6cf90f19dd483cd3040bff2bb0be24bdc09acd9cd9ef33185729c33414')
         old_hash=recipe_hash(settings('game_asset_native',view_mode='single'))
         self.assertNotEqual(native.multiview_recipe_sha256(),old_hash)
         previous=complete_qualification();previous['recipe_sha256']=old_hash
         self.assertFalse(native.valid_multiview_qualification(previous))
-        old_multi=settings('game_asset_native',{'327':{'proxy_points':12_000_000}},view_mode='multi')
-        self.assertEqual(recipe_hash(old_multi),'76570229b401aa31f3b3938e9d43d55a2978b572c18e1e5db4560ddfddaa6229')
-        self.assertNotEqual(native.multiview_recipe_sha256(),recipe_hash(old_multi))
-        previous['recipe_sha256']=recipe_hash(old_multi)
-        self.assertFalse(native.valid_multiview_qualification(previous))
+        historical=(
+            ('76570229b401aa31f3b3938e9d43d55a2978b572c18e1e5db4560ddfddaa6229',12_000_000),
+            ('70e9ad19d4f154a3ded6c0d9ae28739c8422ef0da183c43dbe0570dfca2323ef',4_000_000),
+        )
+        for expected_hash,proxy in historical:
+            with self.subTest(historical_recipe=expected_hash):
+                old_multi=settings('game_asset_native',{'327':{'input_res':1024,'final_res':1024,'proxy_points':proxy}},
+                                   view_mode='multi')
+                self.assertEqual(recipe_hash(old_multi),expected_hash)
+                self.assertEqual(settings('game_asset_native',saved=old_multi,view_mode='multi'),old_multi)
+                self.assertEqual(settings('game_asset_native',{'327':{'input_res':768,'final_res':768,'proxy_points':4_000_000}},
+                                          saved=old_multi,view_mode='multi'),multi)
+                previous['recipe_sha256']=expected_hash
+                self.assertFalse(native.valid_multiview_qualification(previous))
+                with TemporaryDirectory() as directory:
+                    store=ProfileStore(Path(directory)/'profiles.json')
+                    saved=store.save(dict(name='Historical '+expected_hash[:8],settings={'preset':'game_asset_native',
+                        'multiview_only':True,'workflow_options':old_multi}))
+                    restored=next(p for p in ProfileStore(store.path).list() if p['id']==saved['id'])
+                    self.assertEqual(settings('game_asset_native',restored['settings']['workflow_options'],
+                                              view_mode='multi'),old_multi)
 
     def test_incomplete_or_inconsistent_qualification_never_activates_multiview(self):
         from types import SimpleNamespace

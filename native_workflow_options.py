@@ -12,7 +12,7 @@ RECIPES = Path(__file__).resolve().parent / 'native_workflows'
 PROFILE_IDS = ('game_asset_native', 'high_detail_native')
 GAME_MULTIVIEW_DEFAULTS = {
     '325': {'resolution': 1024},
-    '327': {'input_res': 1024, 'final_res': 1024, 'proxy_points': 4_000_000},
+    '327': {'input_res': 768, 'final_res': 768, 'proxy_points': 4_000_000},
     '358': {'view_resolution': 768},
     '364': {'view_resolution': 768},
 }
