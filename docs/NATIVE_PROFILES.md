@@ -12,7 +12,8 @@ Create opens with **High Detail** when its local geometry runtime is ready, with
 
 **Game Asset · Pixal3D Multi-view** is an additional **experimental** profile.
 It uses two to four matching images for Pixal3D geometry at 1024. Its distinct
-multi-view defaults use QuadDC at 1024 and WTiVo input/output grids at 1024,
+multi-view defaults use QuadDC at 1024, WTiVo input/output grids at 1024 and
+4,000,000 WTiVo proxy points,
 followed by Game Asset reduction, PEC UV and normal baking. UltraTex uses 768 px
 internal color and metallic/roughness views, baked to a 2K atlas. The triangle
 target remains 12,000 and texture token chunks remain 4096. Materials use the front image;
@@ -22,8 +23,9 @@ profile and changed values are rejected rather than ignored. **Save a copy**,
 **Reuse settings** and **Retry** retain multi-view mode, references and angles.
 The profile remains unavailable until its complete GPU combination is qualified;
 installed monoview components alone do not mark it ready. Compared with the
-single-image Game Asset defaults (1536 grids and 1024 px texture views), the
-smaller grids and views may soften geometry and texture detail. They do not
+single-image Game Asset defaults (1536 grids, 12,000,000 WTiVo proxy points and
+1024 px texture views), the smaller grids, fewer proxy samples and smaller views
+may soften geometry, surface closure and texture detail. They do not
 guarantee a VRAM ceiling or a successful run on every GPU. The single-image
 recipe, `game_d` and startup selection remain unchanged. Existing explicit
 settings in personal recipes and saved jobs take precedence over the new
@@ -90,7 +92,7 @@ For local diagnostics, `TRELLIS_PIXAL3D_TRACE=1` enables synchronized timings of
 
 This experimental combination is unavailable until a complete local GPU test of
 the current multi-view recipe has succeeded. The command uses the same distinct
-1024 QuadDC/WTiVo and 768 px UltraTex defaults as the builtin profile, not the
+1024 QuadDC/WTiVo grids, 4,000,000 proxy points and 768 px UltraTex defaults as the builtin profile, not the
 single-image recipe. Installing the monoview components does not qualify it. A local Desktop
 owner or Server administrator can run the following command from the installation
 folder in PowerShell, with two matching references and the installed components:

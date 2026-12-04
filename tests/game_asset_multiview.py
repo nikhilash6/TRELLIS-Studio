@@ -26,7 +26,7 @@ import native_game_profile as native
 from generation_profiles import GAME_MULTIVIEW_PROFILE, PIXAL_MULTIVIEW_PROFILE, ProfileStore, builtin_profiles
 from native_workflow_options import schema, settings, summary, validate_multiview_options
 
-MULTIVIEW_DEFAULTS = {'325': {'resolution':1024}, '327': {'input_res':1024,'final_res':1024},
+MULTIVIEW_DEFAULTS = {'325': {'resolution':1024}, '327': {'input_res':1024,'final_res':1024,'proxy_points':4_000_000},
                       '358': {'view_resolution':768}, '364': {'view_resolution':768}}
 
 
@@ -52,15 +52,17 @@ def complete_qualification():
 
 
 class RecipeTests(unittest.TestCase):
-    def test_multi_defaults_change_only_five_fields_and_leave_monoview_and_hd_intact(self):
+    def test_multi_defaults_change_only_six_fields_and_leave_monoview_and_hd_intact(self):
         mono=settings('game_asset_native')
         self.assertEqual(mono,settings('game_asset_native',view_mode='single'))
         self.assertEqual([mono['325']['resolution'],mono['327']['input_res'],mono['327']['final_res']], [1536]*3)
         self.assertEqual([mono['358']['view_resolution'],mono['364']['view_resolution']], [1024]*2)
+        self.assertEqual(mono['327']['proxy_points'],12_000_000)
         multi=settings('game_asset_native',view_mode='multi')
         expected=copy.deepcopy(mono)
         for stage,values in MULTIVIEW_DEFAULTS.items():expected[stage].update(values)
         self.assertEqual(multi,expected)
+        self.assertEqual(sum(mono[stage][name] != value for stage,fields in multi.items() for name,value in fields.items()),6)
         self.assertIs(multi['316']['value'],False)
         self.assertEqual(settings('game_asset_native',{'316':{'value':False}},view_mode='multi'),multi)
         self.assertEqual((multi['335']['target_tris'],multi['377']['texture_size'],multi['387']['token_chunk']),
@@ -95,6 +97,8 @@ class RecipeTests(unittest.TestCase):
         assert_multiview_defaults(self,partial)
         self.assertEqual(partial['335']['target_tris'],14000)
         self.assertEqual(settings('game_asset_native',saved=mono,view_mode='multi'),mono)
+        self.assertEqual(settings('game_asset_native',saved={'327':{'proxy_points':12_000_000}},
+                                  view_mode='multi')['327']['proxy_points'],12_000_000)
         with TemporaryDirectory() as directory:
             path=Path(directory)/'profiles.json';store=ProfileStore(path)
             new=store.save(dict(name='New multi defaults',settings={'preset':'game_asset_native','multiview_only':True,
@@ -111,9 +115,15 @@ class RecipeTests(unittest.TestCase):
     def test_qualification_hash_uses_effective_multi_recipe_and_refuses_previous_default_receipt(self):
         multi=settings('game_asset_native',view_mode='multi')
         self.assertEqual(native.multiview_recipe_sha256(),recipe_hash(multi))
+        self.assertEqual(native.multiview_recipe_sha256(),'70e9ad19d4f154a3ded6c0d9ae28739c8422ef0da183c43dbe0570dfca2323ef')
         old_hash=recipe_hash(settings('game_asset_native',view_mode='single'))
         self.assertNotEqual(native.multiview_recipe_sha256(),old_hash)
         previous=complete_qualification();previous['recipe_sha256']=old_hash
+        self.assertFalse(native.valid_multiview_qualification(previous))
+        old_multi=settings('game_asset_native',{'327':{'proxy_points':12_000_000}},view_mode='multi')
+        self.assertEqual(recipe_hash(old_multi),'76570229b401aa31f3b3938e9d43d55a2978b572c18e1e5db4560ddfddaa6229')
+        self.assertNotEqual(native.multiview_recipe_sha256(),recipe_hash(old_multi))
+        previous['recipe_sha256']=recipe_hash(old_multi)
         self.assertFalse(native.valid_multiview_qualification(previous))
 
     def test_incomplete_or_inconsistent_qualification_never_activates_multiview(self):
