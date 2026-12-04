@@ -20,7 +20,7 @@ OPERATION_ID = 'c' * 32
 TEST_TOKEN = 'generated-motion-fixture-key'
 TOOL_NAMES = {
     'list_generated_animations', 'get_generated_animation', 'generate_animation',
-    'cancel_animation_generation', 'add_generated_animation',
+    'cancel_animation_generation', 'add_generated_animation', 'save_model_animation',
 }
 
 
@@ -77,6 +77,8 @@ class MockAPI(BaseHTTPRequestHandler):
                 update.update(operation_id=OPERATION_ID,
                               status_url='/api/v1/animation-operations/' + OPERATION_ID)
             self.respond(202, update)
+        elif self.command == 'POST' and self.path == '/api/v1/models/' + MODEL_ID + '/my-animations/save-clip':
+            self.respond(201, {**motion, 'engine':'imported', 'origin':'imported', 'rig_bound':True})
         elif self.command == 'GET' and self.path in (
                 '/api/v1/animation-operations/' + OPERATION_ID, '/api/v1/jobs/' + MODEL_ID):
             self.respond(200, {'id': OPERATION_ID if '/animation-operations/' in self.path else MODEL_ID,
@@ -108,7 +110,7 @@ async def run():
     try:
         async with Client(params) as client:
             tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-            check('Five generated-motion tools discovered', TOOL_NAMES <= tools.keys())
+            check('Personal motion tools discovered', TOOL_NAMES <= tools.keys())
             check('Standard animation tools preserved', {'list_animations', 'add_animation', 'add_animations'} <= tools.keys())
             check('Read, write and cancellation annotations',
                   tools['list_generated_animations'].annotations.read_only_hint
@@ -149,6 +151,12 @@ async def run():
                       'body': {'name': 'New animation', 'prompt': 'Walk forward then stop', 'duration': 5.0, 'seed': 42},
                       'authorized': True})
 
+            saved=await client.call_tool('save_model_animation', {'model_id':MODEL_ID,
+                'selection':{'clip_index':0,'expected_name':'Walk','name':'Reusable walk'}})
+            check('Embedded clip save has Imported origin and uses its scoped model route',
+                  not saved.is_error and saved.structured_content['origin']=='imported'
+                  and MockAPI.calls[-1]['path']=='/api/v1/models/'+MODEL_ID+'/my-animations/save-clip'
+                  and MockAPI.calls[-1]['body']=={'clip_index':0,'expected_name':'Walk','name':'Reusable walk'})
             before = len(MockAPI.calls)
             for arguments in ({'recipe': {'prompt': 'Walk forward', 'duration': 5.1}},
                               {'recipe': {'prompt': 'Walk forward', 'seed': True}},

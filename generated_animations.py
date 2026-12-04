@@ -102,7 +102,8 @@ def record(folder):
     result={key:manifest.get(key) for key in ('name','prompt','duration','seed','fps','frames','created','clip_name','provenance','preview_root')}
     result['family']=manifest.get('family','humanoid')
     result['rig_bound']=bool(manifest.get('rig_signature') or manifest.get('engine')=='unimate')
-    result['engine']='unimate' if result['rig_bound'] else 'kimodo'
+    result['origin']='imported' if manifest.get('engine')=='imported' else 'generated'
+    result['engine']='imported' if result['origin']=='imported' else 'unimate' if result['rig_bound'] else 'kimodo'
     if manifest.get('source_model_id'):result['source_model_id']=manifest['source_model_id']
     result.update(id=folder.name,state=state.get('state','error'),stage=state.get('stage',''),progress=state.get('progress',0),
                   preview_url=f'/api/my-animations/{folder.name}/files/preview.glb' if state.get('state')=='done' and (folder/'preview.glb').is_file() else None)
