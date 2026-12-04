@@ -386,6 +386,8 @@ class QueueEdit(Contract):
 
 
 class JobRetry(Contract):
+    resume_from_checkpoint: bool | None = Field(default=None, strict=True,
+        description='Resume a verified native UV/material checkpoint without changing the saved recipe. Only priority may be supplied alongside true.')
     workflow_options: dict | None = Field(default=None, description='Advanced options keyed by stage for a standalone profile.')
     resolution: Literal[512, 1024, 1536] | None = None
     texture_size: Literal[1024, 2048, 4096] | None = None

@@ -214,7 +214,7 @@ Diagnostics report measured topology, UV presence/collapse, normals, textures, d
 3. Inspect the predicted skeleton against the model, including hands, feet, joints and proportions.
 4. Browse or search the animation cards on the left. Choose **2–5 seconds** and **Add to model**.
 5. Add more clips to that **same model and card**. Updating a clip preserves the others. Existing custom clips are retained.
-6. Select clips, play or pause and inspect the skeleton. In Desktop, use the motion workshop to trim or resample a clip, blend a loop, or choose in-place or root motion. Motion edits create a checkpoint and update prepared skinned LODs.
+6. Select clips, play or pause and inspect the skeleton. In Desktop or Server, use the motion workshop to trim or resample a clip, blend a loop, or choose in-place or root motion. Motion edits create a checkpoint and update prepared skinned LODs. Server saves through its private account queue without spending generation credits; the current model stays available until the edited set is published.
 
 The initial markers are editable guides, not automatic landmark detection. Manual placement supports upright humanoids in an A-pose or T-pose: frontal positions constrain the predicted skeleton **before skin weights are calculated**, while UniRig retains its predicted depth. Ambiguous skeleton mappings stop with an error rather than ignoring the markers. This step does not rebuild mesh anatomy or add a facial rig. Existing skins can still be retained through the API without new landmarks; editing an already skinned skeleton is a separate workflow.
 
