@@ -1,5 +1,6 @@
 import {button,dialog,el,field,input,select,action} from './workbench-ui.js?v=3.4.0';
 import {createPreparationPreview} from './preparation-preview.js?v=studio-timing';
+import {waitForMotionOperation} from './motion-operation.js?v=server-motion-workshop';
 
 export function canOrientModel(job) {
  const type=job?.settings?.asset_type;
@@ -72,6 +73,7 @@ export function createModelWorkbench({api,getJob,startJob,compare,labelAnimation
   return action(ui,submit,async()=>{
    const result=await api('/api/jobs/'+job.id+'/prepare/'+operation,{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify(readOptions())});
+   await waitForMotionOperation(api,result,message=>{ui.notice.textContent=message;});
    ui.close();
    await startJob(result.id);
   });

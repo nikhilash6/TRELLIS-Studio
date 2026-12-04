@@ -681,7 +681,7 @@ def animation_operation_path(identifier):
     return path
 
 
-def stage_animation_operation(source, record, request, revision, generated=False):
+def stage_animation_operation(source, record, request, revision, generated=False, motion=False):
     root = animation_operations_root()
     root.mkdir(parents=True, exist_ok=True)
     for entry in STUDIO.workspace.queue['items']:
@@ -705,10 +705,14 @@ def stage_animation_operation(source, record, request, revision, generated=False
         write_json(staged/'settings.json', settings)
         operation=dict(model_id=source.name, revision=revision,
                        name=record['metadata'].get('display_name') or record['settings']['name'])
+        if motion:
+            from studio_workspace import snapshot_bytes
+            operation.update(kind='motion_edit', checkpoint_bytes=snapshot_bytes(source))
         if generated:
             operation['generated_animation_id']=request['animation_id']
         write_json(staged/'operation.json', operation)
-        request_file = 'generated-animation-request.json' if generated else 'animation-request.json'
+        request_file = ('work-request.json' if motion else
+                        'generated-animation-request.json' if generated else 'animation-request.json')
         write_json(staged/request_file, dict(request, linked=True, defer_publish=True))
         write_json(staged/'status.json', dict(state='queued', stage='Waiting to update animations', progress=0,
                                              operation='animation'))

@@ -98,15 +98,31 @@ class Workspace:
 
 SNAPSHOT_FILES=('model.glb','model.blend','settings.json','metadata.json','result.json','physics.json','lod-manifest.json','motion-report.json','presentation.json')
 SNAPSHOT_DIRS=('LODs','Collisions','Presentation')
-def checkpoint(folder,label,operation='checkpoint'):
+def snapshot_bytes(folder):
+    folder=Path(folder)
+    return (sum((folder/name).stat().st_size for name in SNAPSHOT_FILES if (folder/name).is_file())
+            + sum(file.stat().st_size for name in SNAPSHOT_DIRS for file in (folder/name).rglob('*') if file.is_file()))
+
+def checkpoint(folder,label,operation='checkpoint',*,identifier=None):
     folder=Path(folder)
     if not (folder/'model.glb').is_file():raise ValueError('This model has no completed geometry.')
-    digest=hashlib.sha256((folder/'model.glb').read_bytes()).hexdigest();identifier=uuid.uuid4().hex;target=folder/'Revisions'/identifier;target.mkdir(parents=True)
-    for filename in SNAPSHOT_FILES:
-        if (folder/filename).is_file():shutil.copy2(folder/filename,target/filename)
-    for dirname in SNAPSHOT_DIRS:
-        if (folder/dirname).is_dir():shutil.copytree(folder/dirname,target/dirname)
-    entry=dict(id=identifier,label=name(label,100),operation=operation,created=time.time(),sha256=digest,bytes=sum(p.stat().st_size for p in target.rglob('*') if p.is_file()))
-    write(target/'revision.json',entry);return entry
+    digest=hashlib.sha256((folder/'model.glb').read_bytes()).hexdigest();identifier=identifier or uuid.uuid4().hex
+    if not ID.fullmatch(identifier):raise ValueError('Invalid checkpoint identifier.')
+    target=folder/'Revisions'/identifier
+    if target.exists():
+        entry=read(target/'revision.json',{})
+        if entry.get('sha256')!=digest:raise ValueError('The checkpoint no longer matches the original model.')
+        return entry
+    target.parent.mkdir(parents=True,exist_ok=True)
+    staged=target.parent/('.checkpoint-'+uuid.uuid4().hex);staged.mkdir()
+    try:
+        for filename in SNAPSHOT_FILES:
+            if (folder/filename).is_file():shutil.copy2(folder/filename,staged/filename)
+        for dirname in SNAPSHOT_DIRS:
+            if (folder/dirname).is_dir():shutil.copytree(folder/dirname,staged/dirname)
+        entry=dict(id=identifier,label=name(label,100),operation=operation,created=time.time(),sha256=digest,bytes=sum(p.stat().st_size for p in staged.rglob('*') if p.is_file()))
+        write(staged/'revision.json',entry);staged.rename(target);return entry
+    finally:
+        if staged.is_dir():shutil.rmtree(staged)
 def revisions(folder):
     return sorted([read(p) for p in (Path(folder)/'Revisions').glob('*/revision.json')],key=lambda r:r['created'],reverse=True)

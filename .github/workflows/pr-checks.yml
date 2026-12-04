@@ -53,6 +53,7 @@ jobs:
           python -m pip install --no-deps numpy==2.2.6 pillow==12.3.0 psutil==7.2.2
           python -B tests/native_high_detail.py
           python -B tests/orientation_copy.py
+          python -B tests/motion_operations.py
           python -B tests/worker_memory.py
           python -B tests/native_pixal_memory.py
           python -B tests/native_ultratex_memory.py
@@ -73,3 +74,4 @@ jobs:
           node --check web/standard-workflow-graph.js
           node --test tests/hologram_viewer.mjs tests/texture-projection-geometry.mjs tests/texture-projection-auto-align.mjs
           node --test tests/workflow_topology.mjs tests/workflow_game_stages.mjs tests/workflow_standard_stages.mjs tests/workflow_profile_catalog.mjs
+          node --test tests/motion_operation.mjs

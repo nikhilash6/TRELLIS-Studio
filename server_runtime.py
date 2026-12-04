@@ -23,7 +23,7 @@ from generation_timings import stopped_generation
 from pixal3d_runtime import VIEW_FILES
 from rig_refinement_api import KIND as RIG_REFINEMENT, RECIPE as RIG_REFINEMENT_RECIPE, SCRIPT as RIG_REFINEMENT_WORKER
 from server_store import StoreError
-from studio_workspace import ID, finishing_source, read, write
+from studio_workspace import ID, finishing_source, read, write, snapshot_bytes
 from workflow_previews import FILES as WORKFLOW_PREVIEW_FILES
 
 
@@ -77,6 +77,10 @@ def children(folder):
 
 
 def reserve_bytes(settings, script, folder):
+    if script == 'asset_work.py' and (folder/'operation.json').is_file():
+        operation = read(folder/'operation.json', {})
+        return (64 * MIB + 4 * (folder/'source.glb').stat().st_size
+                + 3 * tree_bytes(folder/'LODs') + operation.get('checkpoint_bytes', 0))
     if script == RIG_REFINEMENT_WORKER:
         inventory = read(folder / RIG_REFINEMENT_RECIPE)['inventory']
         files = inventory['files']
@@ -175,8 +179,9 @@ class PrivateStudio:
             return 'generated_animation_worker.py', None, settings
         if folder.parent == self.animation_operations:
             script = work.get('script')
-            if script not in ('animation_worker.py', 'generated_animation_worker.py'):
-                script = 'generated_animation_worker.py' if (folder/'generated-animation-request.json').is_file() else 'animation_worker.py'
+            if script not in ('animation_worker.py', 'generated_animation_worker.py', 'asset_work.py'):
+                script = ('asset_work.py' if (folder/'work-request.json').is_file() else
+                          'generated_animation_worker.py' if (folder/'generated-animation-request.json').is_file() else 'animation_worker.py')
             return script, None, settings
         if settings.get('source_kind') == 'refinish':
             return 'worker.py', finishing_source(folder, settings), settings
@@ -469,6 +474,10 @@ class ServerRuntime:
         if source is not None and (source.resolve() != source or not source.is_dir()):
             source = None
         marker = source/'animation-transaction.json' if source else None
+        if (source is not None and operation.get('kind') == 'motion_edit'
+                and not (source/'Revisions'/folder.name/'revision.json').is_file()):
+            over = over or (limit is not None and used + snapshot_bytes(source) + 4096
+                            + max(0, user['storage_reserved_bytes'] - row['reserve_bytes']) > limit)
         committed = (source and not marker.is_file()
                      and read(source/'status.json', {}).get('last_animation_operation') == folder.name)
         terminal = state.get('state')
