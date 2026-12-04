@@ -60,6 +60,7 @@ $taskRequired+=@('texture_projection.py','baked_game_copy.py','game_bake_blender
     'model_finishing_worker.py','web/texture-projection.js','web/texture-projection-geometry.js',
     'web/texture-projection-auto-align.js','web/texture-projection.css',('docs/RELEASE_'+$taskPackage.version+'.md'))
 $taskRequired+=@('web/game-copy-regions.js','web/reduction-region-preview.js')
+$taskRequired+=@('web/motion-operation.js')
 $taskRequired+=@('wtivo_runtime.py','docs/WTIVO.md','master_mesh.py','master_mesh_blender.py','web/hd-master-finishing.js')
 $taskRequired+=@('hi3d_runtime.py','hi3d_worker.py','hi3d_attention.py','docs/HI3D.md',
     'installer/install_hi3d.py','installer/hi3d-manifest.json','installer/requirements-hi3d.txt',
@@ -68,13 +69,14 @@ $taskRequired+=@('multiview_texture_runtime.py','multiview_texture_views.py','mu
     'installer/install_multiview_texture.py','installer/multiview-texture-manifest.json',
     'installer/requirements-multiview-texture.txt','licenses/Stable-Diffusion-2.1-OpenRAIL++-M.txt')
 $taskRequired+=@('web/material-preview.js','web/profile-history.js','web/face-lineage.js','web/workflow-timings.js','generation_timings.py')
+$taskRequired+=@('web/create-guide.js')
 $taskRequired+=@('installer/install_topos.py','installer/requirements-topos.txt','installer/pixal3d-manifest.json',
     'face_refine_api.py','face_refine_engine.py','face_refine_geometry.py','face_refine_transfer.py','face_refine_worker.py',
     'face_projection.py','web/face-refine.js','web/face-relief-preview.js','web/face-crop.js','web/face-refine.css','docs/FACE_REFINEMENT.md')
 $taskRequired+=@('studio_release.py','web/release-notification.css','web/release-notification.js')
 $taskRequired+=@('rig_refinement.py','rig_refinement_api.py','rig_refinement_worker.py',
     'web/rig-refinement.js','web/rig-refinement-viewer.js','web/rig-refinement.css')
-$taskRequired+=@('native_high_detail.py','native_high_detail_quant.py','native_high_detail_portable.py',
+$taskRequired+=@('native_high_detail.py','native_recovery.py','native_high_detail_quant.py','native_high_detail_portable.py',
     'native_workflow_options.py','native_workflows/high_detail_native.json','native_workflows/game_asset_native.json',
     'native_workflows/CITY96-APACHE-2.0.txt','docs/NATIVE_PROFILES.md')
 $taskRequired+=@('native_pixal3d.py','native_pixal_layers.py','native_pixal_prepare.py','native_game_asset.py',

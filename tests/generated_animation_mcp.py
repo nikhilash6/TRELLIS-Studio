@@ -110,7 +110,7 @@ async def run():
     try:
         async with Client(params) as client:
             tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-            check('Five generated-motion tools discovered', TOOL_NAMES <= tools.keys())
+            check('Personal motion tools discovered', TOOL_NAMES <= tools.keys())
             check('Standard animation tools preserved', {'list_animations', 'add_animation', 'add_animations'} <= tools.keys())
             check('Read, write and cancellation annotations',
                   tools['list_generated_animations'].annotations.read_only_hint

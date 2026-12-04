@@ -223,9 +223,14 @@ async def update_queue_task(job_id:Identifier,priority:int|None=None,retry:bool=
 
 @tool()
 async def retry_job(job_id: Identifier, changes: JobRetry | None = None) -> dict[str, Any]:
-    """Queue a linked retry of a failed or cancelled job with optional corrections. Keeps the reference and seed. Poll get_model."""
+    """Queue a linked retry of a failed or cancelled job. Use get_job_recovery, then changes.resume_from_checkpoint=true to resume saved UV/material work with the unchanged recipe. Otherwise supply optional corrections. Poll get_model."""
     body = changes.model_dump(exclude_none=True) if changes is not None else {}
     return await api('POST', f'/queue/{job_id}/retry', body)
+
+@tool(read=True)
+async def get_job_recovery(job_id: Identifier) -> dict[str, Any]:
+    """Inspect an interrupted job for a verified native UV/material restart point. Does not start a calculation."""
+    return await api('GET', f'/queue/{job_id}/recovery')
 
 @tool(destructive=True)
 async def cancel_job(job_id:Identifier)->dict[str,Any]:
