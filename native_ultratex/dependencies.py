@@ -26,7 +26,7 @@ def geometry_paths(root):
     # gives support-deps priority, which is where the pinned SciPy lives.
     split = (root / GEOMETRY / 'support-deps', root / GEOMETRY / 'deps')
     for paths in (merged, split):
-        if all(path in configured and path.is_dir() for path in paths):
+        if all(path.resolve() in configured and path.is_dir() for path in paths):
             return paths
     return ()
 
