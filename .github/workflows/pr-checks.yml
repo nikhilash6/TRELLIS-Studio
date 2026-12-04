@@ -52,6 +52,7 @@ jobs:
       - name: Test model orientation and runtime memory handoffs on CPU
         run: |
           python -m pip install --no-deps numpy==2.2.6 pillow==12.3.0 psutil==7.2.2 trimesh==4.12.2 scipy==1.17.1
+          python -m pip install --no-deps pydantic==2.14.1 pydantic_core==2.50.1 annotated-types==0.8.0 typing-inspection==0.4.4 typing_extensions==4.16.0
           python -B tests/native_high_detail.py
           TRELLIS_RECOVERY_UNIT_ONLY=1 python -B tests/native_recovery.py
           python -B tests/orientation_copy.py
