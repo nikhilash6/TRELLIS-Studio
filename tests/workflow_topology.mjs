@@ -92,6 +92,9 @@ test('High Detail distinguishes Pixal3D input processing from shape generation i
 
 test('UltraTex UV progress and saved timings stay on High Detail node 25', () => {
   const settings = {workflow_id: 'high_detail_native', view_mode: 'multi', texture_method: 'ultratex'};
+  for (const stage of ['Restoring the saved mesh and UV atlas', 'Unwrapping the mesh for UltraTex · saved mesh']) {
+    assert.equal(runningNode({state: 'running', settings, progress: 90, stage}), '25');
+  }
   const uvStage = 'Unwrapping the mesh for UltraTex';
   const stages = ['Computing charts', 'Packing charts', 'Building output meshes'];
   for (const [index, stage] of stages.entries()) {

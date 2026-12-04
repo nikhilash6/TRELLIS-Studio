@@ -18,6 +18,17 @@ High Detail saves small images of the first repaired surface, the refined surfac
 
 During UV preparation, the stage label also reports xatlas **Computing charts**, **Packing charts** and **Building output meshes**, with the native counter for each phase. Overall progress stays at 90% until the UV work completes; the phase counter is not an estimate of remaining time.
 
+For new opaque High Detail jobs using UltraTex and a UV atlas, Studio saves a
+verified private restart point before UV processing and a completed UV donor
+before materials. After failure or cancellation, open **Queue → Edit and retry**
+and choose **Resume UV and materials** or **Resume materials** when available.
+Recovery creates a linked attempt with the original references, seeds, height and
+recipe; only priority can change. Pre-UV recovery restarts chart calculation and
+does not resume inside xatlas. It loads no GGUF/DINO generation models. Other
+workflows and historical jobs without a checkpoint retain full retry and explain
+why recovery is unavailable. Checkpoints count toward Server disk quota, follow
+the existing generation credit rules and are removed after successful output.
+
 New native generations retain small geometry measurements at existing CPU handoffs. **Model diagnostics → Geometry through generation** compares triangle counts and the smallest-to-largest extent ratio without retaining additional meshes. The downloadable diagnostic report includes these measurements and a limited generation context, excluding names, paths, prompts and logs. A very thin measured surface is an informational finding: it can be intentional and does not prevent export. Older models only have their final geometry measurements. These checks do not identify a generation defect's cause or certify visual quality.
 
 Use **Save a copy** to name your own **Game Asset** or **High Detail** recipe. It stores the geometry engine and workflow settings. The reference image, model name, height and seeds belong to each generation. Select the saved recipe to restore its settings, or choose **Edit this profile** to update it. Existing jobs retain the recipe they used.

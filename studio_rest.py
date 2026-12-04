@@ -413,6 +413,11 @@ def install(app,g):
     @router.patch('/queue/{identifier}',tags=['Generation'],summary='Change queue priority' if server_mode else 'Change priority or retry a failed/cancelled task in place')
     async def queue_edit(identifier:Identifier,data:QueueEdit):return await legacy('PATCH',f'/api/queue/{identifier}',data.model_dump(exclude_none=True))
 
+    @router.get('/queue/{identifier}/recovery', tags=['Generation'],
+                summary='Inspect a failed native generation for a verified UV/material restart point')
+    async def recovery_options(identifier: Identifier):
+        return await legacy('GET', f'/api/queue/{identifier}/recovery')
+
     @router.post('/queue/{identifier}/retry', tags=['Generation'], status_code=202,
                  response_model=JobRetryAccepted, summary='Queue a corrected attempt of a failed or cancelled job')
     async def retry_job(identifier: Identifier, data: JobRetry):

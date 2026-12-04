@@ -539,6 +539,8 @@
 # Standalone generation workflows. Runtime components and weights are local.
 !/native_workflow_options.py
 !/native_high_detail.py
+!/native_recovery.py
+!/tests/native_recovery.py
 !/native_high_detail_quant.py
 !/native_high_detail_portable.py
 !/native_pixal3d.py

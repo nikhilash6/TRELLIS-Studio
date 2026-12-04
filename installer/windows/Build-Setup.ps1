@@ -73,7 +73,7 @@ $taskRequired+=@('installer/install_topos.py','installer/requirements-topos.txt'
 $taskRequired+=@('studio_release.py','web/release-notification.css','web/release-notification.js')
 $taskRequired+=@('rig_refinement.py','rig_refinement_api.py','rig_refinement_worker.py',
     'web/rig-refinement.js','web/rig-refinement-viewer.js','web/rig-refinement.css')
-$taskRequired+=@('native_high_detail.py','native_high_detail_quant.py','native_high_detail_portable.py',
+$taskRequired+=@('native_high_detail.py','native_recovery.py','native_high_detail_quant.py','native_high_detail_portable.py',
     'native_workflow_options.py','native_workflows/high_detail_native.json','native_workflows/game_asset_native.json',
     'native_workflows/CITY96-APACHE-2.0.txt','docs/NATIVE_PROFILES.md')
 $taskRequired+=@('native_pixal3d.py','native_pixal_layers.py','native_pixal_prepare.py','native_game_asset.py',
