@@ -817,6 +817,7 @@ def _resume_uv_donor(destination, work, stages, runtime, progress, started):
 
 
 def _run_stages(ref, destination, work, stages, runtime, progress, started, *, pixal_multiview=None):
+    from generation_geometry import record as record_geometry
     from workflow_previews import (BASE_COLOR_FILE, FIRST_REPAIR_FILE, REFINED_SURFACE_FILE, UV_CHECKER_FILE,
                                    baked_color_atlas, decoded_surface, save_preview, uv_checker)
 
@@ -852,12 +853,14 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
             raw = _generate(torch, pipeline, reference, stages['17'], progress)
         first = _repair(torch, raw, stages['41'], stages['11'], stages['14'], progress, start=43, pass_name='first pass')
         del raw
+        record_geometry(work, 'first_repair', first.vertices, first.faces, frame='stage_local')
         save_preview(work, FIRST_REPAIR_FILE, decoded_surface, first.vertices, first.faces)
         progress('Refining the TRELLIS.2 mesh', 56)
         refined = _refine(torch, pipeline, reference, first, stages['20'])
         del first
         surface = _repair(torch, refined, stages['42'], stages['22'], stages['23'], progress, start=72, pass_name='second pass')
         del refined
+        record_geometry(work, 'refined_surface', surface.vertices, surface.faces, frame='stage_local')
         if (work / '.capture-native-geometry').is_file():
             from pixal3d_worker import save_geometry_checkpoint
 
@@ -883,10 +886,12 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
 
 def _publish_donor(textured, destination, work, stages, progress, started, provenance):
     import trimesh
+    from generation_geometry import record as record_geometry
     from workflow_previews import (BASE_COLOR_FILE, UV_CHECKER_FILE, baked_color_atlas, save_preview, uv_checker)
     material = stages['25']
     use_ultratex = material['texture_method'] == 'ultratex'
 
+    record_geometry(work, 'textured', textured.vertices, textured.faces, frame='gltf_y_up')
     progress('Packaging the mesh and its UV atlas', 92 if use_ultratex else 97)
     if (uvs := getattr(textured.visual, 'uv', None)) is not None:
         save_preview(work, UV_CHECKER_FILE, uv_checker, textured.vertices, textured.faces, uvs)

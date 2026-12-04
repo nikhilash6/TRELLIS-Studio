@@ -279,7 +279,7 @@ def install(app,g):
 
     @router.get('/models/{identifier}/files/{filename}',tags=['Models'],summary='Download a model, source image or recipe')
     async def files(identifier: Identifier, filename: Literal[
-        'model.glb', 'model.stl', 'settings.json', 'result.json', 'print-report.json',
+        'model.glb', 'model.stl', 'settings.json', 'result.json', 'print-report.json', 'geometry-stages.json',
         'input.png', 'input-left.png', 'input-back.png', 'input-right.png',
         'prepared.png', 'prepared-left.png', 'prepared-back.png', 'prepared-right.png', 'conditioning.png',
         *WORKFLOW_PREVIEW_FILES,

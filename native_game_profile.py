@@ -92,6 +92,7 @@ def texture_mesh(source, image, mask, output, work, progress=None, *, options=No
 
 
 def run_profile(image_path, output_path, job_dir, options=None, progress=None):
+    from generation_geometry import record as record_geometry
     from native_workflow_options import geometry_backend, settings
     import numpy as np
 
@@ -110,6 +111,7 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None):
             backend=backend, job_dir=scratch, texture_mask=mask,
         )
         geometry_triangles = len(faces)
+        record_geometry(work, 'decoded', vertices, faces, frame='gltf_y_up')
         raw_mesh = scratch / 'decoded.npz'
         np.savez(raw_mesh, vertices=vertices, faces=faces)
         del vertices, faces
