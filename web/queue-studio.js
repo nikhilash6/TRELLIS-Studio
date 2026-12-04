@@ -373,6 +373,7 @@ export function createQueueStudio({api, refresh, canViewGraph, viewJobGraph, get
   }
 
   async function editRetry(item) {
+    retry.body.dataset.recoveryFor = item.id;
     const saved = item.settings;
     if (saved.workflow_id) {
       const multiview = saved.view_mode === 'multi' && Boolean(nativeMultiviewProfile(saved.workflow_id));
@@ -396,6 +397,30 @@ export function createQueueStudio({api, refresh, canViewGraph, viewJobGraph, get
       retryActions(item, () => height.reportValidity() && editor?.validate()
         ? {height_m: height.valueAsNumber, priority: Number(priority.value), workflow_options: editor.read()} : null,
       !unavailable);
+      try {
+        const recovery = await api('/api/queue/' + item.id + '/recovery');
+        if (retry.body.dataset.recoveryFor !== item.id) return;
+        if (recovery.available) {
+          retry.body.prepend(el('p', 'hint',
+            recovery.stage === 'uv_ready'
+              ? 'Resume reuses the saved mesh and UV atlas and reruns materials. The original height, recipe and references are preserved; edits here apply only to Add retry to queue.'
+              : 'Resume skips completed geometry and restarts UV calculation from the saved mesh. The original height, recipe and references are preserved; edits here apply only to Add retry to queue.'));
+          const resume = button(recovery.label, 'rotate', 'secondary');
+          resume.disabled = unavailable;
+          resume.onclick = () => action(retry, resume, async () => {
+            const result = await api('/api/queue/' + item.id + '/retry', json('POST', {
+              resume_from_checkpoint: true, priority: Number(priority.value),
+            }));
+            retry.close();
+            ui.notice.textContent = result.paused ? 'Recovery queued. Resume the queue to start it.' : 'Recovery queued.';
+            await poll();
+            await refresh();
+          });
+          retry.foot.append(resume);
+        } else retry.body.append(el('p', 'hint', recovery.reason));
+      } catch {
+        retry.body.append(el('p', 'hint', 'Checkpoint recovery could not be checked. The full retry remains available.'));
+      }
       return;
     }
     const pixal = saved.engine === 'pixal3d';

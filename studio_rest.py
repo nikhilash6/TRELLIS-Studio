@@ -279,7 +279,7 @@ def install(app,g):
 
     @router.get('/models/{identifier}/files/{filename}',tags=['Models'],summary='Download a model, source image or recipe')
     async def files(identifier: Identifier, filename: Literal[
-        'model.glb', 'model.stl', 'settings.json', 'result.json', 'print-report.json',
+        'model.glb', 'model.stl', 'settings.json', 'result.json', 'print-report.json', 'geometry-stages.json',
         'input.png', 'input-left.png', 'input-back.png', 'input-right.png',
         'prepared.png', 'prepared-left.png', 'prepared-back.png', 'prepared-right.png', 'conditioning.png',
         *WORKFLOW_PREVIEW_FILES,
@@ -392,8 +392,8 @@ def install(app,g):
     async def animation_copy(identifier: Identifier, data: AnimationBatch):
         return accepted(await legacy('POST', f'/api/jobs/{identifier}/animation-copy', data.model_dump()))
 
-    @router.post('/models/{identifier}/motion-edits',tags=['Animation'],status_code=202,response_model=JobAccepted,summary='Edit a clip loop, duration or root motion with automatic checkpoint',include_in_schema=not server_mode)
-    async def motion(identifier:Identifier,data:Motion):return accepted(await legacy('POST',f'/api/jobs/{identifier}/prepare/motion',data.model_dump()))
+    @router.post('/models/{identifier}/motion-edits',tags=['Animation'],status_code=202,response_model=AnimationAccepted,summary='Edit a clip loop, duration or root motion with automatic checkpoint')
+    async def motion(identifier:Identifier,data:Motion):return animation_accepted(await legacy('POST',f'/api/jobs/{identifier}/prepare/motion',data.model_dump()))
 
     @router.get('/models/{identifier}/history',tags=['History'])
     async def history(identifier:Identifier):return await legacy('GET',f'/api/jobs/{identifier}/history')
@@ -412,6 +412,11 @@ def install(app,g):
 
     @router.patch('/queue/{identifier}',tags=['Generation'],summary='Change queue priority' if server_mode else 'Change priority or retry a failed/cancelled task in place')
     async def queue_edit(identifier:Identifier,data:QueueEdit):return await legacy('PATCH',f'/api/queue/{identifier}',data.model_dump(exclude_none=True))
+
+    @router.get('/queue/{identifier}/recovery', tags=['Generation'],
+                summary='Inspect a failed native generation for a verified UV/material restart point')
+    async def recovery_options(identifier: Identifier):
+        return await legacy('GET', f'/api/queue/{identifier}/recovery')
 
     @router.post('/queue/{identifier}/retry', tags=['Generation'], status_code=202,
                  response_model=JobRetryAccepted, summary='Queue a corrected attempt of a failed or cancelled job')

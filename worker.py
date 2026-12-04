@@ -649,6 +649,10 @@ def generate_standalone_workflow():
         raise ValueError('The original workflow image is missing.')
 
     pipeline_inputs = {}
+    if settings.get('native_resume'):
+        if profile_id != 'high_detail_native':
+            raise ValueError('This native workflow does not support UV checkpoint recovery.')
+        pipeline_inputs['resume'] = True
     result_seed = summary['seed']
     if settings.get('view_mode') == 'multi':
         if profile_id not in STANDALONE_PROFILES or summary['geometry_backend'] != 'pixal3d':
@@ -706,6 +710,8 @@ def generate_standalone_workflow():
                   texture_size=summary['texture_size'], texture_method=summary['texture_method'],
                   seconds=round(time.time() - started, 1))
     status('done', 'Model ready', 100, result=result)
+    from native_recovery import clear_completed
+    clear_completed(JOB)
 
 
 def main():

@@ -127,6 +127,7 @@ def texture_mesh(source, image, mask, output, work, progress=None, *, options=No
 
 
 def run_profile(image_path, output_path, job_dir, options=None, progress=None, *, pixal_multiview=None):
+    from generation_geometry import record as record_geometry
     from native_workflow_options import geometry_backend, settings
     import numpy as np
 
@@ -155,6 +156,7 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
             progress('Preparing the UltraTex front reference mask', 52)
             prepare_texture_mask(reference, mask)
         geometry_triangles = len(faces)
+        record_geometry(work, 'decoded', vertices, faces, frame='gltf_y_up')
         raw_mesh = scratch / 'decoded.npz'
         np.savez(raw_mesh, vertices=vertices, faces=faces)
         del vertices, faces

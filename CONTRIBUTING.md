@@ -2,6 +2,8 @@
 
 Please follow the [Code of Conduct](CODE_OF_CONDUCT.md) when participating in the project.
 
+For generation quality or performance comparisons, use the [product qualification protocol](docs/PRODUCT_QUALIFICATION.md). It covers common inputs, visual review, timings, memory, failure recovery and Desktop/Server checks. `benchmark_assets.py` summarizes saved diagnostics without ranking artistic quality or changing an asset.
+
 ## Report an issue
 
 Check the existing GitHub issues before opening a new one. Include your Studio version,

@@ -33,6 +33,8 @@
 !/normal_bake_blender.py
 !/normal_glb.py
 !/generation_profiles.py
+!/benchmark_assets.py
+!/generation_geometry.py
 !/workflow_previews.py
 !/figure_master_repair.py
 !/collection_preview.py
@@ -113,6 +115,9 @@
 !/tests/
 /tests/*
 !/tests/_support.py
+!/tests/motion_operations.py
+!/tests/motion_operations_server.py
+!/tests/motion_operation.mjs
 !/tests/pixal3d_sampling.py
 !/tests/worker_memory.py
 !/tests/pixal3d_generation.py
@@ -171,6 +176,7 @@
 !/integrations/
 !/unity/
 /web/*
+!/web/motion-operation.js
 !/web/texture-projection.js
 !/web/texture-projection-geometry.js
 !/web/texture-projection-auto-align.js
@@ -217,6 +223,8 @@
 !/web/presentation-studio.js
 !/web/print-copy.js
 !/web/profiles.js
+!/web/create-guide.js
+!/tests/create_guide.mjs
 !/web/queue-studio.js
 !/web/studio-panels.css
 !/web/studio-tools.css
@@ -538,6 +546,8 @@
 # Standalone generation workflows. Runtime components and weights are local.
 !/native_workflow_options.py
 !/native_high_detail.py
+!/native_recovery.py
+!/tests/native_recovery.py
 !/native_high_detail_quant.py
 !/native_high_detail_portable.py
 !/native_pixal3d.py
@@ -553,6 +563,8 @@
 !/tests/game_asset_multiview.py
 !/tests/game_asset_multiview_mcp.py
 !/tests/native_high_detail.py
+!/tests/asset_benchmark.py
+!/tests/generation_geometry.py
 !/tests/native_ultratex_memory.py
 !/tests/import_worker_status.py
 !/tests/native_game_geometry.py
@@ -589,6 +601,7 @@
 !/native_workflows/high_detail_native.json
 !/native_workflows/CITY96-APACHE-2.0.txt
 !/docs/NATIVE_PROFILES.md
+!/docs/PRODUCT_QUALIFICATION.md
 !/docs/RELEASE_3.14.1-preview.2.md
 !/docs/RELEASE_3.14.1-preview.3.md
 !/docs/RELEASE_3.15.0.md
