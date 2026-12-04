@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import {button,dialog,el,field,input} from './workbench-ui.js?v=3.4.0';
 import {createPreparationPreview} from './preparation-preview.js?v=sculpt-workshop';
-import {createSculptGeometry} from './sculpt-geometry.js?v=sculpt-workshop';
+import {createSculptGeometryAsync,SCULPT_MAX_VERTICES} from './sculpt-geometry.js?v=sculpt-hd-1';
+import {createSculptRaycast} from './sculpt-raycast.js?v=sculpt-hd-1';
+import {createSculptTangents} from './sculpt-tangents.js?v=sculpt-hd-1';
+import {queueSculptUpload as upload} from './sculpt-upload.js?v=sculpt-hd-1';
 import {icon} from './card-menu.js?v=3.4.0';
 
 const endpoint=id=>`/api/v1/models/${encodeURIComponent(id)}/sculpt`;
@@ -15,8 +18,8 @@ const tools=[
 ];
 
 export function createSculptWorkshop({api,startJob,onSaved}){
- const ui=dialog('sculptWorkshop','Sculpt workshop','Prepare',
-  'Refine a static model with local brushes, then save a separate sculpted copy.','sculpt-dialog');
+ const ui=dialog('sculptWorkshop','Sculpt workshop','Shape editor',
+  'Refine the silhouette. Smooth the details. Save your own version.','sculpt-dialog');
  const expand=button('Expand','expand','sculpt-window-button');
  expand.setAttribute('aria-label','Expand workshop');expand.setAttribute('aria-pressed','false');
  const closeButton=ui.element.querySelector('.dialog-x');closeButton.before(expand);
@@ -34,14 +37,16 @@ export function createSculptWorkshop({api,startJob,onSaved}){
 
  function changed(s){
   if(!s.mesh||!s.editor)return;
-  s.mesh.geometry.getAttribute('position').needsUpdate=true;
+  const faces=s.editor.updatedFaces();
+  s.picking?.refit(faces);
+  upload(s.mesh.geometry.getAttribute('position'),s.editor.updatedVertices());
   const normals=s.editor.computeNormals(),normal=s.mesh.geometry.getAttribute('normal');
-  if(normal?.array===normals)normal.needsUpdate=true;
+  if(normal?.array===normals)upload(normal,s.editor.updatedNormalVertices());
   else s.mesh.geometry.setAttribute('normal',new THREE.BufferAttribute(normals,3));
-  if(s.mesh.geometry.index&&s.mesh.geometry.getAttribute('uv')&&s.mesh.geometry.getAttribute('tangent')){
-   s.mesh.geometry.computeTangents();s.mesh.geometry.getAttribute('tangent').needsUpdate=true;
+  if(s.tangents){
+   const attribute=s.mesh.geometry.getAttribute('tangent');
+   upload(attribute,s.tangents.update(normals,attribute.array,faces,s.editor.updatedNormalVertices()));
   }
-  s.mesh.geometry.computeBoundingBox();s.mesh.geometry.computeBoundingSphere();
   refresh(s);
  }
  function finishStroke(s,cancel=false){
@@ -56,7 +61,7 @@ export function createSculptWorkshop({api,startJob,onSaved}){
  function release(s){
   finishStroke(s,true);s.controller.abort();if(s.frame)cancelAnimationFrame(s.frame);
   if(s.mesh&&s.originalMaterial)s.mesh.material=s.originalMaterial;
-  s.clay?.dispose();s.editor?.dispose();s.preview?.dispose();
+  s.clay?.dispose();s.picking?.dispose();s.editor?.dispose();s.preview?.dispose();
  }
  ui.element.addEventListener('close',()=>{if(!ui.element.open&&session){const old=session;session=null;release(old);ui.body.replaceChildren();ui.foot.replaceChildren();}});
 
@@ -91,11 +96,12 @@ export function createSculptWorkshop({api,startJob,onSaved}){
   const canvas=s.preview.canvas,box=canvas.getBoundingClientRect();
   s.ray.setFromCamera(new THREE.Vector2((position.x-box.left)/box.width*2-1,-(position.y-box.top)/box.height*2+1),s.preview.camera);
   s.mesh.updateWorldMatrix(true,false);
-  const intersection=s.ray.intersectObject(s.mesh,false)[0];
+  const inverse=new THREE.Matrix4().copy(s.mesh.matrixWorld).invert(),local=s.ray.ray.clone().applyMatrix4(inverse);
+  const intersection=s.picking.intersect(local.origin.toArray(),local.direction.toArray(),{backfaces:s.mesh.material.side===THREE.DoubleSide});
   if(!intersection)return null;
-  const point=s.mesh.worldToLocal(intersection.point.clone());
+  const point=new THREE.Vector3(...intersection.point),worldPoint=s.mesh.localToWorld(point.clone());
   const camera=s.mesh.worldToLocal(s.preview.camera.getWorldPosition(new THREE.Vector3()));
-  return {point:point.toArray(),viewDirection:camera.sub(point).normalize().toArray(),worldPoint:intersection.point};
+  return {point:point.toArray(),viewDirection:camera.sub(point).normalize().toArray(),worldPoint};
  }
  function showRing(s,hit){
   if(!hit||s.tool==='orbit'||s.pending){s.ring.hidden=true;return;}
@@ -112,19 +118,22 @@ export function createSculptWorkshop({api,startJob,onSaved}){
  }
  function applyPoint(s,position){
   if(!s.stroke||s.pending)return;
-  let hit=localHit(s,position),sample;
+  let hit,sample;
   if(s.tool==='grab'){
+   const box=s.preview.canvas.getBoundingClientRect();
+   s.ray.setFromCamera(new THREE.Vector2((position.x-box.left)/box.width*2-1,-(position.y-box.top)/box.height*2+1),s.preview.camera);
    const world=s.ray.ray.intersectPlane(s.stroke.plane,new THREE.Vector3());
    if(!world)return;
    const point=s.mesh.worldToLocal(world.clone());
    sample={point:point.toArray(),viewDirection:s.stroke.viewDirection,
     displacement:point.sub(s.stroke.start).toArray()};
-  }else if(hit)sample={point:hit.point,viewDirection:hit.viewDirection};
+  }else{hit=localHit(s,position);if(hit)sample={point:hit.point,viewDirection:hit.viewDirection};}
   if(!sample)return;
   try{
    const result=s.editor.stroke(sample);
    if(result.changed)changed(s);
    if(result.clampedVertices)ui.notice.textContent='The displacement limit was reached in part of this brush stroke.';
+   else if(result.surfaceScale<1)ui.notice.textContent='The brush was softened to protect the surface. Use smaller, lighter strokes in this area.';
    showRing(s,hit);
   }catch(error){finishStroke(s,true);ui.notice.textContent=error.message||'This stroke could not be applied. Try a smaller brush.';}
  }
@@ -155,7 +164,10 @@ export function createSculptWorkshop({api,startJob,onSaved}){
     if(event.pointerId!==s.stroke.pointerId)return;
     s.point=position;
     if(!s.frame)s.frame=requestAnimationFrame(()=>{s.frame=0;const next=s.point;s.point=null;if(current(s)&&next)applyPoint(s,next);});
-   }else showRing(s,localHit(s,position));
+   }else{
+    s.hoverPoint=position;
+    if(!s.frame)s.frame=requestAnimationFrame(()=>{s.frame=0;const next=s.hoverPoint;s.hoverPoint=null;if(current(s)&&next)showRing(s,localHit(s,next));});
+   }
   },{signal});
   canvas.addEventListener('pointerup',event=>{
    if(s.stroke?.pointerId!==event.pointerId)return;
@@ -184,7 +196,7 @@ export function createSculptWorkshop({api,startJob,onSaved}){
   const main=el('div','sculpt-main');s.viewport=el('div','sculpt-viewport');
   s.loading=el('div','sculpt-loading','Checking model compatibility…');s.loading.setAttribute('role','status');
   s.ring=el('div','sculpt-brush-outline');s.ring.hidden=true;s.ring.setAttribute('aria-hidden','true');
-  s.viewLabel=el('span','sculpt-view-label','Clay');s.viewport.append(s.loading,s.ring,s.viewLabel,el('span','sculpt-preview-badge','Preview · static model'));
+  s.viewLabel=el('span','sculpt-view-label','Clay');s.viewport.append(s.loading,s.ring,s.viewLabel,el('span','sculpt-preview-badge','Local sculpt · source protected'),toolbar);
   const panel=el('aside','sculpt-settings');panel.setAttribute('aria-label','Brush and view settings');
   panel.append(el('h3','sculpt-section-label','Active tool'));
   const activeBrush=el('div','sculpt-active-brush');s.activeBrushIcon=el('span','sculpt-active-brush-icon');s.activeBrushName=el('strong');
@@ -207,20 +219,26 @@ export function createSculptWorkshop({api,startJob,onSaved}){
   const modelSummary=el('div','sculpt-model-summary');modelSummary.append(el('strong','sculpt-source-name',modelName(base)));
   s.count=el('p','sculpt-hint');s.limit=el('p','sculpt-hint');modelSummary.append(s.count);
   const limits=el('details','sculpt-model-details');limits.append(el('summary','','Compatibility & limits'),s.limit,
-   el('p','sculpt-hint','Static, single-mesh models only. For a heavier model, create a lighter Game Copy first.'));
+   el('p','sculpt-hint','Static, single-mesh models only. Geometry, UV seams and materials stay together. Topology changes are not supported.'));
   panel.append(modelSummary,limits);
   main.append(s.viewport,panel);
   const status=el('div','sculpt-status');s.changeState=el('span');s.changeState.setAttribute('role','status');s.displacement=el('span');status.append(s.changeState,s.displacement);
   const gestures=el('p','sculpt-gestures','Orbit is safe by default. With a brush selected: drag to sculpt · right drag or Alt + drag to orbit. On touch, select Orbit to navigate.');
-  ui.body.append(toolbar,main,status,gestures);
+  ui.body.append(main,status,gestures);
   s.save=button('Save sculpted copy','save','primary');
   ui.foot.append(el('small','sculpt-preservation','The original stays unchanged. Check silhouette and texture stretching on the saved copy.'),s.save);
   s.save.onclick=async()=>{
    if(!s.editor||s.pending||!s.editor.dirty)return;
    finishStroke(s);s.pending=true;s.preview.controls.enabled=false;refresh(s);ui.notice.textContent='Saving sculpted copy…';
    try{
-    const result=await api(endpoint(base.id),{method:'POST',headers:{'Content-Type':'application/json'},
-     body:JSON.stringify({source_sha256:s.support.source_sha256,positions:Array.from(s.editor.exportPositions())}),signal:s.controller.signal});
+    const positions=s.editor.exportPositions();
+    // Float32 bytes keep HD saves bounded and avoid millions of JS/Python
+    // number objects. The API validates the exact byte count and source SHA.
+    if(new Uint8Array(new Uint32Array([1]).buffer)[0]!==1)throw Error('This sculpt upload requires a little-endian browser.');
+    const binary=s.support.binary_format==='float32-le';
+    const headers=binary?{'Content-Type':'application/octet-stream','X-Trellis-Source-SHA256':s.support.source_sha256}:{'Content-Type':'application/json'};
+    const body=binary?positions.buffer:JSON.stringify({source_sha256:s.support.source_sha256,positions:Array.from(positions)});
+    const result=await api(endpoint(base.id),{method:'POST',headers,body,signal:s.controller.signal});
     if(!current(s))return;
     if(!result?.id)throw Error('The saved copy did not return a model identifier.');
     ui.close();if(onSaved)await onSaved(result,base);else await startJob?.(result.id);
@@ -240,7 +258,7 @@ export function createSculptWorkshop({api,startJob,onSaved}){
   refresh(s);
   try{
    const support=await api(endpoint(base.id),{signal:s.controller.signal});if(!current(s))return;s.support=support;
-   const maximum=support.max_vertices||250000;
+   const maximum=Math.min(support.max_vertices||250000,SCULPT_MAX_VERTICES);
    if(!support.supported||support.vertex_count>maximum){s.loading.textContent=support.reason||`Use a model with at most ${maximum.toLocaleString()} vertices. Create a lighter Game Copy first.`;ui.notice.textContent=s.loading.textContent;return;}
    if(!support.model_url||!(support.local_diagonal>0))throw Error('This model did not provide a valid sculpt source.');
    s.count.textContent=`${support.vertex_count.toLocaleString()} vertices · ${support.triangle_count.toLocaleString()} triangles`;
@@ -258,11 +276,32 @@ export function createSculptWorkshop({api,startJob,onSaved}){
     positions[i*3]=attribute.getX(i);positions[i*3+1]=attribute.getY(i);positions[i*3+2]=attribute.getZ(i);
     if(normals){normals[i*3]=sourceNormal.getX(i);normals[i*3+1]=sourceNormal.getY(i);normals[i*3+2]=sourceNormal.getZ(i);}
    }
-   s.editor=createSculptGeometry({positions,normals,indices:new Uint32Array(source.index.array),maxVertices:250000,
-    historyBytes:33554432,historyStrokes:32,maxBrushVertices:50000,maxDisplacement:support.max_displacement});
+   s.loading.textContent='Preparing local brushes…';
+   s.editor=await createSculptGeometryAsync({positions,normals,indices:new Uint32Array(source.index.array),maxVertices:maximum,
+    historyBytes:33554432,historyStrokes:32,maxBrushVertices:50000,maxDisplacement:support.max_displacement},
+    {signal:s.controller.signal});
+   if(!current(s)){s.editor.dispose();return;}
    const geometry=source.clone();geometry.setAttribute('position',new THREE.BufferAttribute(s.editor.positions(),3));s.mesh.geometry=geometry;source.dispose();
-   s.originalMaterial=s.mesh.material;s.clay=new THREE.MeshStandardMaterial({color:0xc2ceb7,roughness:.85,metalness:0});viewMode(s,'clay');
-   s.loading.hidden=true;wirePreview(s);refresh(s);ui.notice.textContent='';preview.canvas.focus({preventScroll:true});
+   geometry.getAttribute('position').setUsage(THREE.DynamicDrawUsage);
+   geometry.setAttribute('normal',new THREE.BufferAttribute(s.editor.normals(),3).setUsage(THREE.DynamicDrawUsage));
+   // Conservative bounds cover every permitted edit. Exact bounds are rebuilt
+   // by the save validator; explicit Fit still frames current positions.
+   geometry.computeBoundingBox();geometry.boundingBox.expandByScalar(support.max_displacement);
+   geometry.boundingSphere=geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
+   s.loading.textContent='Preparing precise brush picking…';
+   s.picking=await createSculptRaycast(s.editor.positions(),new Uint32Array(geometry.index.array),{signal:s.controller.signal});
+   const uv=geometry.getAttribute('uv'),tangent=geometry.getAttribute('tangent');
+   if(uv&&tangent){
+    s.loading.textContent='Preparing material shading…';const coordinates=new Float32Array(uv.count*2);
+    for(let i=0;i<uv.count;i++){coordinates[i*2]=uv.getX(i);coordinates[i*2+1]=uv.getY(i);}
+    s.tangents=await createSculptTangents(s.editor.positions(),new Uint32Array(geometry.index.array),coordinates,{signal:s.controller.signal});
+    const values=new Float32Array(tangent.count*4);
+    for(let i=0;i<tangent.count;i++){values[i*4]=tangent.getX(i);values[i*4+1]=tangent.getY(i);values[i*4+2]=tangent.getZ(i);values[i*4+3]=tangent.getW(i);}
+    geometry.setAttribute('tangent',new THREE.BufferAttribute(values,4).setUsage(THREE.DynamicDrawUsage));
+   }
+   if(!current(s)){s.picking.dispose();return;}
+   s.originalMaterial=s.mesh.material;s.clay=new THREE.MeshStandardMaterial({color:0x8e999c,roughness:.78,metalness:.03});viewMode(s,'clay');
+   s.loading.hidden=true;wirePreview(s);refresh(s);ui.notice.textContent='';
   }catch(error){if(current(s)&&error.name!=='AbortError'){s.loading.hidden=false;s.loading.textContent=error.message||'The sculpt preview could not be opened.';ui.notice.textContent=s.loading.textContent;}}
  }
  return {open,close:requestClose};

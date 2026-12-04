@@ -636,3 +636,11 @@
 !/docs/RELEASE_3.16.0.md
 !/docs/RELEASE_3.16.1.md
 !/docs/RELEASE_3.17.0.md
+
+!/web/sculpt-raycast.js
+!/web/sculpt-tangents.js
+!/tests/sculpt_raycast.mjs
+!/tests/sculpt_tangents.mjs
+
+!/web/sculpt-upload.js
+!/tests/sculpt_upload.mjs

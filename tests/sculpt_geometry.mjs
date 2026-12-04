@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createSculptGeometry, SCULPT_MAX_VERTICES} from '../web/sculpt-geometry.js';
+import {createSculptGeometry, createSculptGeometryAsync, SCULPT_MAX_VERTICES, SCULPT_MAX_TRIANGLES} from '../web/sculpt-geometry.js';
 
 const near = (actual, expected, tolerance = 1e-6) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} != ${expected}`);
 const at = (positions, vertex) => Array.from(positions.subarray(vertex * 3, vertex * 3 + 3));
@@ -161,13 +161,17 @@ test('cancel restores the current stroke only and preserves an existing redo cha
 });
 
 test('the spatial grid follows moved groups without merging new coincidences', () => {
-  const source = grid(), mesh = createSculptGeometry(source);
-  dab(mesh, 'grab', {}, {displacement: [1, 0, 0]});
-  assert.deepEqual(at(mesh.positions(), 12), at(mesh.positions(), 13));
-  const result = dab(mesh, 'grab', {point: [1, 0, 0], radius: .2}, {displacement: [0, .1, 0]});
+  const base = grid(), source = {positions: Float32Array.from([...base.positions, .6, 0, .2, .7, 0, .2, .6, .1, .2]),
+    normals: Float32Array.from([...base.normals, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    indices: Uint32Array.from([...base.indices, 25, 26, 27])}, mesh = createSculptGeometry(source);
+  // Coincidence with a separate component is valid. Collapsing an adjacent
+  // triangle is now intentionally prevented by the surface safeguard.
+  dab(mesh, 'grab', {}, {displacement: [.6, 0, .2]});
+  assert.deepEqual(at(mesh.positions(), 12), at(mesh.positions(), 25));
+  const result = dab(mesh, 'grab', {point: [.6, 0, .2], radius: .05, protectBoundary: false}, {displacement: [0, 0, .1]});
   assert.equal(result.affectedVertices, 2, 'The moved center must be found in its new grid cell.');
   mesh.undo(); mesh.undo(); assert.deepEqual(mesh.positions(), source.positions);
-  assert.equal(mesh.stats().groupCount, 25);
+  assert.equal(mesh.stats().groupCount, 28);
 });
 
 test('the Float32 displacement cap is enforced even at large coordinate offsets', () => {
@@ -241,4 +245,186 @@ test('invalid buffers, excessive geometry, invalid options and disposed objects 
   start(mesh, 'grab'); assert.throws(() => mesh.stroke({displacement: [Infinity, 0, 0]}), /finite/); mesh.cancelStroke();
   mesh.dispose(); mesh.dispose(); assert.equal(mesh.canUndo, false); assert.equal(mesh.dirty, false);
   assert.throws(() => mesh.exportPositions(), /disposed/); assert.throws(() => mesh.stats(), /disposed/);
+});
+
+// Deliberately independent, small-mesh oracle: regroup source corners, accumulate
+// every current triangle, and normalize once, without the engine's CSR/cache.
+function referenceNormals(source, positions, dirty) {
+  if (!dirty && source.normals) return source.normals.slice();
+  const keys = [], sums = new Map(), fallback = new Map();
+  for (let vertex = 0; vertex < positions.length / 3; vertex++) {
+    const key = at(source.positions, vertex).join(',') + ':' + (source.normals ? at(source.normals, vertex).join(',') : '');
+    keys.push(key); if (!sums.has(key)) { sums.set(key, [0, 0, 0]); fallback.set(key, source.normals ? at(source.normals, vertex) : [0, 0, 0]); }
+  }
+  for (let cursor = 0; cursor < source.indices.length; cursor += 3) {
+    const ids = Array.from(source.indices.subarray(cursor, cursor + 3));
+    const [a, b, c] = ids.map(vertex => at(positions, vertex));
+    const u = b.map((value, axis) => value - a[axis]), v = c.map((value, axis) => value - a[axis]);
+    const area = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    for (const vertex of ids) for (let axis = 0; axis < 3; axis++) sums.get(keys[vertex])[axis] += area[axis];
+  }
+  const result = new Float32Array(positions.length);
+  for (let vertex = 0; vertex < keys.length; vertex++) {
+    const sum = sums.get(keys[vertex]), length = Math.hypot(...sum);
+    result.set(length ? sum.map(value => value / length) : fallback.get(keys[vertex]), vertex * 3);
+  }
+  return result;
+}
+
+test('incremental normals equal an independent full recomputation across long seam/hard-edge edit histories', () => {
+  for (const source of [splitTriangles(grid(12, (x, y) => .1 * Math.sin(x) * Math.cos(y))), cube()]) {
+    const mesh = createSculptGeometry(source), buffer = mesh.normals();
+    const check = () => {
+      assert.equal(mesh.computeNormals(), buffer, 'The GPU normal attribute keeps its buffer.');
+      assert.deepEqual(buffer, referenceNormals(source, mesh.positions(), mesh.dirty));
+    };
+    check();
+    for (let step = 0; step < 64; step++) {
+      const tool = ['inflate', 'deflate', 'smooth', 'grab'][step % 4];
+      const point = source.positions.length === 72 ? [1, 1, 1] : [(step % 3) - 1, (step % 5) * .3 - .6, 0];
+      start(mesh, tool, {point, viewDirection: [1, 1, 3], radius: source.positions.length === 72 ? 1.5 : 2.2, strength: .15});
+      for (let dab = 0; dab < 3; dab++) { mesh.stroke({displacement: [.002 * (dab + 1), 0, .003 * (dab + 1)]}); check(); }
+      mesh.endStroke(); check();
+      if (step % 3 === 0) { mesh.undo(); check(); mesh.redo(); check(); }
+      if (step % 7 === 0) {
+        const incremental = buffer.slice(); assert.equal(mesh.computeNormals({full: true}), buffer); assert.deepEqual(buffer, incremental);
+      }
+      if (step % 9 === 0) { start(mesh, 'inflate', {point, radius: 2, strength: .1}); mesh.stroke(); mesh.cancelStroke(); check(); }
+    }
+    mesh.reset(); check(); assert.deepEqual(buffer, source.normals);
+  }
+});
+
+test('mutation/BVH views stay independent of normal dirtiness and only local normals change after the initial transition', () => {
+  const source = grid(30, (x, y) => .02 * Math.sin(x + y)), mesh = createSculptGeometry(source);
+  const before = mesh.exportPositions(); dab(mesh, 'inflate', {point: [.5, .5, 0], radius: .8});
+  const expectedVertices = [];
+  for (let vertex = 0; vertex < before.length / 3; vertex++) if (at(before, vertex).some((value, axis) => value !== mesh.positions()[vertex * 3 + axis])) expectedVertices.push(vertex);
+  assert.deepEqual(Array.from(mesh.updatedVertices()).sort((a, b) => a - b), expectedVertices);
+  const affected = new Set(expectedVertices), expectedFaces = [];
+  for (let face = 0; face < source.indices.length / 3; face++) if (source.indices.subarray(face * 3, face * 3 + 3).some(vertex => affected.has(vertex))) expectedFaces.push(face);
+  const faces = mesh.updatedFaces().slice();
+  assert.deepEqual(Array.from(faces).sort((a, b) => a - b), expectedFaces);
+  mesh.computeNormals(); assert.deepEqual(mesh.updatedFaces(), faces);
+  assert.equal(mesh.updatedNormalVertices().length, source.positions.length / 3, 'Authored normals enter geometric mode once.');
+  dab(mesh, 'deflate', {point: [.5, .5, 0], radius: .8});
+  mesh.computeNormals();
+  assert.ok(mesh.stats().normalFacesUpdated > 0 && mesh.stats().normalFacesUpdated < source.indices.length / 6);
+  assert.ok(mesh.updatedNormalVertices().length > 0 && mesh.updatedNormalVertices().length < source.positions.length / 12);
+  assert.equal(new Set(mesh.updatedNormalVertices()).size, mesh.updatedNormalVertices().length);
+  assert.deepEqual(mesh.normals(), referenceNormals(source, mesh.positions(), mesh.dirty));
+  mesh.computeNormals(); assert.equal(mesh.updatedNormalVertices().length, 0); assert.equal(mesh.stats().normalFacesUpdated, 0);
+  // Two mutations without a normal call retain their combined pending work.
+  dab(mesh, 'inflate', {point: [2.5, 2.5, 0], radius: .8});
+  dab(mesh, 'inflate', {point: [-2.5, -2.5, 0], radius: .8});
+  mesh.computeNormals(); assert.deepEqual(mesh.normals(), referenceNormals(source, mesh.positions(), mesh.dirty));
+  mesh.undo(); assert.ok(mesh.updatedFaces().length); mesh.computeNormals();
+  mesh.redo(); assert.ok(mesh.updatedFaces().length); mesh.computeNormals();
+  mesh.reset(); assert.ok(mesh.updatedFaces().length); mesh.computeNormals(); assert.deepEqual(mesh.normals(), source.normals);
+});
+
+test('the indexed displacement maximum stays exact when maxima shrink, strokes cancel, and history branches', () => {
+  const source = grid(14), mesh = createSculptGeometry(source);
+  function check() {
+    let maximum = 0;
+    for (let vertex = 0; vertex < source.positions.length / 3; vertex++) maximum = Math.max(maximum,
+      Math.hypot(...at(mesh.positions(), vertex).map((value, axis) => value - source.positions[vertex * 3 + axis])));
+    assert.equal(mesh.stats().maxDisplacement, maximum); assert.equal(mesh.dirty, maximum > 0);
+  }
+  for (let step = 0; step < 40; step++) {
+    const point = [(step % 7) - 3.5, (step % 5) - 2.5, 0];
+    dab(mesh, step % 2 ? 'deflate' : 'inflate', {point, radius: 1.5, strength: .6}); check();
+    if (step % 3 === 0) { mesh.undo(); check(); mesh.redo(); check(); }
+    if (step % 7 === 0) { start(mesh, 'grab', {point, radius: 2}); mesh.stroke({displacement: [.1, 0, .2]}); check(); mesh.cancelStroke(); check(); }
+  }
+  while (mesh.canUndo) { mesh.undo(); check(); }
+  mesh.reset(); check(); assert.equal(mesh.updatedVertices().length > 0, true);
+});
+
+test('async construction yields, matches the sync engine, and cancels without returning partial geometry', async () => {
+  const source = grid(130), phases = [], controller = new AbortController(); let ranTimer = false;
+  const timer = setTimeout(() => { ranTimer = true; }, 0);
+  const mesh = await createSculptGeometryAsync(source, {onProgress: event => phases.push(event.phase)});
+  clearTimeout(timer); assert.ok(ranTimer); assert.ok(phases.includes('seams') && phases.includes('spatial_grid'));
+  const sync = createSculptGeometry(source);
+  for (const current of [mesh, sync]) { dab(current, 'inflate', {radius: 2}); current.computeNormals(); }
+  assert.deepEqual(mesh.positions(), sync.positions()); assert.deepEqual(mesh.normals(), sync.normals());
+  await assert.rejects(createSculptGeometryAsync(source, {signal: controller.signal, onProgress() { controller.abort(); }}), {name: 'AbortError'});
+  const aborted = new AbortController(); aborted.abort();
+  await assert.rejects(createSculptGeometryAsync(source, {signal: aborted.signal}), {name: 'AbortError'});
+  await assert.rejects(createSculptGeometryAsync(source, {onProgress() { throw new Error('Progress callback failed.'); }}), /callback failed/);
+  assert.equal(SCULPT_MAX_VERTICES, 2200000); assert.equal(SCULPT_MAX_TRIANGLES, 2200000);
+  mesh.dispose(); sync.dispose();
+});
+
+test('a dab backtracks as a whole before collapsing or inverting a meaningful source triangle', () => {
+  const source = {positions: Float32Array.from([0, 0, 0, .01, 0, 0, 0, 1, 0, 4, 4, 0]), indices: Uint32Array.from([0, 1, 2])};
+  const mesh = createSculptGeometry(source), before = mesh.exportPositions();
+  const result = dab(mesh, 'grab', {point: [.01, 0, 0], radius: .002, protectBoundary: false}, {displacement: [-.02, 0, 0]});
+  assert.equal(result.changed, true); assert.equal(result.surfaceScale, .25);
+  near(mesh.positions()[3], .005); assert.ok(mesh.positions()[3] > 0);
+  assert.equal(mesh.stats().surfaceLimitedDabs, 1); assert.equal(mesh.stats().lastSurfaceScale, .25);
+  mesh.computeNormals(); assert.deepEqual(mesh.normals(), referenceNormals(source, mesh.positions(), true));
+  assert.equal(mesh.stats().undoCount, 1); mesh.undo(); assert.deepEqual(bytes(mesh.positions()), bytes(before));
+  mesh.redo(); assert.ok(mesh.positions()[3] > 0);
+  // Large movement normal to the triangle retains its positive source dot.
+  const free = createSculptGeometry(source);
+  const safe = dab(free, 'grab', {point: [.01, 0, 0], radius: .002, protectBoundary: false}, {displacement: [0, 0, .2]});
+  assert.equal(safe.surfaceScale, 1); near(free.positions()[5], .2);
+});
+
+test('surface backtracking is bounded and atomic, and follows the backend original-area threshold', () => {
+  const source = {positions: Float32Array.from([0, 0, 0, 1e-8, 0, 0, 0, 1, 0]), indices: Uint32Array.from([0, 1, 2])};
+  const mesh = createSculptGeometry(source), before = mesh.exportPositions();
+  const blocked = dab(mesh, 'grab', {point: [1e-8, 0, 0], radius: 1e-9, protectBoundary: false}, {displacement: [-.1, 0, 0]});
+  assert.equal(blocked.changed, false); assert.equal(blocked.surfaceScale, 0);
+  assert.deepEqual(bytes(mesh.positions()), bytes(before)); assert.equal(mesh.canUndo, false);
+  assert.equal(mesh.updatedFaces().length, 0); assert.equal(mesh.updatedVertices().length, 0);
+  mesh.computeNormals(); assert.equal(mesh.stats().normalFacesUpdated, 0);
+  const tiny = {positions: Float32Array.from([0, 0, 0, 1e-14, 0, 0, 0, 1, 0]), indices: Uint32Array.from([0, 1, 2])};
+  const ignored = createSculptGeometry(tiny);
+  const result = dab(ignored, 'grab', {point: [1e-14, 0, 0], radius: 1e-15, protectBoundary: false}, {displacement: [-.1, 0, 0]});
+  assert.equal(result.surfaceScale, 1, 'Original area below diagonal²×1e-12 is not tested, matching the backend.');
+  assert.ok(ignored.positions()[3] < 0);
+});
+
+test('a blocked later dab preserves the active stroke, pending normals, indexed maximum and undo history', () => {
+  const source = {positions: Float32Array.from([0, 0, 0, 1e-8, 0, 0, 0, 1, 0]), indices: Uint32Array.from([0, 1, 2])};
+  const mesh = createSculptGeometry(source);
+  start(mesh, 'grab', {point: [1e-8, 0, 0], radius: 1e-9, protectBoundary: false});
+  assert.equal(mesh.stroke({displacement: [0, 0, .0001]}).changed, true);
+  const edited = mesh.exportPositions(), maximum = mesh.stats().maxDisplacement;
+  const blocked = mesh.stroke({displacement: [-.1, 0, 0]});
+  assert.equal(blocked.surfaceScale, 0); assert.deepEqual(mesh.positions(), edited);
+  assert.equal(mesh.stats().maxDisplacement, maximum); assert.equal(mesh.updatedFaces().length, 0);
+  mesh.computeNormals(); assert.deepEqual(mesh.normals(), referenceNormals(source, edited, true));
+  assert.equal(mesh.endStroke(), true); assert.equal(mesh.stats().undoCount, 1);
+  mesh.undo(); assert.deepEqual(bytes(mesh.positions()), bytes(source.positions));
+  mesh.redo(); assert.deepEqual(bytes(mesh.positions()), bytes(edited));
+  mesh.computeNormals(); assert.deepEqual(mesh.normals(), referenceNormals(source, edited, true));
+});
+
+test('Float32 quantization during surface backtracking cannot publish a collapsed triangle or ghost mutation', () => {
+  const shift = 1000000;
+  const source = {positions: Float32Array.from([shift, shift, shift, shift + .0625, shift, shift, shift, shift + 1, shift]), indices: Uint32Array.from([0, 1, 2])};
+  const mesh = createSculptGeometry(source), before = mesh.exportPositions();
+  const result = dab(mesh, 'grab', {point: [shift + .0625, shift, shift], radius: .01, protectBoundary: false}, {displacement: [-.125, 0, 0]});
+  assert.equal(result.changed, false); assert.ok(result.surfaceScale < 1);
+  assert.deepEqual(bytes(mesh.positions()), bytes(before)); assert.equal(mesh.stats().maxDisplacement, 0);
+  assert.equal(mesh.dirty, false); assert.equal(mesh.canUndo, false); assert.equal(mesh.stats().historyBytes, 0);
+  assert.equal(mesh.updatedFaces().length, 0); assert.equal(mesh.updatedVertices().length, 0);
+  mesh.computeNormals(); assert.equal(mesh.stats().normalFacesUpdated, 0);
+});
+
+test('a NumPy limit rounded one ULP higher opens while the effective JavaScript displacement cap stays strict', () => {
+  const source = {positions: Float32Array.from([0, 0, 0, 1, 0, 0, 0, 2, 3]), indices: Uint32Array.from([0, 1, 2])};
+  const numpyLimit = .9354143466934853, localLimit = Math.hypot(1, 2, 3) * .25;
+  assert.ok(numpyLimit > localLimit);
+  const mesh = createSculptGeometry({...source, maxDisplacement: numpyLimit});
+  assert.equal(mesh.stats().displacementLimit, localLimit);
+  const lower = createSculptGeometry({...source, maxDisplacement: localLimit / 2});
+  assert.equal(lower.stats().displacementLimit, localLimit / 2);
+  assert.throws(() => createSculptGeometry({...source, maxDisplacement: localLimit * (1 + 1e-10)}), /Displacement limit/);
+  assert.throws(() => createSculptGeometry({...source, maxDisplacement: Infinity}), /Displacement limit/);
+  assert.throws(() => createSculptGeometry({...source, maxDisplacement: -Number.EPSILON}), /Displacement limit/);
 });

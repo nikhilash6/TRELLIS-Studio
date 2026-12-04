@@ -16,21 +16,33 @@ textured and clay views to judge the shape. Frame view fits the current model;
 Expand gives the viewport more room. Reset returns to the source geometry.
 Save only after inspecting the result from several angles.
 Closing or reloading the workshop asks for confirmation while edits are unsaved.
-The active brush is highlighted in the toolbar and named in the inspector.
+The floating command dock highlights the active brush; its settings appear in
+the inspector. The graphite panels and lime controls follow the Studio theme.
 
-## First-version limits
+## Supported models and HD editing
 
-This version accepts a single static indexed triangle primitive with at most
-250,000 vertices and a supported uniform positive scale/translation placement.
-Game Asset models are a suitable starting point. Use a lighter game copy for
-larger models. Skins, animations, morph targets and unsupported layouts are
-rejected before editing. The support check explains why a model is unavailable.
+The workshop accepts one static indexed triangle primitive with up to
+**2,200,000 vertices and 2,200,000 triangles**, in a GLB up to 256 MiB, with a
+supported uniform positive scale/translation placement. Vertices at UV seams
+count separately toward the limit. Skins, animations, morph targets and
+unsupported layouts are rejected before editing; the support check explains why.
+
+HD preparation yields to the browser while it builds the brush data and a
+refittable triangle hierarchy. Brush picking, normals and GPU buffer uploads
+update the affected region. The original mesh remains at full resolution;
+sculpting does not silently decimate it. A brush can affect up to 50,000 source
+vertices per stroke. Reduce its radius if a dense region exceeds that budget.
+Performance still depends on the mesh, brush size, browser and hardware. Use a
+lighter Game Copy on devices that cannot comfortably display the full model.
 
 Brushes preserve the face indices and UV coordinates. Coincident source
 vertices at UV seams move together, and boundary protection is enabled by
 default. Large deformations can still stretch textures or intersect surfaces.
 The total displacement of a vertex is limited to 25% of the source bounding-box
-diagonal. Undo memory is bounded; older strokes may leave the history.
+diagonal. Strokes reduce their amplitude when needed to avoid collapsing or
+reversing a meaningful source triangle; this does not detect every possible
+self-intersection. Undo memory is limited to 32 MiB and 32 strokes; older strokes may
+leave the history.
 
 The workshop does not add or delete faces. Cutting, opening a sealed passage,
 filling a hole, remeshing, rebaking textures and editing a rig require separate
@@ -43,3 +55,17 @@ surface. Existing indices, UVs, embedded materials and the scene placement are
 retained. A stale source is rejected without discarding the editor's changes.
 Server saves remain private to the account and use its disk quota; sculpting
 does not consume generation credits.
+
+## API uploads
+
+`GET /api/v1/models/{id}/sculpt` reports compatibility, source SHA-256, bounds
+and upload limits. The same endpoint accepts a POST with
+`Content-Type: application/octet-stream` and
+`X-Trellis-Source-SHA256: <source hash>`. Its body must contain exactly three
+little-endian Float32 local coordinates per source vertex, in POSITION order.
+The maximum binary body is 26,400,000 bytes. This avoids converting an HD mesh
+into millions of JSON numbers.
+
+Existing JSON uploads containing only `source_sha256` and a flat `positions`
+array remain supported up to 250,000 vertices and 24 MiB. Both paths use the
+same source, topology, isolation and quota checks and return a linked copy.
