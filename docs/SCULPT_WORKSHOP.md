@@ -15,6 +15,8 @@ Adjust radius and strength, use Undo/Redo to review strokes, and switch between
 textured and clay views to judge the shape. Frame view fits the current model;
 Expand gives the viewport more room. Reset returns to the source geometry.
 Save only after inspecting the result from several angles.
+Closing or reloading the workshop asks for confirmation while edits are unsaved.
+The active brush is highlighted in the toolbar and named in the inspector.
 
 ## First-version limits
 

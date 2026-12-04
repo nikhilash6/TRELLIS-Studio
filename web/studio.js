@@ -1,5 +1,5 @@
 import {faceSource, refinedFaceLabel} from './face-lineage.js';
-import {createStudioWorkbench} from './studio-workbench.js?v=sculpt-workshop';
+import {createStudioWorkbench} from './studio-workbench.js?v=sculpt-interface-2';
 import {createViewerLighting,createViewerStage} from './viewer-lighting.js?v=visual-refresh-2';
 import {createMaterialPreview} from './material-preview.js?v=studio-timing';
 import {createHologramViewer} from './hologram-viewer.js?v=visual-refresh-2';

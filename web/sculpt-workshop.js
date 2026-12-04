@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {button,dialog,el,field,input} from './workbench-ui.js?v=3.4.0';
 import {createPreparationPreview} from './preparation-preview.js?v=sculpt-workshop';
 import {createSculptGeometry} from './sculpt-geometry.js?v=sculpt-workshop';
+import {icon} from './card-menu.js?v=3.4.0';
 
 const endpoint=id=>`/api/v1/models/${encodeURIComponent(id)}/sculpt`;
 const modelName=model=>model?.metadata?.display_name||model?.settings?.name||'Model';
@@ -70,7 +71,9 @@ export function createSculptWorkshop({api,startJob,onSaved}){
   s.save.lastChild.textContent=s.pending?'Saving copy…':'Save sculpted copy';
   s.changeState.textContent=s.pending?'Saving copy…':s.editor?.dirty?'Unsaved sculpt':'No changes';
   s.changeState.dataset.changed=String(!!s.editor?.dirty);
-  s.toolHint.textContent=tools.find(([key])=>key===s.tool)[3];
+  const active=tools.find(([key])=>key===s.tool);
+  s.toolHint.textContent=active[3];
+  if(s.activeBrushName.textContent!==active[1]){s.activeBrushIcon.replaceChildren(icon(active[2]));s.activeBrushName.textContent=active[1];}
   if(ready){
    const stats=s.editor.stats(),diagonal=stats.sourceDiagonal;
    if(diagonal>0)s.displacement.textContent=`${(100*stats.maxDisplacement/diagonal).toFixed(1)}% / ${(100*stats.displacementLimit/diagonal).toFixed(0)}% of model diagonal`;
@@ -172,36 +175,45 @@ export function createSculptWorkshop({api,startJob,onSaved}){
    toolButtons:new Map(),viewButtons:[],ray:new THREE.Raycaster(),frame:0};
   ui.body.replaceChildren();ui.foot.replaceChildren();ui.show();ui.notice.textContent='Checking this model…';
   const toolbar=el('div','sculpt-toolbar');toolbar.setAttribute('role','toolbar');toolbar.setAttribute('aria-label','Sculpt tools');
-  for(const[key,name,glyph,description]of tools){const control=button(name,glyph,'sculpt-tool',()=>chooseTool(s,key));control.dataset.tool=key;control.title=description;s.toolButtons.set(key,control);toolbar.append(control);}
+  const navigation=el('div','sculpt-tool-group sculpt-navigation'),brushes=el('div','sculpt-tool-group sculpt-brush-tools');
+  navigation.setAttribute('role','group');navigation.setAttribute('aria-label','Navigation');
+  brushes.setAttribute('role','group');brushes.setAttribute('aria-label','Sculpt brushes');
+  for(const[key,name,glyph,description]of tools){const control=button(name,glyph,'sculpt-tool',()=>chooseTool(s,key));control.dataset.tool=key;control.title=description;s.toolButtons.set(key,control);(key==='orbit'?navigation:brushes).append(control);}
+  toolbar.append(navigation,brushes);
   s.fit=button('Fit view','fit','sculpt-fit',()=>{finishStroke(s);s.preview?.frame();});toolbar.append(s.fit);
   const main=el('div','sculpt-main');s.viewport=el('div','sculpt-viewport');
   s.loading=el('div','sculpt-loading','Checking model compatibility…');s.loading.setAttribute('role','status');
   s.ring=el('div','sculpt-brush-outline');s.ring.hidden=true;s.ring.setAttribute('aria-hidden','true');
   s.viewLabel=el('span','sculpt-view-label','Clay');s.viewport.append(s.loading,s.ring,s.viewLabel,el('span','sculpt-preview-badge','Preview · static model'));
   const panel=el('aside','sculpt-settings');panel.setAttribute('aria-label','Brush and view settings');
-  panel.append(el('h3','','Brush'));
+  panel.append(el('h3','sculpt-section-label','Active tool'));
+  const activeBrush=el('div','sculpt-active-brush');s.activeBrushIcon=el('span','sculpt-active-brush-icon');s.activeBrushName=el('strong');
+  activeBrush.append(s.activeBrushIcon,s.activeBrushName);panel.append(activeBrush);
   s.radius=input('range',8,{min:1,max:30,step:.5});s.radius.setAttribute('aria-label','Brush radius');
   s.strength=input('range',20,{min:1,max:100,step:1});s.strength.setAttribute('aria-label','Brush strength');
   for(const[name,control]of [['Radius',s.radius],['Strength',s.strength]]){
    const output=el('output'),wrap=field(name,control);wrap.append(output);
    control.oninput=()=>{finishStroke(s);output.value=`${control.value}%`;control.setAttribute('aria-valuetext',output.value);s.ring.hidden=true;};control.oninput();panel.append(wrap);
   }
-  s.toolHint=el('p','sculpt-hint');panel.append(s.toolHint,el('h3','','Surface view'));
+  s.toolHint=el('p','sculpt-hint');panel.append(s.toolHint,el('h3','sculpt-section-label','Surface view'));
   const views=el('div','sculpt-view-switch');views.setAttribute('role','group');views.setAttribute('aria-label','Surface view');
   for(const[mode,name,glyph]of [['clay','Clay','sphere'],['textured','Textured','palette']]){const control=button(name,glyph,'secondary',()=>viewMode(s,mode));control.dataset.view=mode;control.setAttribute('aria-pressed',String(mode===s.view));s.viewButtons.push(control);views.append(control);}panel.append(views);
-  panel.append(el('h3','','History'));
+  panel.append(el('h3','sculpt-section-label','History'));
   const history=el('div','sculpt-history');
   s.undo=button('Undo','undo','secondary',()=>{finishStroke(s);if(s.editor.undo())changed(s);});
   s.redo=button('Redo','redo','secondary',()=>{finishStroke(s);if(s.editor.redo())changed(s);});history.append(s.undo,s.redo);
   s.reset=button('Reset sculpt','restore','secondary sculpt-reset',()=>{finishStroke(s);if(s.editor.reset())changed(s);});
-  s.historyHint=el('p','sculpt-hint');panel.append(history,s.reset,s.historyHint,el('h3','','Model'));
-  panel.append(el('strong','sculpt-source-name',modelName(base)));s.count=el('p','sculpt-hint');s.limit=el('p','sculpt-hint');panel.append(s.count,s.limit);
-  panel.append(el('p','sculpt-hint','Static, single-mesh models only. For a heavier model, create a lighter Game Copy first.'));
+  s.historyHint=el('p','sculpt-hint');panel.append(history,s.reset,s.historyHint,el('h3','sculpt-section-label','Model'));
+  const modelSummary=el('div','sculpt-model-summary');modelSummary.append(el('strong','sculpt-source-name',modelName(base)));
+  s.count=el('p','sculpt-hint');s.limit=el('p','sculpt-hint');modelSummary.append(s.count);
+  const limits=el('details','sculpt-model-details');limits.append(el('summary','','Compatibility & limits'),s.limit,
+   el('p','sculpt-hint','Static, single-mesh models only. For a heavier model, create a lighter Game Copy first.'));
+  panel.append(modelSummary,limits);
   main.append(s.viewport,panel);
   const status=el('div','sculpt-status');s.changeState=el('span');s.changeState.setAttribute('role','status');s.displacement=el('span');status.append(s.changeState,s.displacement);
   const gestures=el('p','sculpt-gestures','Orbit is safe by default. With a brush selected: drag to sculpt · right drag or Alt + drag to orbit. On touch, select Orbit to navigate.');
   ui.body.append(toolbar,main,status,gestures);
-  s.save=button('Save sculpted copy','copy','primary');
+  s.save=button('Save sculpted copy','save','primary');
   ui.foot.append(el('small','sculpt-preservation','The original stays unchanged. Check silhouette and texture stretching on the saved copy.'),s.save);
   s.save.onclick=async()=>{
    if(!s.editor||s.pending||!s.editor.dirty)return;
@@ -221,6 +233,9 @@ export function createSculptWorkshop({api,startJob,onSaved}){
    event.preventDefault();finishStroke(s);
    const redo=event.key.toLowerCase()==='y'||event.shiftKey;
    if(redo?s.editor.redo():s.editor.undo())changed(s);
+  },{signal:s.controller.signal});
+  window.addEventListener('beforeunload',event=>{
+   if(current(s)&&(s.pending||s.editor?.dirty)){event.preventDefault();event.returnValue='';}
   },{signal:s.controller.signal});
   refresh(s);
   try{
