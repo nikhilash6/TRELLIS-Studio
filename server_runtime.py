@@ -417,7 +417,7 @@ class ServerRuntime:
                 await self.reconcile(workspace, pending)
             return response
 
-    async def trim_failed(self, workspace, folder):
+    async def trim_failed(self, workspace, folder, *, preserve_recovery=True):
         if not ID.fullmatch(folder.name):
             return True
         if folder.parent == workspace.face_previews:
@@ -427,7 +427,12 @@ class ServerRuntime:
         if folder.parent == workspace.generated_animations:
             preserved = {'manifest.json', 'settings.json', 'status.json', 'generation.log', 'server-work.json'}
         elif folder.parent == workspace.outputs:
-            preserved = REFERENCE_FILES
+            preserved = set(REFERENCE_FILES)
+            if preserve_recovery:
+                from native_recovery import DIRECTORY, availability, compact
+                if (await asyncio.to_thread(availability, folder, read(folder / 'settings.json', {})))['available']:
+                    await asyncio.to_thread(compact, folder)
+                    preserved.add(DIRECTORY)
         else:
             return True
         complete = True
@@ -553,7 +558,7 @@ class ServerRuntime:
                             await asyncio.to_thread(remove_child, folder, folder / name)
                     if export:
                         await asyncio.to_thread(remove_child, folder, folder / 'package.zip')
-                    elif trim and not await self.trim_failed(workspace, folder):
+                    elif trim and not await self.trim_failed(workspace, folder, preserve_recovery=not over):
                         continue
                 terminal = 'error'
             elif terminal != 'done' and trim and not await self.trim_failed(workspace, folder):

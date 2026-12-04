@@ -122,7 +122,12 @@ Sources: [MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=cli),
    reconstruct a supported saved source with the 768 grid. For new Dense Master
    jobs use `overrides.hd_reconstruction` on `queue_generation`, or the
    top-level option on `queue_multiview_generation`.
-6. Use `retry_job` to create a new attempt of a failed or cancelled queue job
+6. Use `get_job_recovery` to inspect a failed job for a verified native UV/material
+   checkpoint. If available, pass `{"resume_from_checkpoint":true}` as the
+   `changes` argument of `retry_job` to skip completed geometry with the unchanged
+   recipe. UV work restarts from the saved mesh, or materials from the saved UV
+   donor. Server credit and disk rules still apply.
+   Use `retry_job` to create a new attempt of a failed or cancelled queue job
    with the saved recipe and optional corrections. Poll the new ID with
    `get_model`.
 7. Use `make_lods`, `prepare_game_copy`, `prepare_print_copy` or `rig_model`.

@@ -562,7 +562,7 @@ def _texture(pipeline, reference, mesh, settings):
     )[0]
 
 
-def _unwrap_for_ultratex(pipeline, mesh, settings):
+def _unwrap_for_ultratex(pipeline, mesh, settings, *, capture=None):
     """Keep the pinned texture_mesh geometry path up to and including its UV seams."""
     import cumesh
     import numpy as np
@@ -571,6 +571,8 @@ def _unwrap_for_ultratex(pipeline, mesh, settings):
 
     mesh = pipeline.preprocess_mesh(mesh)
     normals = np.asarray(mesh.vertex_normals) if settings['use_custom_normals'] else None
+    if capture is not None:
+        capture(mesh.vertices, mesh.faces, normals)
     unwrapper = cumesh.CuMesh()
     unwrapper.init(torch.from_numpy(mesh.vertices).float().cuda(), torch.from_numpy(mesh.faces).int().cuda())
     vertices, faces, uvs, vertex_map = unwrapper.uv_unwrap(
@@ -649,13 +651,13 @@ def _stop_donor(process):
     psutil.wait_procs(children, timeout=5)
 
 
-def _isolated_ultratex_donor(ref, donor, work, stages, config_path, pixal_multiview, progress):
+def _isolated_ultratex_donor(ref, donor, work, stages, config_path, pixal_multiview, progress, *, resume=False):
     """Exit the GGUF geometry process before starting the UltraTex runtime."""
     request = donor.parent / 'donor-request.json'
     receipt = donor.parent / 'donor-result.json'
     request.write_text(json.dumps({
         'ref': str(ref), 'donor': str(donor), 'work': str(work), 'stages': stages,
-        'config': str(Path(config_path or CONFIG).resolve()), 'pixal_multiview': pixal_multiview,
+        'config': str(Path(config_path or CONFIG).resolve()), 'pixal_multiview': pixal_multiview, 'resume': resume,
     }), encoding='utf-8')
     command = [sys.executable, '-B', '-u', str(ROOT / 'native_high_detail.py'), '--ultratex-donor',
                str(request), str(receipt)]
@@ -694,14 +696,18 @@ def _run_ultratex_donor(request, receipt):
     def report(label, percent):
         print('DONOR_PROGRESS ' + json.dumps([label, percent]), flush=True)
 
-    result = _run_stages(Path(data['ref']), Path(data['donor']), Path(data['work']), data['stages'],
-                         _runtime(data['config']), report, perf_counter(),
-                         pixal_multiview=data['pixal_multiview'])
+    if data.get('resume'):
+        result = _resume_uv_donor(Path(data['donor']), Path(data['work']), data['stages'],
+                                  _runtime(data['config']), report, perf_counter())
+    else:
+        result = _run_stages(Path(data['ref']), Path(data['donor']), Path(data['work']), data['stages'],
+                             _runtime(data['config']), report, perf_counter(),
+                             pixal_multiview=data['pixal_multiview'])
     receipt.write_text(json.dumps(result), encoding='utf-8')
 
 
 def run_profile(image_path, output_path, job_dir, options=None, progress=None, *, config_path=None,
-                pixal_multiview=None):
+                pixal_multiview=None, resume=False):
     """Generate the native High Detail GLB inside the current job directory."""
     started = perf_counter()
     ref, destination, work = (Path(path).resolve() for path in (image_path, output_path, job_dir))
@@ -728,10 +734,18 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
     progress = progress or (lambda _label, _percent: None)
     geometry = stages['44']['geometry_backend']
     runtime = _runtime(config_path)
-    _check_geometry_backend(geometry, view_mode='single' if pixal_multiview is None else 'multi')
+    if not resume:
+        _check_geometry_backend(geometry, view_mode='single' if pixal_multiview is None else 'multi')
     if geometry == PIXAL_GEOMETRY and stages['17'] != DEFAULTS['17']:
         raise ValueError('The first TRELLIS.2 pass settings apply only to TRELLIS.2 GGUF geometry.')
     destination.parent.mkdir(parents=True, exist_ok=True)
+    checkpoint = None
+    if resume:
+        from native_recovery import inspect
+        from studio_workspace import read
+        checkpoint = inspect(work, read(work / 'settings.json', {}))
+        if checkpoint[0]['recipe'] != stages or not use_ultratex:
+            raise ValueError('Resume the unchanged recipe recorded with the native checkpoint.')
     if not use_ultratex:
         return _run_stages(ref, destination, work, stages, runtime, progress, started, pixal_multiview=pixal_multiview)
 
@@ -747,7 +761,16 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
                     mask_future.result()
                 progress(label, percent)
 
-            result = _isolated_ultratex_donor(ref, donor, work, stages, config_path, pixal_multiview, geometry_progress)
+            if checkpoint is not None and checkpoint[0]['stage'] == 'uv_ready':
+                import shutil
+                progress('Restoring the saved mesh and UV atlas', 92)
+                shutil.copyfile(checkpoint[1], donor)
+                result = dict(checkpoint[0]['result'])
+            elif resume:
+                result = _isolated_ultratex_donor(ref, donor, work, stages, config_path, pixal_multiview,
+                                                  geometry_progress, resume=True)
+            else:
+                result = _isolated_ultratex_donor(ref, donor, work, stages, config_path, pixal_multiview, geometry_progress)
             # Keep the environment used by the existing UltraTex launcher without
             # loading any GGUF models or creating a CUDA context in this parent.
             _configure(runtime, stages['44']['backend'], work)
@@ -757,10 +780,44 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
 
     save_preview(work, BASE_COLOR_FILE, baked_color_atlas, destination)
     result['elapsed_seconds'] = round(perf_counter() - started, 2)
+    if resume:
+        result['resumed_from'] = checkpoint[0]['stage']
     return result
 
 
+def recovery_signature():
+    return dict(workflow_sha256=WORKFLOW_SHA256, pipeline_revision=PIPELINE_REVISION,
+                quant_revision=QUANT_REVISION, checkpoint_version=1)
+
+
+def _recovery_save(operation, *args):
+    # Recovery must not turn a successful original pipeline into a failed generation.
+    try:
+        operation(*args)
+    except (OSError, ValueError, MemoryError) as error:
+        print(f'Native recovery checkpoint unavailable: {error}', flush=True)
+
+
+def _resume_uv_donor(destination, work, stages, runtime, progress, started):
+    """Use the already preprocessed mesh; no GGUF/DINO model is constructed."""
+    from native_recovery import inspect, load_mesh
+    from studio_workspace import read
+    manifest, payload = inspect(work, read(work / 'settings.json', {}))
+    if manifest['stage'] != 'pre_uv' or manifest['recipe'] != stages:
+        raise ValueError('The native UV checkpoint does not match the saved recipe.')
+    _configure(runtime, stages['44']['backend'], work)
+    import trimesh
+    arrays = load_mesh(payload)
+    mesh = trimesh.Trimesh(vertices=arrays['vertices'], faces=arrays['faces'],
+                           vertex_normals=arrays.get('normals'), process=False)
+    progress('Unwrapping the mesh for UltraTex · saved mesh', 90)
+    # preprocess_mesh was captured before CuMesh init; applying it again changes units.
+    textured = _unwrap_for_ultratex(SimpleNamespace(preprocess_mesh=lambda mesh: mesh), mesh, stages['25'])
+    return _publish_donor(textured, destination, work, stages, progress, started, manifest['result'])
+
+
 def _run_stages(ref, destination, work, stages, runtime, progress, started, *, pixal_multiview=None):
+    from generation_geometry import record as record_geometry
     from workflow_previews import (BASE_COLOR_FILE, FIRST_REPAIR_FILE, REFINED_SURFACE_FILE, UV_CHECKER_FILE,
                                    baked_color_atlas, decoded_surface, save_preview, uv_checker)
 
@@ -796,20 +853,26 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
             raw = _generate(torch, pipeline, reference, stages['17'], progress)
         first = _repair(torch, raw, stages['41'], stages['11'], stages['14'], progress, start=43, pass_name='first pass')
         del raw
+        record_geometry(work, 'first_repair', first.vertices, first.faces, frame='stage_local')
         save_preview(work, FIRST_REPAIR_FILE, decoded_surface, first.vertices, first.faces)
         progress('Refining the TRELLIS.2 mesh', 56)
         refined = _refine(torch, pipeline, reference, first, stages['20'])
         del first
         surface = _repair(torch, refined, stages['42'], stages['22'], stages['23'], progress, start=72, pass_name='second pass')
         del refined
+        record_geometry(work, 'refined_surface', surface.vertices, surface.faces, frame='stage_local')
         if (work / '.capture-native-geometry').is_file():
             from pixal3d_worker import save_geometry_checkpoint
 
             save_geometry_checkpoint(work, 'native-surface', surface.vertices, surface.faces)
         save_preview(work, REFINED_SURFACE_FILE, decoded_surface, surface.vertices, surface.faces)
+        provenance = _provenance(stages, multiview_receipt if pixal_multiview is not None else None)
         if use_ultratex and material['texture_alpha_mode'] == 'OPAQUE' and getattr(surface.visual, 'uv', None) is None:
+            from native_recovery import save_mesh
             progress('Unwrapping the mesh for UltraTex', 90)
-            textured = _unwrap_for_ultratex(pipeline, surface, material)
+            textured = _unwrap_for_ultratex(pipeline, surface, material,
+                capture=lambda vertices, faces, normals: _recovery_save(
+                    save_mesh, work, vertices, faces, normals, stages, provenance))
         else:
             progress('Generating TRELLIS.2 materials', 87)
             atlas_stage = ('Baking TRELLIS.2 vertex materials' if material['bake_on_vertices']
@@ -818,6 +881,17 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
             textured = _texture(pipeline, reference, surface, material)
         del surface, pipeline
 
+    return _publish_donor(textured, destination, work, stages, progress, started, provenance)
+
+
+def _publish_donor(textured, destination, work, stages, progress, started, provenance):
+    import trimesh
+    from generation_geometry import record as record_geometry
+    from workflow_previews import (BASE_COLOR_FILE, UV_CHECKER_FILE, baked_color_atlas, save_preview, uv_checker)
+    material = stages['25']
+    use_ultratex = material['texture_method'] == 'ultratex'
+
+    record_geometry(work, 'textured', textured.vertices, textured.faces, frame='gltf_y_up')
     progress('Packaging the mesh and its UV atlas', 92 if use_ultratex else 97)
     if (uvs := getattr(textured.visual, 'uv', None)) is not None:
         save_preview(work, UV_CHECKER_FILE, uv_checker, textured.vertices, textured.faces, uvs)
@@ -835,6 +909,21 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
         staging.unlink(missing_ok=True)
     if not use_ultratex:
         save_preview(work, BASE_COLOR_FILE, baked_color_atlas, destination)
+    output_details = provenance | {
+        'geometry_backend': stages['44']['geometry_backend'],
+        'elapsed_seconds': round(perf_counter() - started, 2), 'resolution': stages['25']['resolution'],
+        'texture_method': material['texture_method'],
+        'texture_size': material['ultratex_size'] if use_ultratex else 0 if material['bake_on_vertices'] else material['texture_size'],
+        'triangles': len(textured.faces), 'vertices': len(textured.vertices),
+    }
+    if use_ultratex and material['texture_alpha_mode'] == 'OPAQUE' and not material['bake_on_vertices']:
+        from native_recovery import save_donor
+        _recovery_save(save_donor, work, destination, stages, output_details)
+    return output_details
+
+
+def _provenance(stages, multiview_receipt=None):
+    geometry = stages['44']['geometry_backend']
     provenance = (
         {'engine': 'TRELLIS.2 GGUF', 'workflow_sha256': WORKFLOW_SHA256,
          'weights_revision': WEIGHT_REVISION, 'seed': stages['17']['seed']}
@@ -843,16 +932,9 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
          'finishing_weights_revision': WEIGHT_REVISION, 'refinement_seed': stages['20']['seed'],
          'material_seed': stages['25']['seed']}
     )
-    output_details = provenance | {
-        'geometry_backend': geometry,
-        'elapsed_seconds': round(perf_counter() - started, 2), 'resolution': stages['25']['resolution'],
-        'texture_method': material['texture_method'],
-        'texture_size': material['ultratex_size'] if use_ultratex else 0 if material['bake_on_vertices'] else material['texture_size'],
-        'triangles': len(textured.faces), 'vertices': len(textured.vertices),
-    }
-    if pixal_multiview is not None:
-        output_details.update(engine='Pixal3D Multi-view + TRELLIS.2 GGUF', pixal3d_multiview=multiview_receipt)
-    return output_details
+    if multiview_receipt is not None:
+        provenance.update(engine='Pixal3D Multi-view + TRELLIS.2 GGUF', pixal3d_multiview=multiview_receipt)
+    return provenance
 
 
 
