@@ -22,15 +22,23 @@ def check_runtime_recipe():
     root=Path(__file__).resolve().parents[1];path=root/'native_ultratex/run_character05_texture.py'
     tree=ast.parse(path.read_text(encoding='utf-8'))
     function=next(node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=='load_texture_recipe')
-    namespace=dict(ROOT=root,sha256=sha256,json=json,EDITABLE_TEXTURE_FIELDS=EDITABLE_TEXTURE_FIELDS,
-                   validate_texture_options=validate_texture_options)
-    exec(compile(ast.Module(body=[function],type_ignores=[]),str(path),'exec'),namespace)
-    load=namespace['load_texture_recipe'];original=load()
-    for mode in ('low_vram','balanced'):
-        for diagnostics in (False,True):
-            expected=deepcopy(original);options=runtime_options(mode,diagnostics)
-            expected['387']['inputs'].update(options['387'])
-            assert load(options)==expected
+    # Reproduce the installer's CRLF normalization from the public pinned source.
+    # Clean checkouts have neither an installed runtime nor its generated recipe.
+    recipe_data=(root/'comfy_workflows/game-asset-character-05.json').read_bytes()
+    recipe_data=recipe_data.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n')
+    with TemporaryDirectory(prefix='trellis-texture-recipe-') as temporary:
+        fixture_root=Path(temporary)
+        recipe=fixture_root/'runtime/native-game-geometry/character-05-recipe.json'
+        recipe.parent.mkdir(parents=True);recipe.write_bytes(recipe_data)
+        namespace=dict(ROOT=fixture_root,sha256=sha256,json=json,EDITABLE_TEXTURE_FIELDS=EDITABLE_TEXTURE_FIELDS,
+                       validate_texture_options=validate_texture_options)
+        exec(compile(ast.Module(body=[function],type_ignores=[]),str(path),'exec'),namespace)
+        load=namespace['load_texture_recipe'];original=load()
+        for mode in ('low_vram','balanced'):
+            for diagnostics in (False,True):
+                expected=deepcopy(original);options=runtime_options(mode,diagnostics)
+                expected['387']['inputs'].update(options['387'])
+                assert load(options)==expected
 
 
 def write_glb(path,document,binary):
