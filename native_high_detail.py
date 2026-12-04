@@ -761,6 +761,7 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
 
 
 def _run_stages(ref, destination, work, stages, runtime, progress, started, *, pixal_multiview=None):
+    from generation_geometry import record as record_geometry
     from workflow_previews import (BASE_COLOR_FILE, FIRST_REPAIR_FILE, REFINED_SURFACE_FILE, UV_CHECKER_FILE,
                                    baked_color_atlas, decoded_surface, save_preview, uv_checker)
 
@@ -796,12 +797,14 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
             raw = _generate(torch, pipeline, reference, stages['17'], progress)
         first = _repair(torch, raw, stages['41'], stages['11'], stages['14'], progress, start=43, pass_name='first pass')
         del raw
+        record_geometry(work, 'first_repair', first.vertices, first.faces, frame='stage_local')
         save_preview(work, FIRST_REPAIR_FILE, decoded_surface, first.vertices, first.faces)
         progress('Refining the TRELLIS.2 mesh', 56)
         refined = _refine(torch, pipeline, reference, first, stages['20'])
         del first
         surface = _repair(torch, refined, stages['42'], stages['22'], stages['23'], progress, start=72, pass_name='second pass')
         del refined
+        record_geometry(work, 'refined_surface', surface.vertices, surface.faces, frame='stage_local')
         if (work / '.capture-native-geometry').is_file():
             from pixal3d_worker import save_geometry_checkpoint
 
@@ -816,6 +819,7 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
                            else 'Unwrapping and baking TRELLIS.2 materials')
             pipeline.material_atlas_progress = lambda: progress(atlas_stage, 90)
             textured = _texture(pipeline, reference, surface, material)
+        record_geometry(work, 'textured', textured.vertices, textured.faces, frame='gltf_y_up')
         del surface, pipeline
 
     progress('Packaging the mesh and its UV atlas', 92 if use_ultratex else 97)
