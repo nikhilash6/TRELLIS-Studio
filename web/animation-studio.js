@@ -1,6 +1,6 @@
 import {icon} from './card-menu.js?v=2.6.1';
 import {createMotionPreviews} from './authored-previews.js?v=3.4.0';
-import {createPersonalAnimationLibrary} from './personal-animation-library.js?v=creature-centaur';
+import {createPersonalAnimationLibrary} from './personal-animation-library.js?v=imported-clips';
 import {createCreatureRigEditor,isCreatureRig,isCreatureRigDraft} from './creature-rig-editor.js?v=creature-centaur';
 import {createCreatureMotions,detectedCreatureFamily} from './creature-motions.js?v=creature-centaur';
 import {createRigRefinement} from './rig-refinement.js?v=3';
@@ -20,7 +20,7 @@ export async function createAnimationStudio({api,getJob,isBusy,startJob,refresh,
  const $=id=>document.getElementById(id),data=await api('/api/animations');
  let tab='library';const catalog=data.animations,previews=createMotionPreviews();
  let track='humanoid',trackTarget=null,manualTrack=false;
- let batchAvailable=false,removeAvailable=false,advancedRigAvailable=false,creatureRigAvailable=false,creatureMotionsAvailable=false,refinementAvailable=false;
+ let batchAvailable=false,removeAvailable=false,saveClipAvailable=false,advancedRigAvailable=false,creatureRigAvailable=false,creatureMotionsAvailable=false,refinementAvailable=false;
  let selecting=false,selectionTarget=null,submitting=false;
  let clipNotice=null,removal=null;
  const selectedClips=new Set();
@@ -42,6 +42,7 @@ export async function createAnimationStudio({api,getJob,isBusy,startJob,refresh,
   ||['unirig','rig_refinement'].includes(job.settings?.source_kind));
  const canRemove=job=>canEdit(job)&&removeAvailable;
  const personal=createPersonalAnimationLibrary({api,getJob,canAdd:(job,motion)=>{
+  if(motion.origin==='imported')return canEdit(job)&&hasRig(job);
   if(motion.source_model_id===job?.id&&motion.source_model_id)return canEdit(job)&&hasRig(job);
   if(!motion.family||motion.family==='humanoid')return canAdd(job);
   if(!canEdit(job)||!hasRig(job))return false;
@@ -294,6 +295,26 @@ export async function createAnimationStudio({api,getJob,isBusy,startJob,refresh,
    play.disabled=!clip.playable;
    play.onclick=()=>playClip(clip.index,clip.expectedName);
    actions.append(play);
+   if(saveClipAvailable&&hasRig(job)){
+    const save=document.createElement('button');save.type='button';save.className='secondary has-icon';
+    save.append(icon('check'),document.createTextNode('Save to My animations'));
+    save.disabled=!canEdit(job);
+    save.title='Save this clip for reuse on the same rest skeleton. No generation.';
+    save.onclick=async()=>{
+     if(!canEdit(job))return;
+     submitting=true;save.disabled=true;
+     clipNotice={id:job.id,message:'Saving the selected clip…'};showClipNotice(job);
+     try{
+      await api(`/api/jobs/${encodeURIComponent(job.id)}/my-animations/save-clip`,{method:'POST',
+       headers:{'Content-Type':'application/json'},body:JSON.stringify({clip_index:clip.index,
+        expected_name:clip.name||'',name:clip.title.slice(0,80)})});
+      clipNotice={id:job.id,message:'Saved to My animations · Imported · same rest skeleton only.'};
+      await personal.reload();
+     }catch(error){clipNotice={id:job.id,message:error.message};}
+     finally{submitting=false;showClipNotice(job);render();}
+    };
+    actions.append(save);
+   }
    if(removeAvailable){
     const remove=document.createElement('button');remove.type='button';remove.className='quiet has-icon';remove.dataset.removeClip=clip.index;
     remove.setAttribute('aria-label',`Remove ${clip.title}`);
@@ -449,6 +470,7 @@ export async function createAnimationStudio({api,getJob,isBusy,startJob,refresh,
   setCapabilities(status){
    batchAvailable=status.features?.includes('animation_batch')===true;
    removeAvailable=status.features?.includes('animation_clip_removal')===true;
+   saveClipAvailable=status.features?.includes('save_imported_animation')===true;
    advancedRigAvailable=status.features?.includes('rig_profiles')===true&&status.rig_profiles?.includes('advanced')===true;
    creatureRigAvailable=status.features?.includes('creature_rig')===true;
    creatureMotionsAvailable=status.features?.includes('creature_motions')===true;
