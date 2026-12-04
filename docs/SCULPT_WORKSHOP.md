@@ -10,6 +10,34 @@ Use **Orbit** to inspect the model, then choose a brush:
 - **Grab** moves the surface inside the brush radius.
 - **Inflate** pushes the surface outward along its normals.
 - **Deflate** pushes the surface inward.
+- **Restore** brings the brushed area back towards the original shape.
+
+## Protect and restore selected areas
+
+Choose **Mask** in the inspector and paint the areas to protect. Blue shows the
+mask: a fully painted area stays fixed, while a soft edge reduces the effect of
+shape brushes. **Erase** removes protection. **Clear** removes the whole mask;
+**Invert** exchanges protected and unprotected areas. **Show mask** only changes
+the overlay's visibility; a hidden mask still protects the model.
+
+Mask brushes start at 100% strength and remember their own strength separately
+from shape brushes. The mask follows coincident source vertices at UV seams.
+Undo/Redo includes both mask operations and shape strokes in their actual order.
+
+**Restore** works locally, respects the current mask and uses radius/strength
+like the other shape brushes. **Reset sculpt** returns the entire shape to the
+original and clears undo history, while keeping the mask.
+
+The mask is an editing-session aid. It is not written into the saved GLB. A
+mask-only session cannot create a sculpted copy until the shape changes. Closing
+or reloading warns before discarding an active mask or unsaved shape changes.
+
+## Compare with the original
+
+Hold **C**, or hold **Hold to compare**, to see the original shape at the same
+camera position. Release to return to the edited shape. Brush actions and saving
+are disabled during comparison; switching views does not alter positions,
+masks or undo history. Clay/textured mode is kept for both views.
 
 Adjust radius and strength, use Undo/Redo to review strokes, and switch between
 textured and clay views to judge the shape. Frame view fits the current model;
@@ -50,7 +78,9 @@ leave the history.
 The workshop does not add or delete faces. Cutting, opening a sealed passage,
 filling a hole, remeshing, rebaking textures and editing a rig require separate
 operations. Inspect these features in clay view before choosing another repair
-or finishing tool.
+or finishing tool. The [selected repair study](SCULPT_REPAIR_PLAN.md) describes
+the proposed workflow and its material/UV limitations; repair tools are not yet
+part of this workshop.
 
 Saving rechecks the source SHA-256, vertex count, finite values, seam continuity
 and displacement limit. Normals and existing tangents are rebuilt for the edited

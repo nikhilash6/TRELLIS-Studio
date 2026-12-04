@@ -516,3 +516,142 @@ test('Inflate keeps advancing a healthy area through 12 distinct strokes beside 
   assert.deepEqual(bytes(source.positions), bytes(original)); assert.deepEqual(source.normals, originalNormals);
   assert.deepEqual(source.indices, originalIndices);
 });
+
+test('mask paint/erase own one stable seam-welded buffer and never dirty geometry or normal/BVH updates', () => {
+  const source = splitTriangles(grid()), mesh = createSculptGeometry(source), buffer = mesh.mask();
+  const aliases = Array.from(source.indices).filter(vertex => at(source.positions, vertex).every(value => value === 0));
+  assert.equal(mesh.hasMask, false); assert.equal(mesh.hasUnsavedSessionChanges, false);
+  const painted = dab(mesh, 'mask');
+  assert.equal(painted.changed, true); assert.equal(painted.maskChanged, true); assert.equal(painted.positionsChanged, false);
+  assert.equal(mesh.mask(), buffer); for (const vertex of aliases) assert.equal(buffer[vertex], 1);
+  assert.deepEqual(Array.from(mesh.maskUpdatedVertices()).sort((a, b) => a - b), aliases.sort((a, b) => a - b));
+  assert.equal(mesh.stats().maskedGroups, 1); assert.equal(mesh.stats().maskedVertices, aliases.length);
+  assert.equal(mesh.stats().historyBytes, 12, 'Mask history stores one Float32 before/after per geometric seam group.');
+  assert.equal(mesh.dirty, false); assert.equal(mesh.hasMask, true); assert.equal(mesh.hasUnsavedSessionChanges, true);
+  assert.equal(mesh.updatedFaces().length, 0); assert.equal(mesh.updatedVertices().length, 0);
+  assert.deepEqual(mesh.computeNormals(), source.normals); assert.equal(mesh.stats().normalFacesUpdated, 0);
+  assert.equal(dab(mesh, 'mask').changed, false); assert.equal(mesh.stats().undoCount, 1, 'Saturated paint is a no-op.');
+  dab(mesh, 'erase', {strength: .25}); for (const vertex of aliases) assert.equal(buffer[vertex], .75);
+  dab(mesh, 'erase'); assert.equal(mesh.hasMask, false); assert.equal(mesh.hasUnsavedSessionChanges, false);
+  assert.deepEqual(bytes(mesh.exportPositions()), bytes(source.positions));
+});
+
+test('mask paint can protect boundary vertices, respects front-facing selection, and keeps capacity failures atomic', () => {
+  const source = grid(), mesh = createSculptGeometry(source);
+  assert.equal(dab(mesh, 'mask', {point: [-2, -2, 0], radius: .2}).changed, true);
+  assert.equal(mesh.mask()[0], 1, 'Painting a mask does not move or exclude protected boundaries.');
+  assert.deepEqual(mesh.positions(), source.positions);
+  const lower = source.positions.slice(); for (let cursor = 2; cursor < lower.length; cursor += 3) lower[cursor] = -.1;
+  const reversed = [];
+  for (let cursor = 0; cursor < source.indices.length; cursor += 3) reversed.push(25 + source.indices[cursor], 25 + source.indices[cursor + 2], 25 + source.indices[cursor + 1]);
+  const layers = createSculptGeometry({positions: Float32Array.from([...source.positions, ...lower]), indices: Uint32Array.from([...source.indices, ...reversed])});
+  dab(layers, 'mask'); assert.equal(layers.mask()[12], 1); assert.equal(layers.mask()[37], 0);
+  const bounded = createSculptGeometry({...source, maxBrushVertices: 1});
+  start(bounded, 'mask', {radius: 2});
+  assert.throws(() => bounded.stroke(), error => error.code === 'SCULPT_BRUSH_CAPACITY');
+  assert.equal(bounded.endStroke(), false); assert.equal(bounded.hasMask, false); assert.equal(bounded.canUndo, false);
+});
+
+test('every shape brush including Restore respects complete and partial masks', () => {
+  for (const tool of ['smooth', 'grab', 'inflate', 'deflate', 'restore']) {
+    function prepare(mask) {
+      const source = grid(5, (x, y) => x === 2 && y === 2 ? .2 : 0), mesh = createSculptGeometry(source);
+      if (tool === 'restore') dab(mesh, 'inflate', {point: [0, 0, .2], radius: .3});
+      if (mask) dab(mesh, 'mask', {point: at(mesh.positions(), 12), radius: .3, strength: mask});
+      return mesh;
+    }
+    const free = prepare(0), partial = prepare(.5), protectedMesh = prepare(1);
+    const baseline = protectedMesh.exportPositions(), previous = free.positions()[38];
+    for (const mesh of [free, partial, protectedMesh]) {
+      const point = at(mesh.positions(), 12);
+      dab(mesh, tool, {point, radius: .3}, {displacement: [0, 0, .2]});
+    }
+    assert.deepEqual(bytes(protectedMesh.positions()), bytes(baseline), `${tool} changed a protected vertex.`);
+    const movement = free.positions()[38] - previous;
+    assert.ok(Math.abs(movement) > 0, `${tool} fixture must actually deform.`);
+    near(partial.positions()[38] - previous, movement * .5);
+    assert.equal(partial.mask()[12], .5);
+    assert.equal(partial.maskUpdatedVertices().length, 0, 'Shape mutations clear the previous mask upload view.');
+  }
+});
+
+test('local Restore returns toward the original source, not a prior stroke, and leaves distant edits intact', () => {
+  const source = grid(), mesh = createSculptGeometry(source);
+  for (let stroke = 0; stroke < 3; stroke++) dab(mesh, 'inflate', {point: at(mesh.positions(), 12)});
+  const peak = mesh.positions()[38];
+  dab(mesh, 'inflate', {point: [1, 0, 0], radius: .2}); const distant = at(mesh.positions(), 13);
+  dab(mesh, 'restore', {point: at(mesh.positions(), 12), strength: .5}); near(mesh.positions()[38], peak * .5);
+  dab(mesh, 'restore', {point: at(mesh.positions(), 12)}); assert.deepEqual(at(mesh.positions(), 12), at(source.positions, 12));
+  assert.deepEqual(at(mesh.positions(), 13), distant); assert.equal(mesh.dirty, true);
+  assert.deepEqual(mesh.computeNormals(), referenceNormals(source, mesh.positions(), true));
+  assert.equal(mesh.undo(), true); near(mesh.positions()[38], peak * .5);
+});
+
+test('Restore uses the same local topology protection as other shape brushes', () => {
+  const source = {positions: Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 4, 0]), indices: Uint32Array.from([0, 1, 2])};
+  const mesh = createSculptGeometry(source);
+  dab(mesh, 'grab', {point: [1, 0, 0], radius: .1, protectBoundary: false}, {displacement: [1, 0, 0]});
+  dab(mesh, 'grab', {point: [0, 0, 0], radius: .1, protectBoundary: false}, {displacement: [1.3, 0, 0]});
+  const result = dab(mesh, 'restore', {point: [2, 0, 0], radius: .1, protectBoundary: false});
+  assert.equal(result.changed, true); assert.equal(result.surfaceLimitedVertices, 1);
+  near(mesh.positions()[3], 1.5); assert.ok(mesh.positions()[3] > mesh.positions()[0]);
+});
+
+test('mixed mask/shape history replays both buffers and invalidates redo only after an effective new edit', () => {
+  const source = grid(), mesh = createSculptGeometry(source);
+  dab(mesh, 'mask', {strength: .5}); dab(mesh, 'inflate'); dab(mesh, 'erase', {point: at(mesh.positions(), 12), strength: .25});
+  const position = mesh.exportPositions(), mask = mesh.mask().slice();
+  assert.equal(mesh.stats().historyBytes, 52); assert.equal(mesh.stats().undoCount, 3);
+  mesh.undo(); assert.equal(mesh.mask()[12], .5); assert.deepEqual(mesh.positions(), position);
+  mesh.undo(); assert.deepEqual(mesh.positions(), source.positions); assert.equal(mesh.hasMask, true); assert.equal(mesh.dirty, false);
+  mesh.undo(); assert.equal(mesh.hasUnsavedSessionChanges, false);
+  for (let index = 0; index < 3; index++) assert.equal(mesh.redo(), true);
+  assert.deepEqual(bytes(mesh.positions()), bytes(position)); assert.deepEqual(mesh.mask(), mask);
+  mesh.undo(); const redoCount = mesh.stats().redoCount;
+  assert.equal(dab(mesh, 'mask', {strength: 0}).changed, false); assert.equal(mesh.stats().redoCount, redoCount);
+  assert.equal(mesh.clearMask(), true); assert.equal(mesh.canRedo, false); assert.equal(mesh.mask()[12], 0);
+  mesh.undo(); assert.equal(mesh.mask()[12], .5); assert.deepEqual(mesh.positions(), position);
+});
+
+test('clear/invert mask are independent undoable bulk edits with bounded shared history', () => {
+  const source = grid(), mesh = createSculptGeometry(source);
+  dab(mesh, 'mask', {strength: .25});
+  assert.equal(mesh.invertMask(), true); assert.equal(mesh.mask()[12], .75); assert.equal(mesh.stats().maskedVertices, 25);
+  mesh.undo(); assert.equal(mesh.mask()[12], .25); assert.equal(mesh.stats().maskedVertices, 1);
+  mesh.redo(); assert.equal(mesh.clearMask(), true); assert.equal(mesh.hasMask, false); assert.equal(mesh.dirty, false);
+  mesh.undo(); assert.equal(mesh.mask()[12], .75); assert.equal(mesh.stats().maskedVertices, 25);
+  assert.deepEqual(mesh.positions(), source.positions);
+  const bounded = createSculptGeometry({...source, historyBytes: 40});
+  dab(bounded, 'mask', {strength: .5}); dab(bounded, 'inflate'); dab(bounded, 'erase', {point: at(bounded.positions(), 12), strength: .25});
+  assert.equal(bounded.stats().historyBytes, 40); assert.equal(bounded.stats().undoCount, 2);
+  bounded.undo(); bounded.undo(); assert.equal(bounded.canUndo, false); assert.equal(bounded.mask()[12], .5);
+  assert.deepEqual(bounded.positions(), source.positions); assert.equal(bounded.stats().historyBytes, 40);
+  assert.equal(bounded.invertMask(), true, 'An oversized bulk operation completes atomically and drops unsafe older history.');
+  assert.equal(bounded.canUndo, false); assert.equal(bounded.canRedo, false); assert.equal(bounded.stats().historyBytes, 0);
+  assert.equal(bounded.stats().historyDropped, true); assert.equal(bounded.stats().maskedVertices, 25);
+});
+
+test('mask cancellation preserves previous history/redo, and reset restores shape while retaining the mask', () => {
+  const source = grid(), mesh = createSculptGeometry(source);
+  dab(mesh, 'mask', {strength: .5}); dab(mesh, 'inflate'); mesh.undo();
+  start(mesh, 'erase'); mesh.stroke(); assert.equal(mesh.hasMask, false);
+  assert.equal(mesh.cancelStroke(), true); assert.equal(mesh.mask()[12], .5); assert.equal(mesh.canRedo, true);
+  assert.equal(mesh.updatedFaces().length, 0); assert.ok(mesh.maskUpdatedVertices().length);
+  mesh.redo(); assert.equal(mesh.reset(), true); assert.deepEqual(mesh.positions(), source.positions);
+  assert.equal(mesh.mask()[12], .5); assert.equal(mesh.hasUnsavedSessionChanges, true); assert.equal(mesh.dirty, false);
+  assert.equal(mesh.canUndo, false); assert.equal(mesh.canRedo, false);
+  start(mesh, 'mask'); assert.throws(() => mesh.invertMask(), /Finish or cancel/); assert.throws(() => mesh.reset(), /Finish or cancel/);
+  mesh.cancelStroke(); mesh.clearMask(); assert.equal(mesh.hasUnsavedSessionChanges, false);
+});
+
+test('comparison getters return independent original copies and never change after shape or mask edits', () => {
+  const source = grid(), mesh = createSculptGeometry(source), original = mesh.originalPositions(), normal = mesh.originalNormals();
+  assert.deepEqual(original, source.positions); assert.deepEqual(normal, source.normals);
+  original.fill(99); normal.fill(-1); dab(mesh, 'mask', {strength: .5}); dab(mesh, 'inflate');
+  assert.deepEqual(mesh.originalPositions(), source.positions); assert.deepEqual(mesh.originalNormals(), source.normals);
+  assert.notDeepEqual(mesh.positions(), source.positions); assert.equal(mesh.mask()[12], .5);
+  const withoutNormals = createSculptGeometry({positions: source.positions, indices: source.indices});
+  assert.equal(withoutNormals.originalNormals(), null);
+  mesh.dispose(); assert.equal(mesh.hasMask, false); assert.equal(mesh.hasUnsavedSessionChanges, false);
+  assert.throws(() => mesh.mask(), /disposed/); assert.throws(() => mesh.originalPositions(), /disposed/);
+});
