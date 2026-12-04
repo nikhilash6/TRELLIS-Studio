@@ -57,6 +57,8 @@
 !/rig_joint_placement.py
 !/standard_animations.py
 !/studio_api.py
+!/sculpt_api.py
+!/sculpt_geometry.py
 !/server_app.py
 !/server_runtime.py
 !/server_store.py
@@ -130,6 +132,9 @@
 !/tests/presentation_turntable.py
 !/tests/collection_preview_cache.py
 !/tests/collection_preview_renderer.py
+!/tests/sculpt_geometry.py
+!/tests/sculpt_api.py
+!/tests/sculpt_geometry.mjs
 !/tests/collection_previews.mjs
 !/tests/server_store.py
 !/tests/server_lan.py
@@ -207,6 +212,9 @@
 !/web/card-menu.js
 !/web/card-turntable.js
 !/web/collection-previews.js
+!/web/sculpt-workshop.js
+!/web/sculpt-workshop.css
+!/web/sculpt-geometry.js
 !/web/collection-preview-capture.js
 !/web/collection-preview-render.js
 !/web/collection-transfer.js
@@ -617,6 +625,7 @@
 !/native_workflows/CITY96-APACHE-2.0.txt
 !/docs/NATIVE_PROFILES.md
 !/docs/PRODUCT_QUALIFICATION.md
+!/docs/SCULPT_WORKSHOP.md
 !/docs/RELEASE_3.14.1-preview.2.md
 !/docs/RELEASE_3.14.1-preview.3.md
 !/docs/RELEASE_3.15.0.md

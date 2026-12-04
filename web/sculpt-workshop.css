@@ -1,0 +1,121 @@
+.sculpt-dialog {
+  width: min(1380px, calc(100vw - 40px));
+  max-width: none;
+  height: min(880px, calc(100dvh - 40px));
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #536147;
+  border-radius: 10px;
+  background: #1b231b;
+  color: #e0ead7;
+}
+.sculpt-dialog[open] { display: flex; flex-direction: column; }
+.sculpt-dialog.sculpt-expanded { width: calc(100vw - 16px); height: calc(100dvh - 16px); max-height: calc(100dvh - 16px); }
+.sculpt-dialog [hidden] { display: none !important; }
+.sculpt-dialog .studio-dialog-head { flex: none; align-items: center; gap: 12px; padding: 15px 20px; border-bottom-color: #3e4b35; }
+.sculpt-dialog .studio-dialog-head > div { min-width: 0; margin-right: auto; }
+.sculpt-dialog .studio-dialog-head h2 { margin: 4px 0 5px; font-size: 23px; font-weight: 600; }
+.sculpt-dialog .studio-dialog-head p { margin: 0; color: #acbea0; font-size: 11px; line-height: 1.5; }
+.sculpt-dialog .sculpt-window-button, .sculpt-dialog .dialog-x { flex: none; min-height: 33px; padding: 7px 10px; border: 1px solid #687c58; border-radius: 6px; background: linear-gradient(#414d39, #303d2b); color: #e2edd7 !important; box-shadow: inset 0 1px #ffffff12, 0 1px 2px #0004; font-size: 11px; }
+.sculpt-dialog button .ui-icon { width: 19px; height: 19px; color: inherit; flex: none; }
+.sculpt-dialog button { min-height: 36px; border-radius: 6px; font-size: 11px; font-weight: 600; }
+.sculpt-dialog button:focus-visible, .sculpt-dialog input:focus-visible { outline: 2px solid #d5ff9f; outline-offset: 3px; }
+.sculpt-dialog button:disabled { opacity: 1 !important; cursor: not-allowed; color: #b7c7aa !important; border-color: #526247; background: #2c3727; box-shadow: inset 0 1px #ffffff05; }
+.sculpt-dialog .secondary { border: 1px solid #71865c; background: linear-gradient(#43523a, #33422d); color: #e3eed9 !important; box-shadow: inset 0 1px #ffffff13, 0 1px 2px #0003; }
+.sculpt-dialog .secondary:not(:disabled):hover, .sculpt-dialog .sculpt-window-button:hover, .sculpt-dialog .dialog-x:not(:disabled):hover { background: linear-gradient(#526346, #415236); border-color: #a4c17e; }
+.sculpt-dialog .secondary:disabled, .sculpt-dialog .sculpt-window-button:disabled, .sculpt-dialog .dialog-x:disabled { background: #2c3727; border-color: #526247; color: #b7c7aa !important; box-shadow: inset 0 1px #ffffff05; }
+.sculpt-dialog button:not(:disabled):active { box-shadow: inset 0 2px 4px #0005; }
+.sculpt-dialog .wb-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; padding: 0; }
+.sculpt-dialog .sculpt-toolbar { display: flex; flex: none; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid #596a49; background: linear-gradient(#323e2c, #283522); box-shadow: inset 0 1px #ffffff08; }
+.sculpt-dialog .sculpt-tool-group { display: flex; align-items: center; gap: 6px; min-width: 0; padding-right: 12px; border-right: 1px solid #5b6d4d; }
+.sculpt-dialog .sculpt-tool-group:last-of-type { padding-right: 0; border-right: 0; }
+.sculpt-dialog .sculpt-tool { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 92px; min-height: 39px; padding: 9px 13px; color: #e0ecd5 !important; border: 1px solid #6f815d; background: linear-gradient(#46523e, #35432d); box-shadow: inset 0 1px #ffffff12, 0 1px 2px #0004; transition: border-color .12s, box-shadow .12s; }
+.sculpt-dialog .sculpt-tool .ui-icon { width: 21px; height: 21px; }
+.sculpt-dialog .sculpt-tool:not(:disabled):hover { background: linear-gradient(#536447, #415433); border-color: #a8c57e; }
+.sculpt-dialog .sculpt-tool[aria-pressed=true] { border-color: #d4efad; color: #203015 !important; background: #bbdb8d; box-shadow: inset 0 1px #efffd3, 0 0 0 1px #bdda8a33, 0 2px 3px #0004; }
+.sculpt-dialog .sculpt-tool[aria-pressed=true]:not(:disabled):hover { background: #c9e99c; border-color: #e0f8bc; }
+.sculpt-dialog .sculpt-tool:disabled { background: #2c3727; color: #b7c7aa !important; border-color: #526247; box-shadow: inset 0 1px #ffffff05; }
+.sculpt-dialog .sculpt-fit { margin-left: auto; padding: 8px 11px; color: #e0ecd5 !important; border: 1px solid #71865c; background: linear-gradient(#43523a, #33422d); box-shadow: inset 0 1px #ffffff13, 0 1px 2px #0003; }
+.sculpt-dialog .sculpt-fit:not(:disabled):hover { background: #495e39; border-color: #a8c57e; }
+.sculpt-dialog .sculpt-section-label { color: #c4d5b5; font-size: 11px; font-weight: 600; line-height: 1.4; letter-spacing: .02em; }
+.sculpt-dialog .sculpt-tool-group > .sculpt-section-label { margin-right: 4px; }
+.sculpt-dialog .sculpt-main { display: grid; grid-template-columns: minmax(0, 1fr) 242px; flex: 1; min-height: 0; }
+.sculpt-dialog .sculpt-viewport { position: relative; min-width: 0; min-height: 260px; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #394736, #182019 80%); }
+.sculpt-dialog .sculpt-viewport canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; outline-offset: -3px; }
+.sculpt-dialog .sculpt-loading { position: absolute; inset: 0; z-index: 3; display: grid; align-content: center; justify-items: center; padding: 30px; text-align: center; color: #c1d5b0; font-size: 13px; line-height: 1.8; background: #182019d9; }
+.sculpt-dialog .sculpt-view-label { position: absolute; top: 12px; left: 15px; color: #b9cda6; font: 10px Consolas, monospace; pointer-events: none; }
+.sculpt-dialog .sculpt-preview-badge { position: absolute; top: 10px; right: 12px; padding: 4px 7px; border: 1px solid #72856066; border-radius: 4px; background: #192219c9; color: #b9cda6; font: 9px Consolas, monospace; pointer-events: none; }
+.sculpt-dialog .sculpt-brush-outline { position: absolute; z-index: 2; border: 1px solid #d4ff9b; border-radius: 50%; background: #c4f58a09; box-shadow: 0 0 0 1px #18201988; pointer-events: none; transform: translate(-50%, -50%); }
+.sculpt-dialog .sculpt-settings { min-height: 0; overflow: auto; padding: 16px; border-left: 1px solid #596d46; background: linear-gradient(110deg, #293524, #242f20); }
+.sculpt-dialog .sculpt-settings h3 { margin: 20px 0 11px; color: #e2eed5; font-size: 12px; font-weight: 600; }
+.sculpt-dialog .sculpt-settings h3:first-child { margin-top: 0; }
+.sculpt-dialog .sculpt-active-brush { display: flex; align-items: center; gap: 10px; min-width: 0; padding-bottom: 12px; margin-bottom: 15px; border-bottom: 1px solid #586d46; color: #e4efd8; }
+.sculpt-dialog .sculpt-active-brush > .ui-icon { flex: none; width: 27px; height: 27px; color: #bfdf92; }
+.sculpt-dialog .sculpt-active-brush strong { display: block; font-size: 14px; font-weight: 600; line-height: 1.4; }
+.sculpt-dialog .sculpt-active-brush small { display: block; margin-top: 3px; color: #b3c6a1; font-size: 10px; line-height: 1.5; }
+.sculpt-dialog .sculpt-settings .field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin: 0 0 13px; color: #d2e0c3; font-size: 11px; }
+.sculpt-dialog .sculpt-settings .field input[type=range] { grid-column: 1 / -1; grid-row: 2; appearance: none; width: 100%; height: 22px; min-height: 22px; margin: 0; padding: 0; border: 0; background: transparent; accent-color: #c4f58a; cursor: pointer; }
+.sculpt-dialog .sculpt-settings input[type=range]::-webkit-slider-runnable-track { height: 6px; border: 1px solid #849b6c; border-radius: 4px; background: #586e47; box-shadow: inset 0 1px 2px #0005; }
+.sculpt-dialog .sculpt-settings input[type=range]::-webkit-slider-thumb { appearance: none; width: 17px; height: 18px; margin-top: -7px; border: 1px solid #e2ffc1; border-radius: 5px; background: #c4e99e; box-shadow: 0 1px 3px #0007, inset 0 1px #ffffff66; }
+.sculpt-dialog .sculpt-settings input[type=range]::-moz-range-track { height: 5px; border: 1px solid #849b6c; border-radius: 4px; background: #586e47; box-shadow: inset 0 1px 2px #0005; }
+.sculpt-dialog .sculpt-settings input[type=range]::-moz-range-progress { height: 5px; border-radius: 4px; background: #a5cb7b; }
+.sculpt-dialog .sculpt-settings input[type=range]::-moz-range-thumb { width: 15px; height: 17px; border: 1px solid #e2ffc1; border-radius: 5px; background: #c4e99e; box-shadow: 0 1px 3px #0007; }
+.sculpt-dialog .sculpt-settings .field input[type=range]:disabled { opacity: 1 !important; cursor: not-allowed; }
+.sculpt-dialog .sculpt-settings input[type=range]:disabled::-webkit-slider-thumb { border-color: #b5c6a1; background: #8d9f7a; box-shadow: none; }
+.sculpt-dialog .sculpt-settings input[type=range]:disabled::-moz-range-thumb { border-color: #b5c6a1; background: #8d9f7a; box-shadow: none; }
+.sculpt-dialog .sculpt-settings output { grid-column: 2; grid-row: 1; min-width: 42px; padding: 4px 7px; border: 1px solid #71875a; border-radius: 5px; background: #35472b; color: #e1efcf; font: 11px Consolas, monospace; text-align: center; box-shadow: inset 0 1px #ffffff08; }
+.sculpt-dialog .sculpt-hint { margin: 8px 0; color: #b1c69c; font-size: 10px; line-height: 1.7; }
+.sculpt-dialog .sculpt-view-switch, .sculpt-dialog .sculpt-history { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sculpt-dialog .sculpt-view-switch { gap: 3px; padding: 3px; border: 1px solid #667b53; border-radius: 7px; background: #192316; box-shadow: inset 0 1px 3px #0004; }
+.sculpt-dialog .sculpt-view-switch button { min-height: 35px; padding: 8px 6px; border-color: transparent; background: transparent; box-shadow: none; font-size: 11px; transition: border-color .12s, box-shadow .12s; }
+.sculpt-dialog .sculpt-view-switch button:not(:disabled):hover { border-color: #6e8953; background: #35482a; }
+.sculpt-dialog .sculpt-view-switch [aria-pressed=true] { background: #536d3f; color: #f0f8e6 !important; border-color: #96b572; box-shadow: inset 0 1px #d5efb622, 0 1px 2px #0004; }
+.sculpt-dialog .sculpt-view-switch [aria-pressed=true]:not(:disabled):hover { background: #5c7747; border-color: #b2ce90; }
+.sculpt-dialog .sculpt-view-switch button:disabled { background: #2c3727; color: #b7c7aa !important; border-color: #526247; box-shadow: none; }
+.sculpt-dialog .sculpt-history button { min-height: 37px; gap: 8px; }
+.sculpt-dialog .sculpt-history .ui-icon { width: 19px; height: 19px; }
+.sculpt-dialog .sculpt-reset { width: 100%; margin-top: 7px; }
+.sculpt-dialog .sculpt-source-name { display: block; color: #d0e1c0; font-size: 11px; font-weight: 550; overflow-wrap: anywhere; }
+.sculpt-dialog .sculpt-model-summary { margin-top: 15px; padding-top: 13px; border-top: 1px solid #526743; }
+.sculpt-dialog .sculpt-model-summary h3:first-child { margin-top: 0; }
+.sculpt-dialog .sculpt-status { flex: none; display: flex; justify-content: space-between; gap: 12px; padding: 8px 15px; border-top: 1px solid #3b4932; color: #9eb58e; font: 10px/1.5 Consolas, monospace; }
+.sculpt-dialog .sculpt-status [data-changed=true] { color: #d0efa8; }
+.sculpt-dialog .sculpt-gestures { flex: none; margin: 0; padding: 7px 15px 9px; color: #98b185; font-size: 10px; line-height: 1.6; border-top: 1px solid #35442d; }
+.sculpt-dialog .wb-notice:not(:empty) { flex: none; margin: 0; padding: 10px 18px; border-top: 1px solid #566e3b; color: #d9e8ca; background: #c4f58a08; font-size: 11px; line-height: 1.6; }
+.sculpt-dialog .studio-dialog-actions { flex: none; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 18px; border-top-color: #46583a; background: #202b1c; }
+.sculpt-dialog .sculpt-preservation { flex: 1; max-width: 650px; color: #a9bf98; font-size: 10px; line-height: 1.65; }
+.sculpt-dialog .primary { min-height: 41px; padding: 10px 16px; border: 1px solid #c4f58a; background: #c4f58a !important; color: #1b2914 !important; border-color: #c4f58a !important; opacity: 1 !important; transition: none !important; }
+.sculpt-dialog .primary:not(:disabled):hover { background: #d6ffac !important; border-color: #d6ffac !important; color: #1b2914 !important; }
+.sculpt-dialog .primary:disabled { background: #35442b !important; color: #c5d5b6 !important; border-color: #596e48 !important; opacity: 1 !important; transition: none !important; }
+@media (max-width: 800px) {
+  .sculpt-dialog { width: calc(100vw - 20px); height: calc(100dvh - 20px); max-height: calc(100dvh - 20px); }
+  .sculpt-dialog .sculpt-main { grid-template-columns: minmax(0, 1fr) 205px; }
+  .sculpt-dialog .studio-dialog-head { padding: 13px 15px; }
+  .sculpt-dialog .studio-dialog-head p { display: none; }
+  .sculpt-dialog .sculpt-tool { min-width: 74px; gap: 6px; padding: 8px; font-size: 10px; }
+  .sculpt-dialog .sculpt-tool-group { gap: 5px; padding-right: 9px; }
+  .sculpt-dialog .sculpt-settings { padding: 13px; }
+}
+@media (max-width: 580px) {
+  .sculpt-dialog { border-radius: 7px; }
+  .sculpt-dialog .studio-dialog-head h2 { font-size: 20px; }
+  .sculpt-dialog .sculpt-window-button { font-size: 0; width: 32px; padding: 7px; }
+  .sculpt-dialog .sculpt-toolbar { gap: 7px; padding: 8px; }
+  .sculpt-dialog .sculpt-tool-group { gap: 5px; padding-right: 0; border-right: 0; }
+  .sculpt-dialog .sculpt-tool-group:has([data-tool=smooth]) { flex: 1 1 100%; order: 2; }
+  .sculpt-dialog .sculpt-tool-group:has([data-tool=smooth]) .sculpt-tool { flex: 1; min-width: 0; }
+  .sculpt-dialog .sculpt-tool-group > .sculpt-section-label { display: none; }
+  .sculpt-dialog .sculpt-tool { flex: 1; min-width: 62px; gap: 4px; padding: 8px 5px; }
+  .sculpt-dialog .sculpt-tool .ui-icon { width: 19px; height: 19px; }
+  .sculpt-dialog .sculpt-fit { order: 1; min-height: 33px; margin-left: auto; padding: 7px 10px; }
+  .sculpt-dialog .sculpt-main { display: flex; flex-direction: column; overflow: auto; }
+  .sculpt-dialog .sculpt-viewport { flex: none; height: clamp(270px, 42dvh, 430px); min-height: 270px; }
+  .sculpt-dialog .sculpt-settings { flex: none; overflow: visible; border-top: 1px solid #425137; border-left: 0; }
+  .sculpt-dialog .sculpt-settings .field { margin-bottom: 12px; }
+  .sculpt-dialog .sculpt-status { flex-wrap: wrap; gap: 4px; padding: 6px 10px; font-size: 9px; }
+  .sculpt-dialog .sculpt-gestures { padding: 6px 10px; font-size: 9px; }
+  .sculpt-dialog .studio-dialog-actions { padding: 10px; gap: 8px; }
+  .sculpt-dialog .sculpt-preservation { flex-basis: 100%; max-width: none; font-size: 9px; }
+  .sculpt-dialog .primary { width: 100%; }
+}
