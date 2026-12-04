@@ -131,6 +131,7 @@
 !/tests/collection_preview_cache.py
 !/tests/server_store.py
 !/tests/server_lan.py
+!/tests/server_export_publication.py
 !/tests/rig_landmarks.py
 !/tests/rig_landmarks_api.py
 !/tests/rig_landmarks_blender.py

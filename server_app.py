@@ -600,6 +600,10 @@ def app_for(data, public_url, setup_token=None, on_setup=None):
             raise HTTPException(404, 'Restore collections from the server console.')
         workspace = await runtime.workspace(user['id'])
         scoped = ScopedResponse(workspace.studio.app, request)
+        export_status = re.fullmatch(r'(?:v1/)?exports/([a-f0-9]{32})', path)
+        if request.method == 'GET' and export_status:
+            return JSONResponse(await runtime.export_status(workspace, export_status[1]),
+                                headers={'Cache-Control': 'private, no-store'})
         if request.method == 'POST' and re.fullmatch(r'(jobs|v1/models)/[a-f0-9]{32}/creature-motions/preview', path):
             # Preview only computes tracks for this account's model. It creates no job or files.
             return scoped

@@ -44,6 +44,7 @@ jobs:
           python -S -B tests/hi3d_weights.py
           python -S -B tests/kimodo_installer.py
           python -S -B tests/server_store.py
+          python -S -B tests/server_export_publication.py --unit-only
           python -S -B tests/comfy_profiles.py
           python -S -B tests/native_game_profile.py
           python -S -B tests/native_game_geometry.py

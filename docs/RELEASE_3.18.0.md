@@ -45,6 +45,8 @@ Long xatlas chart calculations can still take several minutes without a visible 
 
 **Game - Default** (`game_d`) remains the API default. Existing saved recipes and startup choices are retained. Desktop and Server share the new workflows with their respective ownership, queue and storage controls; this does not establish a new qualification for every hardware or operating-system configuration. Consult the [Windows Setup guide](WINDOWS_SETUP.md) before updating an installation with an idle queue.
 
+Server exports remain **Finalizing export** until worker exit and quota reconciliation make the download available, so the interface, REST and MCP report completion only after publication.
+
 ![Four reference views and an intermediate geometry preview in the generation graph](screenshots/pixal3d-multiview-live-graph.png)
 
 *Previously approved 3.17.0 High Detail example. This image illustrates the existing reference/graph workflow; it is not evidence for the new Game Asset or retexturing results.*
