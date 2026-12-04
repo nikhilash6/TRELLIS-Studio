@@ -5,6 +5,21 @@ import {createGoals, recommendCreateGoal} from '../web/create-guide.js';
 const profile = (id, fields = {}) => ({id, name: id, builtin: true,
   settings: {texture_method: 'trellis'}, workflow: {available: true}, ...fields});
 
+test('adding the experimental multi-view profile does not change guided recommendations or startup settings', () => {
+  const game = profile('game_asset_native');
+  const detail = profile('high_detail_native');
+  for (const available of [false, true]) {
+    const multi = profile('game_asset_pixal3d_multiview', {settings: {preset:'game_asset_native',multiview_only:true},
+      workflow: {available,experimental:true,reason:available?'':'Qualification required.'}});
+    const catalogue = [multi,game,detail];
+    const before = structuredClone(catalogue);
+    assert.equal(recommendCreateGoal('game',catalogue).profile,game);
+    assert.equal(recommendCreateGoal('character',catalogue).profile,game);
+    assert.equal(recommendCreateGoal('detail',catalogue).profile,detail);
+    assert.deepEqual(catalogue,before);
+  }
+});
+
 test('goals recommend existing built-ins and import reuses the model route', () => {
   const game = profile('game_asset_native');
   const detail = profile('high_detail_native');
