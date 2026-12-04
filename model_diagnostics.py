@@ -5,7 +5,7 @@ import numpy as np
 import trimesh
 from glb_data import read,image,animation_info,posed_bounds,accessor
 
-VERSION=4
+VERSION=5
 OVERLAY_LIMIT=1000
 
 
@@ -99,6 +99,11 @@ def diagnose(folder,force=False,*,verified_digest=None,staged_cache=None):
     clips=animation_info(data,binary)
     # Scene graph transforms include mesh node placement; glTF's vertical axis is Y.
     low,high=posed_bounds(data,binary);size=high-low
+    from generation_geometry import generation_context, read_stages
+    ordered=np.sort(size)
+    if ordered[-1]>0 and ordered[0]/ordered[-1]<.005 and ordered[1]/ordered[-1]>=.05:
+        issue('thin_extent','One measured dimension is below 0.5% of the largest. '
+              'Inspect the depth against the reference; a thin surface may be intentional.',severity='info')
     stored_bad=0
     for mesh in data.get('meshes',[]):
         for primitive in mesh['primitives']:
@@ -130,6 +135,7 @@ def diagnose(folder,force=False,*,verified_digest=None,staged_cache=None):
                     positions.extend(points.ravel().tolist())
     report=dict(version=VERSION,created=time.time(),source_size=stat.st_size,source_mtime_ns=stat.st_mtime_ns,source_sha256=digest,
         summary=summary,meshes=meshes,textures=textures,materials=materials,animations=clips,issues=issues,edge_overlay=overlay,
+        generation=generation_context(settings),geometry_stages=read_stages(folder),
         status='attention' if any(i['severity'] in ('warning','error') for i in issues) else 'checked',
         scope='Topology uses positions welded to 8 decimal places in metres. Materials are measured as stored; missing optional maps are not automatically defects.',
         not_checked=['Self-intersections','UV overlaps','Minimum wall thickness','Morph target deformations','Rig fit and deformation quality','Visual quality','Gameplay readiness','Physical printability'])

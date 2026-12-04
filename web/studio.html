@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="/web/rig-refinement.css?v=3">
 <link rel="stylesheet" href="/web/animation-studio.css?v=creature-fish-insect"><link rel="stylesheet" href="/web/details.css?v=studio-visual-refresh"><link rel="stylesheet" href="/web/studio-tools.css?v=3.9.0"><link rel="stylesheet" href="/web/lighting.css?v=studio-timing"><link rel="stylesheet" href="/web/workbench.css?v=board-retexture"><link rel="stylesheet" href="/web/face-refine.css?v=face-refine"><link rel="stylesheet" href="/web/personal-animation.css?v=creature-presets"><link rel="stylesheet" href="/web/texture-projection.css?v=3.9.0">
 <link rel="stylesheet" href="/web/studio-panels.css?v=workflow-visuals">
-<link rel="stylesheet" href="/web/studio-shell.css?v=studio-visual-refresh">
+<link rel="stylesheet" href="/web/studio-shell.css?v=guided-create">
 </head><body>
 <header class="topbar">
   <div class="studio-brand-group">
@@ -49,6 +49,7 @@
 <div class="panel-heading"><h1>Image to 3D</h1><p id="workspaceIntro" class="intro" hidden></p></div>
 <form id="form">
 <p class="creation-intro">Create a 3D model from a reference image.</p>
+<details class="create-goal-guide" open><summary>Start with a goal <small>Optional</small></summary><div id="createGoalGuide"></div></details>
 <input id="parentId" name="parent_id" type="hidden" value=""><input id="preset" name="preset" type="hidden" value="game_d"><input id="profileId" name="profile_id" type="hidden" value="game_d">
 <section class="reference-card creation-step" aria-labelledby="referenceTitle">
 <div class="creation-step-header">
@@ -424,7 +425,7 @@
 </dialog>
 <dialog id="imageDialog"><button class="dialog-close" id="closeImage">Close ×</button><img id="largeImage" alt="Full-size texture or UV layout"></dialog>
 <footer><span>TRELLIS STUDIO</span><span>Reference → generation → review → Blender</span><span>UV & PBR · local compute</span></footer>
-<script type="module" src="/web/studio.js?v=server-motion-workshop"></script><script type="module" src="/web/validation-en.js?v=3.4.0"></script>
+<script type="module" src="/web/studio.js?v=product-consolidation-20261204"></script><script type="module" src="/web/validation-en.js?v=3.4.0"></script>
 <div id="refinishDialog" class="refinish-popover" popover="auto" role="dialog" aria-labelledby="refinishTitle">
 <form id="refinishForm">
   <header class="refinish-head">

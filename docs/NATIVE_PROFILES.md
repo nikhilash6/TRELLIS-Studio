@@ -1,5 +1,9 @@
 # Standalone generation profiles
 
+In **Create**, the optional **Start with a goal** panel suggests an existing built-in profile for a game asset, a detailed model or a character to animate. Selecting a goal previews the suggestion; **Use profile** explicitly applies it to the current form. Saved profiles, history and the startup profile keep their existing controls. The selected recipe's observed times remain in **Generation Settings**, and **Advanced settings & current graph** opens its usual editor. A character still needs a reviewed mesh and a separate rigging step in **Animate**.
+
+**Improve an existing model** opens the same import dialog as the collection, or takes you to models already in your collection. Component readiness and missing-component explanations come from Studio's current catalogue. Native UltraTex recipes link to the existing component notices and distinguish the separate **UltraTex · 2K (local preview)** compatibility option.
+
 Select **High Detail** or **Game Asset** in **Create → Generation profile**. Both profiles organise **Advanced Settings** into Reference, Geometry, Mesh finishing and Texturing. Each stage has its own settings and contextual help. **Reset workflow settings** restores the tested recipe. The batch and retry editors use the same groups.
 
 Create opens with **High Detail** when its local geometry runtime is ready, with **High Detail (Props)** as the fallback. **Use at startup** saves a browser-specific choice.
@@ -17,6 +21,19 @@ During generation, open **View generation graph** on the selected job or open it
 High Detail saves small images of the first repaired surface, the refined surface and a checker projected with the generated UVs. As UltraTex finishes its views, the graph adds front, back and top thumbnails grouped into **Base color** and **Metallic & roughness**, followed by the **Baked atlas**. Each image appears only after that result exists. Click an image to enlarge it. Completed jobs show the previews they retained, including after an error or cancellation. The images use CPU rendering or already-generated views.
 
 During UV preparation, the stage label also reports xatlas **Computing charts**, **Packing charts** and **Building output meshes**, with the native counter for each phase. Overall progress stays at 90% until the UV work completes; the phase counter is not an estimate of remaining time.
+
+For new opaque High Detail jobs using UltraTex and a UV atlas, Studio saves a
+verified private restart point before UV processing and a completed UV donor
+before materials. After failure or cancellation, open **Queue → Edit and retry**
+and choose **Resume UV and materials** or **Resume materials** when available.
+Recovery creates a linked attempt with the original references, seeds, height and
+recipe; only priority can change. Pre-UV recovery restarts chart calculation and
+does not resume inside xatlas. It loads no GGUF/DINO generation models. Other
+workflows and historical jobs without a checkpoint retain full retry and explain
+why recovery is unavailable. Checkpoints count toward Server disk quota, follow
+the existing generation credit rules and are removed after successful output.
+
+New native generations retain small geometry measurements at existing CPU handoffs. **Model diagnostics → Geometry through generation** compares triangle counts and the smallest-to-largest extent ratio without retaining additional meshes. The downloadable diagnostic report includes these measurements and a limited generation context, excluding names, paths, prompts and logs. A very thin measured surface is an informational finding: it can be intentional and does not prevent export. Older models only have their final geometry measurements. These checks do not identify a generation defect's cause or certify visual quality.
 
 Use **Save a copy** to name your own **Game Asset** or **High Detail** recipe. It stores the geometry engine and workflow settings. The reference image, model name, height and seeds belong to each generation. Select the saved recipe to restore its settings, or choose **Edit this profile** to update it. Existing jobs retain the recipe they used.
 

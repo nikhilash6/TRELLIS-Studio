@@ -484,6 +484,17 @@ preview setting. Previewing uses zero generation credits.
   `priority`. The response includes both the new ID and `retry_of`. Corrections
   depend on the job's engine, recipe and retained source. On Desktop,
   `PATCH /queue/{id}` also supports in-place retry.
+- `GET /queue/{id}/recovery` checks a failed or cancelled job for a verified native
+  checkpoint. Opaque High Detail with UltraTex retains the preprocessed mesh before
+  UV work, then replaces it with the completed UV donor. Resume with
+  `POST /queue/{id}/retry` and `{"resume_from_checkpoint":true}`. Only `priority`
+  may accompany recovery: references, seeds, height and recipe remain unchanged.
+  The new attempt skips completed geometry; a pre-UV checkpoint restarts the UV
+  calculation, while a UV-ready donor restarts materials. Checkpoints are private
+  to the library, consume disk quota and are removed after successful publication.
+  Server uses the normal generation credit reservation/refund rules. A disk-quota
+  interruption can discard the checkpoint to reclaim space. Existing jobs without
+  a checkpoint and other workflows retain full retry, with an explicit reason.
 
 ## Pixal3D multi-view generation
 
