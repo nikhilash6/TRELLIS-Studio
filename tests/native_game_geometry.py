@@ -1,6 +1,8 @@
 """Server validation and process transport for native Game Asset geometry controls."""
 
 from contextlib import contextmanager
+import ast
+import copy
 import hashlib
 import json
 from pathlib import Path
@@ -10,6 +12,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import weakref
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -150,12 +153,19 @@ class NativeGeometryOptionsTests(unittest.TestCase):
             source.write_text(
                 'def reconstruct_mesh_dc_quad(points):\n'
                 '    device, chunk_size = "cuda:0", 2\n'
+                '    coords, bvh = coords_for(points), None\n'
+                '    base_res, scale, center, eps, cell = 1, 1, 0, 0, 1\n'
                 '    def chunked_sdf_raystab(pts):\n'
                 '        N = len(pts)\n'
                 '        result = []\n'
                 '        for i in range(0, N, chunk_size):\n'
                 '            result.extend(query(pts[i:i + chunk_size]))\n'
                 '        return result\n'
+                '    while True:\n'
+                '        pts = ((coords.float() + 0.5) / base_res - 0.5) * scale + center\n'
+                '        dist = chunked_udf(bvh, pts)\n'
+                '        coords = coords[torch.abs(dist - eps) < 0.87 * cell + eps * 0.5]\n'
+                '        break\n'
                 '    return chunked_sdf_raystab(points)\n', encoding='utf-8')
             events = []
 
@@ -167,8 +177,12 @@ class NativeGeometryOptionsTests(unittest.TestCase):
                 self.assertEqual(device, 'cuda:0')
                 events.append('synchronized')
 
-            remeshing = SimpleNamespace(query=query, torch=SimpleNamespace(cuda=SimpleNamespace(
-                synchronize=synchronize)))
+            class Coordinates:
+                def float(self):return 0.
+                def __getitem__(self, _):return self
+
+            remeshing = SimpleNamespace(query=query, coords_for=lambda _:Coordinates(), chunked_udf=lambda *_:0.,
+                torch=SimpleNamespace(abs=abs, cuda=SimpleNamespace(synchronize=synchronize)))
             reconstruct = native_game_finish._quad_reconstruction_with_progress(remeshing, source, events.append)
             with patch.object(native_game_finish.time, 'perf_counter', side_effect=[10, 14, 18]):
                 self.assertEqual(reconstruct([1, 2, 3, 4, 5]), [1, 2, 3, 4, 5])
@@ -243,6 +257,139 @@ class NativeGeometryOptionsTests(unittest.TestCase):
                     pending.result()
             self.assertEqual(mask.read_bytes(), b'previous mask')
             self.assertEqual(set(root.iterdir()), {image, mask})
+
+
+class QuadSparseLifetimeTests(unittest.TestCase):
+    FIXTURE = '''def reconstruct_mesh_dc_quad(points):
+    device, chunk_size = "cuda:0", 2
+    coords, bvh = points, None
+    base_res, resolution, scale, center, eps, cell = 1, 2, 1., 0., 0., 1.
+    def chunked_udf(bvh, pts):
+        return udf(pts)
+    def chunked_sdf_raystab(pts):
+        N = len(pts)
+        result = []
+        for i in range(0, N, chunk_size):
+            result.extend(query(pts[i:i + chunk_size]))
+        return result
+    while True:
+        pts = ((coords.float() + 0.5) / base_res - 0.5) * scale + center
+        dist = chunked_udf(bvh, pts)
+        coords = coords[torch.abs(dist - eps) < 0.87 * cell + eps * 0.5]
+        if base_res >= resolution:
+            break
+        base_res *= 2
+        coords = expand(coords)
+    before_dc(coords)
+    return chunked_sdf_raystab(points)
+'''
+
+    def test_dead_points_and_distances_retire_before_expansion_and_dc_without_progress(self):
+        references, events = [], []
+        case = self
+
+        class Buffer:
+            def __init__(self, value, shape):
+                self.value, self.shape = value, shape
+                references.append(weakref.ref(self))
+            def __add__(self, value):return Buffer(self.value + value, self.shape)
+            def __sub__(self, value):return Buffer(self.value - value, self.shape)
+            def __mul__(self, value):return Buffer(self.value * value, self.shape)
+            def __truediv__(self, value):return Buffer(self.value / value, self.shape)
+
+        class Coordinates:
+            def __init__(self, values):self.values = values
+            def __len__(self):return len(self.values)
+            def __getitem__(self, key):
+                if isinstance(key, bool):
+                    case.assertTrue(key)
+                    return Coordinates(self.values[:])
+                return self.values[key]
+            def float(self):
+                shape = (len(self), 3);events.append(('float', shape))
+                return Buffer(1., shape)
+
+        def udf(points):
+            events.append(('udf', points.shape))
+            return Buffer(.1, (points.shape[0],))
+
+        def expand(coords):
+            self.assertTrue(references and all(ref() is None for ref in references))
+            events.append(('expand', len(coords)))
+            return Coordinates(coords.values[:])
+
+        def before_dc(coords):
+            self.assertTrue(all(ref() is None for ref in references))
+            events.append(('dc', len(coords)))
+
+        def query(points):
+            events.append(('query', len(points)))
+            return points
+
+        def forbidden(*_):self.fail('No progress callback or new CUDA synchronization is allowed.')
+        remeshing = SimpleNamespace(udf=udf, expand=expand, before_dc=before_dc, query=query,
+            torch=SimpleNamespace(abs=lambda value:abs(value.value), cuda=SimpleNamespace(synchronize=forbidden)))
+        with TemporaryDirectory(prefix='quad-sparse-lifetime-') as directory:
+            source=Path(directory)/'remeshing.py';source.write_text(self.FIXTURE, encoding='utf-8')
+            original=source.read_bytes()
+            reconstruct=native_game_finish._quad_reconstruction_with_progress(remeshing, source, None)
+            self.assertEqual(reconstruct(Coordinates([1,2,3,4,5])), [1,2,3,4,5])
+            self.assertEqual(source.read_bytes(), original)
+        self.assertEqual(events, [('float',(5,3)),('udf',(5,3)),('expand',5),
+            ('float',(5,3)),('udf',(5,3)),('dc',5),('query',2),('query',2),('query',1)])
+        self.assertTrue(all(ref() is None for ref in references))
+
+    def test_cleanup_ast_preserves_all_math_calls_shapes_and_loop_settings(self):
+        captured=[]
+        compile_original=compile
+        def capture(tree,*args,**kwargs):
+            if isinstance(tree,ast.Module):captured.append(copy.deepcopy(tree))
+            return compile_original(tree,*args,**kwargs)
+        with TemporaryDirectory(prefix='quad-sparse-ast-') as directory:
+            source=Path(directory)/'remeshing.py';source.write_text(self.FIXTURE, encoding='utf-8')
+            with patch.object(native_game_finish,'compile',side_effect=capture,create=True):
+                native_game_finish._quad_reconstruction_with_progress(SimpleNamespace(),source,None)
+        self.assertEqual(len(captured),1)
+        rewritten=captured[0].body[0]
+        sparse,=[node for node in rewritten.body if isinstance(node,ast.While)]
+        retire=sparse.body.pop(3)
+        self.assertIsInstance(retire,ast.Delete)
+        self.assertEqual([node.id for node in retire.targets],['pts','dist'])
+        self.assertEqual(sum(isinstance(node,ast.Delete) for node in ast.walk(rewritten)),0)
+        original=ast.parse(self.FIXTURE).body[0]
+        self.assertEqual(ast.dump(rewritten),ast.dump(original))
+
+    def test_missing_changed_or_ambiguous_sparse_anchors_are_rejected(self):
+        anchor='        coords = coords[torch.abs(dist - eps) < 0.87 * cell + eps * 0.5]\n'
+        triple=('        pts = ((coords.float() + 0.5) / base_res - 0.5) * scale + center\n'
+                '        dist = chunked_udf(bvh, pts)\n'+anchor)
+        cases = {
+            'missing_points':self.FIXTURE.replace('        pts = ','        unused = ',1),
+            'missing_distance':self.FIXTURE.replace('        dist = ','        other = ',1),
+            'changed_formula':self.FIXTURE.replace('0.87 * cell','0.86 * cell'),
+            'duplicate_triple':self.FIXTURE.replace(triple,triple+triple),
+            'duplicate_filter':self.FIXTURE.replace(anchor,anchor+anchor),
+            'no_literal_loop':self.FIXTURE.replace('    while True:','    while coords:'),
+            'duplicate_loop':self.FIXTURE.replace('    before_dc(coords)','    while True:\n        break\n    before_dc(coords)'),
+        }
+        with TemporaryDirectory(prefix='quad-sparse-anchors-') as directory:
+            source=Path(directory)/'remeshing.py'
+            for label,content in cases.items():
+                with self.subTest(label=label):
+                    source.write_text(content,encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError,'verified QuadDC'):
+                        native_game_finish._quad_reconstruction_with_progress(SimpleNamespace(),source,None)
+
+    def test_wrapper_enables_cleanup_even_without_progress_or_inner_filtering(self):
+        source=Path(native_game_finish.__file__)
+        tree=ast.parse(source.read_text(encoding='utf-8'))
+        wrapper=next(node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=='reconstruct_quad')
+        assignments=[node for node in wrapper.body if isinstance(node,ast.Assign)
+            and isinstance(node.value,ast.Call) and isinstance(node.value.func,ast.Name)
+            and node.value.func.id=='_quad_reconstruction_with_progress']
+        self.assertEqual(len(assignments),1)
+        self.assertEqual(ast.dump(assignments[0].value.args[-1]),
+                         ast.dump(ast.parse("quad_progress if recipe['remove_inner_faces'] else None",mode='eval').body))
 
 
 class NativeGameSetupTests(unittest.TestCase):

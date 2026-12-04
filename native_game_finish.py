@@ -134,14 +134,43 @@ def _quad_floaters(toolkit, torch):
 
 
 def _quad_reconstruction_with_progress(remeshing, source, progress):
-    """Instrument only the signed-distance loop in the verified CuMesh source."""
+    """Retire dead sparse-grid buffers; optionally report verified SDF batches."""
     tree = ast.parse(source.read_text(encoding='utf-8'), filename=str(source))
-    reconstruct, = (node for node in tree.body if isinstance(node, ast.FunctionDef)
-                    and node.name == 'reconstruct_mesh_dc_quad')
-    inner_filter, = (node for node in reconstruct.body if isinstance(node, ast.FunctionDef)
-                     and node.name == 'chunked_sdf_raystab')
-    loop, = (node for node in inner_filter.body if isinstance(node, ast.For))
-    loop.iter = ast.parse('_studio_quad_batches(N, chunk_size, device)', mode='eval').body
+    functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                 and node.name == 'reconstruct_mesh_dc_quad']
+    if len(functions) != 1:
+        raise ValueError('Unable to locate the verified QuadDC function.')
+    reconstruct = functions[0]
+    sparse_loops = [node for node in reconstruct.body if isinstance(node, ast.While)
+                    and isinstance(node.test, ast.Constant) and node.test.value is True]
+    expected = [ast.parse(code).body[0] for code in (
+        'pts = ((coords.float() + 0.5) / base_res - 0.5) * scale + center',
+        'dist = chunked_udf(bvh, pts)',
+        'coords = coords[torch.abs(dist - eps) < 0.87 * cell + eps * 0.5]',
+    )]
+    if len(sparse_loops) != 1:
+        raise ValueError('Unable to locate the verified QuadDC sparse-grid loop.')
+    sparse = sparse_loops[0]
+    anchors = [index for index in range(len(sparse.body) - 2)
+               if all(ast.dump(sparse.body[index + offset]) == ast.dump(node)
+                      for offset, node in enumerate(expected))]
+    if len(anchors) != 1 or sum(ast.dump(node) == ast.dump(expected[-1])
+                                for node in ast.walk(reconstruct)) != 1:
+        raise ValueError('The verified QuadDC sparse-grid lifetime anchors changed.')
+    index = anchors[0] + 3
+    # Neither array is read again after the coordinate filter. In particular,
+    # retaining the final level's points/distances overlaps dual-contouring maps.
+    retire = ast.Delete(targets=[ast.Name(id=name, ctx=ast.Del()) for name in ('pts', 'dist')])
+    sparse.body.insert(index, ast.copy_location(retire, sparse.body[index - 1]))
+    if progress is not None:
+        inner_filters = [node for node in reconstruct.body if isinstance(node, ast.FunctionDef)
+                         and node.name == 'chunked_sdf_raystab']
+        if len(inner_filters) != 1:
+            raise ValueError('Unable to locate the verified QuadDC signed-distance helper.')
+        loops = [node for node in inner_filters[0].body if isinstance(node, ast.For)]
+        if len(loops) != 1:
+            raise ValueError('Unable to locate the verified QuadDC signed-distance loop.')
+        loops[0].iter = ast.parse('_studio_quad_batches(N, chunk_size, device)', mode='eval').body
 
     def batches(total, chunk_size, device):
         label = 'Filtering inner faces with QuadDC'
@@ -191,10 +220,9 @@ def reconstruct_quad(toolkit, cumesh_directory, vertices, faces, *, options=None
             or indices.ndim != 2 or indices.shape[1] != 3 or not len(indices)
             or indices.min() < 0 or indices.max() >= len(position)):
         raise ValueError('QuadDC expects finite indexed triangles.')
-    reconstruct = cumesh.remeshing.reconstruct_mesh_dc_quad
-    if recipe['remove_inner_faces'] and quad_progress is not None:
-        reconstruct = _quad_reconstruction_with_progress(cumesh.remeshing, cumesh_directory / 'remeshing.py',
-                                                         quad_progress)
+    reconstruct = _quad_reconstruction_with_progress(
+        cumesh.remeshing, cumesh_directory / 'remeshing.py',
+        quad_progress if recipe['remove_inner_faces'] else None)
     with torch.inference_mode():
         position, indices = reconstruct(
             position, indices, recipe['resolution'], band=recipe['remesh_band'],
