@@ -520,6 +520,19 @@ class ServerRuntime:
             async with workspace.lock:
                 await self.reconcile(workspace, rows)
 
+    async def export_status(self, workspace, identifier):
+        # A worker's terminal report precedes process exit and quota publication.
+        # Exports run outside workspace.active, unlike queued model workers.
+        await self.settle(workspace)
+        data = workspace.studio.export_status(identifier)
+        job = next((row for row in self.store.jobs(workspace.user_id) if row['id'] == identifier), None)
+        if data.get('state') == 'done' and job and job['state'] != 'done':
+            if job['state'] in TERMINAL:
+                data.update(state=job['state'], stage='Export was not published', progress=0)
+            else:
+                data.update(state='running', stage='Finalizing export', progress=99)
+        return data
+
     async def reconcile(self, workspace, rows):
         user = self.store.get_user(workspace.user_id)
         for row in rows:
