@@ -129,6 +129,8 @@
 !/tests/queue_retry.py
 !/tests/presentation_turntable.py
 !/tests/collection_preview_cache.py
+!/tests/collection_preview_renderer.py
+!/tests/collection_previews.mjs
 !/tests/server_store.py
 !/tests/server_lan.py
 !/tests/server_export_publication.py

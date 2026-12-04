@@ -234,6 +234,11 @@ def render_collection_card(glb: Path, *, cancel: threading.Event | None = None):
             process = None
             try:
                 options = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {'start_new_session': True}
+                if os.name == 'nt':
+                    # Inherited AppCompat layers can make headless Edge exit before rendering.
+                    # Keep this change local to the disposable browser process.
+                    options['env'] = {name: value for name, value in os.environ.items()
+                                      if name.upper() != '__COMPAT_LAYER'}
                 process = subprocess.Popen([
                     str(browser), '--headless=new', f'--user-data-dir={profile}',
                     '--no-first-run', '--no-default-browser-check', '--no-proxy-server',

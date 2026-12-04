@@ -27,7 +27,7 @@ import {createCreateGuide} from './create-guide.js?v=guided-create';
 import { textureMethodAvailability, textureMethodChoices } from './texture-methods.js?v=figure-master-ultratex';
 import {createCardMenu,updateCardStatus,icon} from './card-menu.js?v=texture-variant';
 import {createCardTurntables} from './card-turntable.js?v=figure-master-ultratex';
-import {createCollectionPreviews} from './collection-previews.js?v=collection-images';
+import {createCollectionPreviews} from './collection-previews.js?v=collection-preview-recovery';
 const $=id=>document.getElementById(id);
 const cardTurntables=createCardTurntables($('libraryGrid'));
 const collectionPreviews=createCollectionPreviews();
