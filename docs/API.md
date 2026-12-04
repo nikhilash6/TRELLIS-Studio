@@ -554,11 +554,12 @@ Upload a **new** image to this workspace with `POST /uploads`, then request:
 
 Send this to `POST /models/{id}/retexture`. The optional crop is normalized
 `[left, top, right, bottom]` after EXIF orientation; its default uses the whole image.
-`memory_mode` defaults to `low_vram` (1024-token projection chunks). Choose
-`balanced` for the standard 4096-token chunks. Low VRAM means lower projection
-memory, potentially slower; same output size. Both modes retain the selected
-seed, views, resolution, steps, guidance, checkpoint precision and 2K atlas size.
-They do not guarantee a VRAM ceiling or bit-identical generated pixels.
+`memory_mode` defaults to `low_vram`: 768 px internal views and 1024-token
+projection chunks. Smaller internal views may soften fine texture detail;
+the final atlas remains 2K. Choose `balanced` to retain the standard 1024 px
+internal views and 4096-token chunks. Both modes keep the number of views,
+steps, guidance, seed and checkpoint precision. Neither mode guarantees a VRAM
+ceiling or bit-identical generated pixels. No allocator cap is added by either mode.
 Optional `memory_diagnostics: true` logs the native GPU memory estimate;
 it also adds bounded projection shape and allocator counters to the generation
 log when significant allocation peaks appear. Its default is `false`, and it
@@ -568,7 +569,7 @@ References accept PNG/JPEG/WebP, at most 25 MB and 16 megapixels, with at least
 and a separate cropped `input.png`; it does not reuse the parent's old view images
 or geometry recipe. The selected model is the base, including an already retextured
 copy. Its parent stays unchanged and remains linked in History.
-The selected memory mode and effective runtime options are retained with the new
+The selected memory mode, internal view resolution, output atlas and effective runtime options are retained with the new
 reference provenance in settings and the finished result.
 
 Poll the returned `status_url`. Successful output verifies the source positions,

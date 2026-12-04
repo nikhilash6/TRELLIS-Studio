@@ -50,7 +50,7 @@ class ReferenceRetexture(Contract):
     crop: tuple[Coordinate,Coordinate,Coordinate,Coordinate] = Field(default=(0,0,1,1),
         description='Normalized [left, top, right, bottom] crop after EXIF orientation; defaults to the full image.')
     memory_mode: Literal['low_vram','balanced'] = Field(default='low_vram',
-        description='Low VRAM uses smaller projection chunks, potentially slower; same output size. Balanced uses the standard chunks.')
+        description='Low VRAM uses 768 px internal views and 1024-token projection chunks; fine texture detail may soften. Balanced keeps 1024 px views and 4096-token chunks. Both output a 2K atlas.')
     memory_diagnostics: bool = Field(default=False,strict=True,
         description='Log native GPU memory estimates and bounded projection allocator counters without changing the generation recipe or memory limit.')
 

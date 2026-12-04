@@ -13,7 +13,7 @@ from server_store import Store
 from server_runtime import reserve_bytes
 from studio_workspace import read,write
 from generation_view_projection import digest
-from reference_retexture_cpu import fixture,fake_mask,fake_texture
+from reference_retexture_cpu import fixture,fake_mask,fake_texture,LOW_RUNTIME_OPTIONS
 from model_finishing_worker import run as run_worker
 from reference_retexture import OPERATION,verify_geometry
 
@@ -52,7 +52,7 @@ def new_image():
     stream=io.BytesIO();Image.new('RGBA',(48,64),'#1199ccff').save(stream,format='PNG');return stream.getvalue()
 
 
-def check_copy(folder,parent,original,*,memory_mode='low_vram',memory_diagnostics=False,allocator_budget_mib=0):
+def check_copy(folder,parent,original,*,memory_mode='low_vram',memory_diagnostics=False):
     assert (folder/'source.glb').read_bytes()==original['model.glb']
     settings=read(folder/'settings.json');assert settings['asset_type']=='imported' and settings['source_kind']==OPERATION
     assert settings['parent_id']==parent.name and settings['texture_size']==2048
@@ -66,9 +66,10 @@ def check_copy(folder,parent,original,*,memory_mode='low_vram',memory_diagnostic
     from reference_retexture import runtime_options
     provenance=request['reference_retexture']
     assert provenance['memory_mode']==memory_mode and provenance['memory_diagnostics'] is memory_diagnostics
-    assert provenance['runtime_options']==runtime_options(memory_mode,memory_diagnostics,allocator_budget_mib=allocator_budget_mib)
-    if allocator_budget_mib:assert provenance['experimental_allocator_budget_mib']==allocator_budget_mib
-    else:assert 'experimental_allocator_budget_mib' not in provenance
+    assert provenance['runtime_options']==runtime_options(memory_mode,memory_diagnostics)
+    assert provenance['internal_view_resolution']==(768 if memory_mode=='low_vram' else 1024)
+    assert provenance['output_atlas']==[2048,2048]
+    assert 'experimental_allocator_budget_mib' not in provenance
     assert settings['reference_retexture']=={**provenance,'source_sha256':digest(folder/'source.glb')}
     assert request['multiview_reference']['reference_file']=='input.png' and request['multiview_reference']['native_ultratex']
     assert (folder/'reference-original.png').read_bytes()==new_image()
@@ -103,7 +104,8 @@ def run():
             support=call(base,'GET',route,client=alice).json()
             assert support['ready'] and support['supported'] and support['output_atlas']==[2048,2048] and support['local_preview']
             assert support['default_memory_mode']=='low_vram'
-            assert support['memory_modes']==[dict(id='low_vram',label='Low VRAM',token_chunk=1024),dict(id='balanced',label='Balanced',token_chunk=4096)]
+            assert support['memory_modes']==[dict(id='low_vram',label='Low VRAM · 768 px views',token_chunk=1024,view_resolution=768),
+                                             dict(id='balanced',label='Balanced · 1024 px views',token_chunk=4096,view_resolution=1024)]
             upload=lambda client:call(base,'POST','/api/v1/uploads',201,client,files={'file':('new.png',new_image(),'image/png')}).json()
             other=upload(bob);own=upload(alice);recipe=dict(upload_id=own['id'],crop=[0,.25,1,.75])
             call(base,'POST',route,404,bob,json=recipe)
@@ -122,6 +124,7 @@ def run():
             assert '/api/v1/models/{identifier}/retexture' in schema['paths']
             mode=schema['components']['schemas']['ReferenceRetexture']['properties']['memory_mode']
             assert mode['enum']==['low_vram','balanced'] and mode['default']=='low_vram'
+            assert all(value in mode['description'] for value in ('768','1024','2K'))
             # Admission rollback includes the newly staged reference and entire derived model.
             used=store.get_user(users['alice']['id'])['disk_used_bytes']
             store.update_user(admin['id'],users['alice']['id'],dict(disk_limit_bytes=used+MIB))
@@ -154,27 +157,11 @@ def run():
             assert read(child/'result.json')[OPERATION]['geometry_uv_equal']
             provenance=read(child/'result.json')[OPERATION]['reference_retexture']
             assert provenance['memory_mode']=='balanced' and provenance['runtime_options']=={'387':{'token_chunk':4096,'adaptive_diagnostics':True}}
-            # The private-process experiment is recorded at admission, then survives
-            # clearing that environment before the real queued worker dispatch.
-            from reference_retexture import PRIVATE_ALLOCATOR_BUDGET_ENV
-            with patch.dict('os.environ',{PRIVATE_ALLOCATOR_BUDGET_ENV:'8192'}):
-                experimental=call(base,'POST',route,202,alice,json=recipe).json()
-                budget_child=workspace.outputs/experimental['id']
-                check_copy(budget_child,parent,original,allocator_budget_mib=8192)
-                balanced=call(base,'POST',route,202,alice,json={**recipe,'memory_mode':'balanced'}).json()
-                check_copy(workspace.outputs/balanced['id'],parent,original,memory_mode='balanced')
-                call(base,'POST',f'/api/v1/jobs/{balanced["id"]}/cancel',client=alice)
-            state.runtime.set_paused(False)
-            eventually(lambda:call(base,'GET',experimental['status_url'],client=alice).json()['state']=='done')
-            state.runtime.set_paused(True)
-            budget_result=read(budget_child/'result.json')[OPERATION]['reference_retexture']
-            assert budget_result['experimental_allocator_budget_mib']==8192
-            assert budget_result['runtime_options']=={'387':{'token_chunk':1024,'max_vram_mb':8192}}
             chained=call(base,'POST',f'/api/v1/models/{child.name}/retexture',202,alice,json=recipe).json()
             grandchild=workspace.outputs/chained['id']
             assert read(grandchild/'settings.json')['parent_id']==child.name
             assert (grandchild/'source.glb').read_bytes()==(child/'model.glb').read_bytes()
-            assert read(grandchild/'settings.json')['reference_retexture']['runtime_options']=={'387':{'token_chunk':1024}}
+            assert read(grandchild/'settings.json')['reference_retexture']['runtime_options']==LOW_RUNTIME_OPTIONS
             call(base,'POST',f'/api/v1/jobs/{grandchild.name}/cancel',client=alice)
             assert store.get_user(users['alice']['id'])['credits']==0 and not store.user_ledger(users['alice']['id'])
             for name,value in original.items():assert (parent/name).read_bytes()==value
@@ -191,7 +178,7 @@ def run():
                 assert app.STUDIO.workspace.pending(child.name)
                 run_worker(child);assert verify_geometry(parent/'model.glb',child/'model.glb')
                 assert read(child/'status.json')['state']=='done'
-                assert read(child/'result.json')[OPERATION]['reference_retexture']['runtime_options']=={'387':{'token_chunk':1024}}
+                assert read(child/'result.json')[OPERATION]['reference_retexture']['runtime_options']==LOW_RUNTIME_OPTIONS
                 balanced=call(base,'POST',f'/api/v1/models/{parent.name}/retexture',202,
                     json=dict(upload_id=own['id'],crop=[0,.25,1,.75],memory_mode='balanced',memory_diagnostics=True))
                 child=app.OUTPUT/balanced.json()['id'];check_copy(child,parent,original,memory_mode='balanced',memory_diagnostics=True)

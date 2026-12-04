@@ -78,8 +78,8 @@ export function createReferenceRetexture({api,getRecords,startJob,compare}){
    const choose=input('file','',{accept:'image/png,image/jpeg,image/webp'});choose.setAttribute('aria-label','New texture reference');
    choose.onchange=()=>void load(s,choose.files?.[0]);
    const chooser=field('New front reference image',choose,'Choose a clear, level view. Unseen sides are generated; inspect their materials and seams.');
-   const memory=select([['low_vram','Low VRAM'],['balanced','Balanced']],'low_vram');memory.setAttribute('aria-label','Memory mode');
-   const memoryField=field('Memory mode',memory,'Lower projection memory, potentially slower; same output size.');
+   const memory=select([['low_vram','Low VRAM · 768 px views'],['balanced','Balanced · 1024 px views']],'low_vram');memory.setAttribute('aria-label','Memory mode');
+   const memoryField=field('Memory mode',memory,'Low VRAM uses smaller internal views and may soften texture detail. The final atlas remains 2K.');
    const diagnostics=input('checkbox','');
    const diagnosticsField=el('label','check');diagnosticsField.append(diagnostics,el('span','','Log memory estimates'));
    s.cropArea=el('section','retexture-crop');s.cropArea.hidden=true;

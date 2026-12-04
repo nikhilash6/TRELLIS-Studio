@@ -139,15 +139,15 @@ def run(folder):
                 method = request.get('texture_method', 'multiview')
                 kwargs={}
                 if operation == RETEXTURE_OPERATION:
-                    from reference_retexture import runtime_options
+                    from reference_retexture import runtime_options,MEMORY_VIEW_RESOLUTION
                     provenance=dict(request['reference_retexture'])
                     mode=provenance.get('memory_mode','low_vram')
                     diagnostics=provenance.get('memory_diagnostics',False)
-                    options=runtime_options(mode,diagnostics,
-                        allocator_budget_mib=provenance.get('experimental_allocator_budget_mib',0))
+                    options=runtime_options(mode,diagnostics)
                     if provenance.get('runtime_options',options)!=options:
                         raise ValueError('Retexture runtime options do not match the selected memory mode.')
-                    provenance.update(memory_mode=mode,memory_diagnostics=diagnostics,runtime_options=options)
+                    provenance.update(memory_mode=mode,memory_diagnostics=diagnostics,runtime_options=options,
+                        internal_view_resolution=MEMORY_VIEW_RESOLUTION[mode],output_atlas=[2048,2048])
                     kwargs['runtime_options']=options
                 report = refine_multiview_texture(folder, source, target, request['multiview_reference'], progress, method,**kwargs)
                 if operation == RETEXTURE_OPERATION:

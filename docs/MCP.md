@@ -246,14 +246,16 @@ one static indexed UV0 surface with an embedded 1K/2K/4K color atlas and produce
 model and previous references remain on its parent card. Both editions use the
 installed UltraTex component and its existing private, non-commercial evaluation
 terms. Server uses the account's disk quota and zero generation credits.
-`memory_mode` defaults to `low_vram` (1024-token projection chunks): lower
-projection memory, potentially slower; same output size. `balanced` retains
-4096-token chunks. The sampling recipe and precision stay the same; neither mode
-guarantees a VRAM ceiling or bit-identical generated pixels. Set optional
+`memory_mode` defaults to `low_vram`: 768 px internal views and 1024-token
+projection chunks. Smaller internal views may soften fine texture detail;
+the final atlas remains 2K. `balanced` retains 1024 px views and 4096-token chunks.
+View count, steps, guidance, seed and precision stay the same. Neither mode
+guarantees a VRAM ceiling or bit-identical generated pixels; neither adds an
+allocator cap. Set optional
 `memory_diagnostics: true` to log native GPU memory estimates and bounded
 projection shape/allocator counters at significant peaks (default `false`).
 These records stay in the generation log and do not replace progress stages.
-The mode and effective runtime options are saved with the new reference provenance
+The mode, internal view resolution, output atlas and effective runtime options are saved with the new reference provenance
 and result.
 
 `studio_status` lists each `generation_methods` entry and the

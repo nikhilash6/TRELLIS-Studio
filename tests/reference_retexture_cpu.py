@@ -14,6 +14,7 @@ from studio_workspace import read,write
 from reference_retexture import OPERATION,inspect,stage_reference,verify_geometry,crop_box,runtime_options
 from retexture_worker import append_textures
 from model_finishing_worker import run as run_worker
+LOW_RUNTIME_OPTIONS={'358':{'view_resolution':768},'364':{'view_resolution':768},'387':{'token_chunk':1024}}
 
 
 def check_runtime_recipe():
@@ -36,11 +37,17 @@ def check_runtime_recipe():
         load=namespace['load_texture_recipe'];original=load()
         for mode in ('low_vram','balanced'):
             for diagnostics in (False,True):
-                for budget in ((0,8192) if mode=='low_vram' else (0,)):
-                    expected=deepcopy(original);options=runtime_options(mode,diagnostics,allocator_budget_mib=budget)
-                    expected['387']['inputs'].update(options['387'])
-                    assert load(options)==expected
+                expected=deepcopy(original);options=runtime_options(mode,diagnostics)
+                expected['387']['inputs']['token_chunk']=1024 if mode=='low_vram' else 4096
+                if diagnostics:expected['387']['inputs']['adaptive_diagnostics']=True
+                if mode=='low_vram':
+                    expected['358']['inputs']['view_resolution']=768
+                    expected['364']['inputs']['view_resolution']=768
+                    assert options.keys()=={'358','364','387'}
+                else:
                     assert options.keys()=={'387'}
+                assert load(options)==expected
+                if mode=='balanced' and not diagnostics:assert load(options)==original
 
 
 def write_glb(path,document,binary):
@@ -113,13 +120,15 @@ def run():
         with (patch('gpu_runtime.select_gpu'),patch('gpu_runtime.configure_interactive_process'),
               patch('native_pixal3d.prepare_texture_mask',fake_mask),patch('native_game_profile.texture_mesh',side_effect=fake_texture) as bake):
             run_worker(job)
-        assert bake.call_args.kwargs['options']=={'387':{'token_chunk':1024}}
+        assert bake.call_args.kwargs['options']==LOW_RUNTIME_OPTIONS
         assert read(job/'status.json')['state']=='done',read(job/'status.json')
         assert verify_geometry(source,job/'model.glb')
         result=read(job/'result.json');assert result['texture_size']==2048
         assert result[OPERATION]['reference_retexture']['crop']==[0,.25,1,.75]
         assert result[OPERATION]['reference_retexture']['memory_mode']=='low_vram'
-        assert result[OPERATION]['reference_retexture']['runtime_options']=={'387':{'token_chunk':1024}}
+        assert result[OPERATION]['reference_retexture']['runtime_options']==LOW_RUNTIME_OPTIONS
+        assert result[OPERATION]['reference_retexture']['internal_view_resolution']==768
+        assert result[OPERATION]['reference_retexture']['output_atlas']==[2048,2048]
         before,old=read_glb(source);after,new=read_glb(job/'model.glb');assert new.startswith(old)
         primitive=before['meshes'][0]['primitives'][0]
         for index in [*primitive['attributes'].values(),primitive['indices']]:
@@ -148,13 +157,25 @@ def run():
             bake_copy(source,reference,legacy/'model.glb',legacy,lambda *_:None)
         assert 'options' not in bake.call_args.kwargs
         assert verify_geometry(source,legacy/'model.glb')
-        # A staged request cannot override unrelated runtime or quality settings.
-        tampered=root/'tampered';staged_job(tampered,source,reference)
-        request=read(tampered/'finishing-request.json')
-        request['reference_retexture']['runtime_options']['358']={'view_resolution':512}
-        write(tampered/'finishing-request.json',request)
-        with patch('gpu_runtime.select_gpu') as select,patch('gpu_runtime.configure_interactive_process'),contextlib.redirect_stderr(io.StringIO()):run_worker(tampered)
-        assert read(tampered/'status.json')['state']=='error' and not (tampered/'model.glb').exists();select.assert_not_called()
+        # Both modes and diagnostics variants reject altered view/recipe/runtime
+        # signatures before selecting a GPU: 2 * 2 * 8 independent cases.
+        changes=[('358','view_resolution',512),('364','view_resolution',512),('358','view_count',6),
+                 ('358','steps',1),('358','guidance',0),('358','seed',123),
+                 ('387','token_chunk',2048),('387','max_vram_mb',8192)]
+        rejected=0
+        for mode in ('low_vram','balanced'):
+            for diagnostics in (False,True):
+                for index,(node,key,value) in enumerate(changes):
+                    tampered=root/f'tampered-{mode}-{diagnostics}-{index}'
+                    staged_job(tampered,source,reference,memory_mode=mode,memory_diagnostics=diagnostics)
+                    request=read(tampered/'finishing-request.json')
+                    request['reference_retexture']['runtime_options'].setdefault(node,{})[key]=value
+                    write(tampered/'finishing-request.json',request)
+                    with (patch('gpu_runtime.select_gpu') as select,patch('gpu_runtime.configure_interactive_process'),
+                          contextlib.redirect_stderr(io.StringIO()),contextlib.redirect_stdout(io.StringIO())):run_worker(tampered)
+                    assert read(tampered/'status.json')['state']=='error' and not (tampered/'model.glb').exists()
+                    select.assert_not_called();rejected+=1
+        assert rejected==32
         # A changed reference is rejected before inference, without publishing any GLB.
         changed=root/'changed';staged_job(changed,source,reference)
         Image.new('RGBA',(48,64),'white').save(changed/'input.png')
@@ -177,25 +198,8 @@ def run():
             try:runtime_options(invalid)
             except ValueError:pass
             else:raise AssertionError('Invalid memory mode accepted')
-        assert runtime_options()=={'387':{'token_chunk':1024}}
+        assert runtime_options()==LOW_RUNTIME_OPTIONS
         assert runtime_options('balanced')=={'387':{'token_chunk':4096}}
-        from reference_retexture import PRIVATE_ALLOCATOR_BUDGET_ENV,private_allocator_budget
-        for invalid in (-1,True,'8192',255,8193,131328):
-            try:runtime_options(allocator_budget_mib=invalid)
-            except ValueError:pass
-            else:raise AssertionError('Invalid private allocator budget accepted')
-        try:runtime_options('balanced',allocator_budget_mib=8192)
-        except ValueError:pass
-        else:raise AssertionError('Private allocator budget accepted in Balanced')
-        with patch.dict('os.environ',{PRIVATE_ALLOCATOR_BUDGET_ENV:'8192'}):
-            assert private_allocator_budget('low_vram')==8192 and private_allocator_budget('balanced')==0
-            assert runtime_options()=={'387':{'token_chunk':1024}}
-        for raw in ('-1','1.5','garbage','8193','131328'):
-            with patch.dict('os.environ',{PRIVATE_ALLOCATOR_BUDGET_ENV:raw}):
-                try:private_allocator_budget('low_vram')
-                except ValueError:pass
-                else:raise AssertionError('Invalid private allocator environment accepted')
-                assert private_allocator_budget('balanced')==0
         assert source.read_bytes()==original
     print('Reference retexture CPU atlas, image/crop provenance, source preservation, geometry/UV bits and corrupt-output checks passed.')
 

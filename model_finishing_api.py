@@ -201,12 +201,11 @@ def install(router, app, upload):
                                                        reference_sha256=digest(generation_cutout))
             shutil.copy2(source, target / 'source.glb')
             if operation == RETEXTURE_OPERATION:
-                from reference_retexture import stage_reference,runtime_options,private_allocator_budget
+                from reference_retexture import stage_reference,runtime_options,MEMORY_VIEW_RESOLUTION
                 provenance=stage_reference(new_reference,target,reference_crop)
-                budget=private_allocator_budget(reference_memory_mode)
                 provenance.update(memory_mode=reference_memory_mode,memory_diagnostics=reference_memory_diagnostics,
-                    runtime_options=runtime_options(reference_memory_mode,reference_memory_diagnostics,allocator_budget_mib=budget))
-                if budget:provenance['experimental_allocator_budget_mib']=budget
+                    internal_view_resolution=MEMORY_VIEW_RESOLUTION[reference_memory_mode],output_atlas=[2048,2048],
+                    runtime_options=runtime_options(reference_memory_mode,reference_memory_diagnostics))
                 request['reference_retexture']=provenance
                 request['multiview_reference']=dict(reference_file='input.png',source_sha256=digest(source),
                     reference_sha256=provenance['reference_sha256'],native_ultratex=True)
@@ -276,8 +275,8 @@ def install(router, app, upload):
                 'output_atlas':[2048,2048],'texture_method':'ultratex','local_preview':True,
                 'usage':'Private, non-commercial evaluation; existing UltraTex model terms apply.',
                 'new_reference_required':True,'default_memory_mode':'low_vram',
-                'memory_modes':[dict(id='low_vram',label='Low VRAM',token_chunk=1024),
-                                dict(id='balanced',label='Balanced',token_chunk=4096)]}
+                'memory_modes':[dict(id='low_vram',label='Low VRAM · 768 px views',token_chunk=1024,view_resolution=768),
+                                dict(id='balanced',label='Balanced · 1024 px views',token_chunk=4096,view_resolution=1024)]}
 
     @router.post('/models/{identifier}/retexture',tags=['Models'],status_code=202,response_model=JobAccepted,
                  summary='Generate new PBR materials from an uploaded image on a linked static copy')

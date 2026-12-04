@@ -32,6 +32,7 @@ async def run():
             assert {'get_retexture_options','queue_retexture','queue_texture_projection'}<=tools.keys()
             assert tools['get_retexture_options'].annotations.read_only_hint
             assert not tools['queue_retexture'].annotations.read_only_hint and not tools['queue_retexture'].annotations.destructive_hint
+            assert all(value in tools['queue_retexture'].description for value in ('768','1024','2K'))
             result=await client.call_tool('get_retexture_options',{'model_id':MODEL})
             assert not result.is_error and result.structured_content['ready']
             assert MockAPI.calls[-1]['path']==f'/api/v1/models/{MODEL}/retexture'
