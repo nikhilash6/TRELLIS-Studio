@@ -100,7 +100,7 @@ def reserve_bytes(settings, script, folder):
         return 128 * MIB + 4 * source_bytes
     if script == 'model_finishing_worker.py':
         source_bytes = (folder / 'source.glb').stat().st_size
-        copies = 3 if settings.get('source_kind') == 'multiview_texture_refinement' else 2
+        copies = 3 if settings.get('source_kind') in ('multiview_texture_refinement','reference_retexture') else 2
         return 128 * MIB + copies * source_bytes
     if script=='generated_animation_worker.py' and settings.get('generated_animation_action')=='apply':
         return 32*MIB+3*(folder/'source.glb').stat().st_size+tree_bytes(folder/'LODs')

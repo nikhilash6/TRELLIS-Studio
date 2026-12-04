@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from server_lan import PASSWORD,MIB,account,call,eventually,login,serve
 from server_store import Store
+from server_runtime import reserve_bytes
 from studio_workspace import read,write
 from generation_view_projection import digest
 from reference_retexture_cpu import fixture,fake_mask,fake_texture
@@ -114,7 +115,11 @@ def run():
             store.update_user(admin['id'],users['alice']['id'],dict(disk_limit_bytes=512*MIB))
             accepted=call(base,'POST',route,202,alice,json=recipe).json();child=workspace.outputs/accepted['id']
             check_copy(child,parent,original)
+            budget=reserve_bytes({'source_kind':OPERATION},'model_finishing_worker.py',child)
+            assert budget==reserve_bytes({'source_kind':'multiview_texture_refinement'},'model_finishing_worker.py',child)
+            assert budget==128*MIB+3*(child/'source.glb').stat().st_size
             assert next(row for row in store.jobs(users['alice']['id']) if row['id']==child.name)['credit_cost']==0
+            assert next(row for row in store.jobs(users['alice']['id']) if row['id']==child.name)['reserve_bytes']==budget
             call(base,'GET',accepted['status_url'],404,bob)
             call(base,'GET',f'/api/v1/models/{child.name}/files/input.png',404,bob)
             call(base,'POST',f'/api/v1/jobs/{child.name}/cancel',404,bob)
