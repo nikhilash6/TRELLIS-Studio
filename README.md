@@ -96,6 +96,16 @@ Use **Prepare → Game Copy from HD** to place protected regions on a compatible
 
 Open **Finishing board** from a model card or from **Prepare**. Queue geometry variants from a saved generation cache or choose **Queue texture refinement** for a compatible textured GLB with a saved cutout. The texture copy keeps the mesh, UVs and texture size. UltraTex requires a 2K atlas. **Compare** shows the results at the same scale and camera angle.
 
+Use **Prepare → Retexture from image** to give an imported static GLB a new appearance.
+Choose a new front reference, crop it and create a linked copy. The first version supports
+one indexed mesh surface with UV0 and an embedded square 1K, 2K or 4K color atlas; it
+creates **2K** albedo and metallic/roughness maps while preserving geometry, UVs,
+scene placement and the source normal map. Animated models and multiple surfaces
+are outside this workflow. Open the same tool on a completed copy to **Compare with
+original**. Both editions use the installed native UltraTex component and its existing
+private, non-commercial evaluation terms. Unseen sides are generated; inspect seams,
+material consistency and the back of the model before keeping a result.
+
 The source cache can take hundreds of megabytes per model. Studio stores it once per source and keeps it local to this installation. Collection ZIPs preserve the finished models and recipes. The cache is optional and leaves generation profiles intact.
 
 ### Generation profiles

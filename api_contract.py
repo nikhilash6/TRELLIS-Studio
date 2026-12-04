@@ -45,6 +45,18 @@ class ReferencePreview(ReferenceUploads):
     remove_bg: bool = True
 
 
+class ReferenceRetexture(Contract):
+    upload_id: Identifier = Field(description='A new image uploaded to this workspace.')
+    crop: tuple[Coordinate,Coordinate,Coordinate,Coordinate] = Field(default=(0,0,1,1),
+        description='Normalized [left, top, right, bottom] crop after EXIF orientation; defaults to the full image.')
+
+    @model_validator(mode='after')
+    def validate_crop(self):
+        if self.crop[0]>=self.crop[2] or self.crop[1]>=self.crop[3]:
+            raise ValueError('Choose a nonempty crop inside the reference image.')
+        return self
+
+
 class ReferencePreviewView(Contract):
     role: ViewRole
     width: int

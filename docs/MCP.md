@@ -229,6 +229,17 @@ checking the library first, as the request may already have been accepted.
 
 ## Other tools and resources
 
+For new-image material copies, call `get_retexture_options(model_id)`, upload a new
+PNG/JPEG/WebP with `upload_source`, then call `queue_retexture` with
+`{"model_id":"<model ID>","recipe":{"upload_id":"<image upload ID>","crop":[0,0,1,1]}}`.
+The crop is normalized `[left, top, right, bottom]` after image orientation. Poll
+`get_model` using the returned copy ID. This initial native UltraTex workflow uses
+one static indexed UV0 surface with an embedded 1K/2K/4K color atlas and produces
+2K materials. Source geometry, UVs and placement remain unchanged. The original
+model and previous references remain on its parent card. Both editions use the
+installed UltraTex component and its existing private, non-commercial evaluation
+terms. Server uses the account's disk quota and zero generation credits.
+
 `studio_status` lists each `generation_methods` entry and the
 `create_master_finishing` methods installed on this host.
 `queue_generation` accepts `engine: "pixal3d_single"` for one reference image,

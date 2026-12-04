@@ -105,6 +105,7 @@
 !/baked_game_copy.py
 !/game_bake_blender.py
 !/model_finishing_api.py
+!/reference_retexture.py
 !/model_finishing_worker.py
 !/pixal3d_setup.py
 !/Install Pixal3D.cmd
@@ -113,6 +114,10 @@
 !/tests/
 /tests/*
 !/tests/_support.py
+!/tests/reference_retexture_cpu.py
+!/tests/reference_retexture_server.py
+!/tests/reference_retexture_mcp.py
+!/tests/reference_crop.mjs
 !/tests/pixal3d_sampling.py
 !/tests/worker_memory.py
 !/tests/pixal3d_generation.py
@@ -171,6 +176,9 @@
 !/integrations/
 !/unity/
 /web/*
+!/web/reference-retexture.js
+!/web/reference-retexture.css
+!/web/reference-crop-geometry.js
 !/web/texture-projection.js
 !/web/texture-projection-geometry.js
 !/web/texture-projection-auto-align.js

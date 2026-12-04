@@ -8,6 +8,7 @@ import traceback
 
 from studio_import import validate_glb
 from studio_workspace import read, write
+from reference_retexture import OPERATION as RETEXTURE_OPERATION
 
 
 ROOT = Path(__file__).resolve().parent
@@ -133,10 +134,15 @@ def run(folder):
                         report.update(method='generation_reference', alignment='supplied_camera', reference='prepared',
                                       reference_sha256=cutout['reference_sha256'], model_sha256=digest(target))
                 completed = 'Texture projection ready'
-            elif operation == 'multiview_texture_refinement':
+            elif operation in ('multiview_texture_refinement',RETEXTURE_OPERATION):
                 method = request.get('texture_method', 'multiview')
                 report = refine_multiview_texture(folder, source, target, request['multiview_reference'], progress, method)
-                completed = 'UltraTex 2K ready' if method == 'ultratex' else 'Multiview texture ready'
+                if operation == RETEXTURE_OPERATION:
+                    from reference_retexture import verify_geometry
+                    verify_geometry(source,target)
+                    report['reference_retexture']=request['reference_retexture']
+                completed = ('Retextured copy ready' if operation == RETEXTURE_OPERATION else
+                             'UltraTex 2K ready' if method == 'ultratex' else 'Multiview texture ready')
             elif operation == 'baked_game_copy':
                 from baked_game_copy import run_baked_game_copy
                 report = run_baked_game_copy(source, target, options=request['options'], progress=progress)
@@ -149,7 +155,7 @@ def run(folder):
         if operation == 'baked_game_copy':
             result.update(triangles=report['triangles'], vertices=report['vertices'],
                           texture_size=request['options']['texture_size'])
-        elif operation == 'multiview_texture_refinement':
+        elif operation in ('multiview_texture_refinement',RETEXTURE_OPERATION):
             if report.get('texture_method') == 'ultratex':
                 result['texture_size'] = 2048
             if isinstance(result.get('finishing'), dict):
