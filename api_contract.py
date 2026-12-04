@@ -5,7 +5,7 @@ from pydantic import BaseModel,ConfigDict,Field,field_validator,model_validator
 from studio_version import VERSION
 from generation_options import (GENERATION_PRESETS, HI3D_FINISHING_METHODS, TRIANGLE_MIN, TRIANGLE_MAX,
                                 validate_hi3d_overrides)
-from generation_profiles import PIXAL_MULTIVIEW_PROFILE
+from generation_profiles import PIXAL_MULTIVIEW_PROFILE, NATIVE_MULTIVIEW_PROFILES
 from retarget_catalogue import ANIMATIONS
 Identifier=Annotated[str,Field(pattern=r'^[a-f0-9]{32}$')]
 
@@ -111,12 +111,12 @@ class MultiViewGeneration(ReferenceUploads):
     hd_reconstruction: bool = Field(default=False, strict=True, description='Reconstruct the Dense Master at grid 768. Mutually exclusive with repair_surface.')
     reproject_face: bool = False
     priority: int = Field(default=0, ge=-2, le=2)
-    workflow_options: dict | None = Field(default=None, description='Advanced stage overrides for a native High Detail multi-view profile.')
+    workflow_options: dict | None = Field(default=None, description='Advanced stage overrides for a native High Detail or experimental Game Asset multi-view profile.')
 
     @field_validator('profile_id')
     @classmethod
     def validate_profile_id(cls, value):
-        if value not in ('character_pixal', PIXAL_MULTIVIEW_PROFILE) and value not in GENERATION_PRESETS and not value.startswith('user_'):
+        if value != 'character_pixal' and value not in NATIVE_MULTIVIEW_PROFILES and value not in GENERATION_PRESETS and not value.startswith('user_'):
             raise ValueError('Choose a built-in or custom generation profile ID.')
         return value
 

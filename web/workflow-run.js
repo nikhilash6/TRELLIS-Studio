@@ -85,6 +85,11 @@ const highDetailPixalStages = [
 function reportNode(settings, {stage = '', progress}) {
   if (/^(Finalizing model|Writing the Studio GLB)/.test(stage)) return 'export';
   if (settings.workflow_id === 'game_asset_native') {
+    if (settings.view_mode === 'multi') {
+      const node = match(highDetailPixalStages, stage);
+      if (node) return node;
+      if (stage === 'Preparing the UltraTex front reference mask') return '375';
+    }
     if (/^Loading native (structure_model|img2shape(_512)?) weights$/.test(stage)) {
       return {pixal3d: '319', trellis2: '40'}[geometryBackend(settings)];
     }
@@ -219,7 +224,7 @@ export function createGenerationMonitor(workspace, {getStages, fields, openModel
     graph = null;
   }
   function available(job) {
-    return hasGenerationGraph(job) && (!job.settings.workflow_id || Boolean(getStages(job.settings.workflow_id)?.length));
+    return hasGenerationGraph(job) && (!job.settings.workflow_id || Boolean(getStages(job.settings.workflow_id, job.settings)?.length));
   }
   function update(job) {
     if (current?.id !== job?.id || !available(job)) close();
@@ -232,7 +237,7 @@ export function createGenerationMonitor(workspace, {getStages, fields, openModel
   }
   function open(trigger = button) {
     if (!available(current)) return;
-    graph = createRunGraph(workspace, current, getStages(current.settings.workflow_id), fields, openModel);
+    graph = createRunGraph(workspace, current, getStages(current.settings.workflow_id, current.settings), fields, openModel);
     graph.setRun(current, runningNode(current), runTimings(current));
     graph.open(trigger);
   }

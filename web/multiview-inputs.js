@@ -8,6 +8,9 @@ const methods = {
 };
 
 export const highDetailMultiviewProfile = 'high_detail_pixal3d_multiview';
+export const gameAssetMultiviewProfile = 'game_asset_pixal3d_multiview';
+export const nativeMultiviewProfile = workflow => ({high_detail_native: highDetailMultiviewProfile,
+  game_asset_native: gameAssetMultiviewProfile})[workflow];
 export const requiresMultiview = profile => profile?.settings?.multiview_only === true ||
   profile?.workflow?.multiview_only === true;
 
@@ -246,7 +249,7 @@ export function createMultiviewInputs({ changed, invalid }) {
 
   async function restore(job) {
     const settings = job.settings;
-    const nativeMultiview = settings.workflow_id === 'high_detail_native' && settings.view_mode === 'multi';
+    const nativeMultiview = Boolean(nativeMultiviewProfile(settings.workflow_id)) && settings.view_mode === 'multi';
     const single = settings.view_mode === 'single' || settings.pipeline_type === 'pixal3d_1024_monoview'
       || settings.engine === 'pixal3d_single';
     const restoredMethod = nativeMultiview ? 'pixal3d' : settings.workflow_id ? 'trellis2' : single ? 'pixal3d_single'

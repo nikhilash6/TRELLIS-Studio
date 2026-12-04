@@ -4,7 +4,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 import json
+import hashlib
+import math
 import os
+import re
 import subprocess
 
 from native_game_geometry import finish_geometry, runtime_status as finishing_status
@@ -34,20 +37,97 @@ def texture_runtime_status():
     return {'available': True, 'reason': ''}
 
 
-def runtime_status(backend='pixal3d'):
+def multiview_recipe_sha256(options=None):
+    from native_workflow_options import settings
+    recipe = settings('game_asset_native', options, view_mode='multi')
+    return hashlib.sha256(json.dumps(recipe, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def valid_multiview_qualification(record):
+    """Accept only the complete technical receipt written by the qualifier."""
+    def sha256(value):
+        return isinstance(value, str) and re.fullmatch(r'[0-9a-f]{64}', value) is not None
+
+    def positive_integer(value):
+        return type(value) is int and value > 0
+
+    if (not isinstance(record, dict) or type(record.get('schema')) is not int or record['schema'] != 1
+            or record.get('recipe_sha256') != multiview_recipe_sha256()
+            or record.get('visual_acceptance') is not False or record.get('experimental') is not True):
+        return False
+    elapsed = record.get('elapsed_seconds')
+    if type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0:
+        return False
+    output = record.get('output')
+    if (not isinstance(output, dict) or not sha256(output.get('sha256'))
+            or not positive_integer(output.get('bytes')) or not positive_integer(output.get('triangles'))):
+        return False
+    references = record.get('references')
+    if (not isinstance(references, list) or len(references) != 2
+            or any(not isinstance(item, dict) or item.get('role') != role
+                   or not sha256(item.get('sha256')) or not sha256(item.get('prepared_sha256'))
+                   for item, role in zip(references, ('front', 'left')))):
+        return False
+    result = record.get('result')
+    if (not isinstance(result, dict) or result.get('geometry_backend') != 'pixal3d'
+            or result.get('texture_method') != 'ultratex' or result.get('geometry_resolution') != 1024
+            or result.get('materials_reference') != 'front' or result.get('experimental') is not True
+            or not positive_integer(result.get('decoded_triangles'))):
+        return False
+    finishing, texture, geometry = (result.get(key) for key in ('finishing', 'texture', 'pixal3d_multiview'))
+    if (not isinstance(finishing, dict) or finishing.get('triangles') != output['triangles']
+            or not isinstance(texture, dict) or texture.get('output_sha256') != output['sha256']
+            or texture.get('atlas_size') != 2048 or not isinstance(geometry, dict)
+            or geometry.get('raw_triangles') != result['decoded_triangles']):
+        return False
+    views = geometry.get('views')
+    return (isinstance(views, list) and len(views) == 2
+            and all(isinstance(view, dict) and view.get('role') == role
+                    for view, role in zip(views, ('front', 'left'))))
+
+
+def multiview_components_status():
+    """Installed prerequisites only; this does not qualify the complete workflow."""
+    from pixal3d_runtime import runtime_status as multiview_status
+    from native_pixal3d import texture_mask_status
     texture = texture_runtime_status()
     if not texture['available']:
         return texture
-    for check in (geometry_status(backend), finishing_status()):
+    multiview = multiview_status(ROOT)
+    if not multiview['ready']:
+        return {'available': False, 'reason': multiview['message']}
+    for check in (texture_mask_status(), finishing_status()):
+        if not check['available']:
+            return check
+    return {'available': True, 'reason': ''}
+
+
+def runtime_status(backend='pixal3d', *, view_mode='single'):
+    texture = texture_runtime_status()
+    if not texture['available']:
+        return texture
+    if view_mode == 'multi':
+        if backend != 'pixal3d':
+            return {'available': False, 'reason': 'Game Asset multi-view requires Pixal3D geometry.'}
+        geometry = multiview_components_status()
+    else:
+        geometry = geometry_status(backend)
+    for check in (geometry, finishing_status()):
         if not check['available']:
             return check
     try:
         results = json.loads(VERIFIED.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         results = {}
-    if not isinstance(results, dict) or results.get(backend) is not True:
-        return {'available': False, 'reason': 'This standalone Game Asset combination is still being compared.'}
-    return {'available': True, 'reason': ''}
+    verification_key = 'pixal3d_multiview' if view_mode == 'multi' else backend
+    qualification = results.get('pixal3d_multiview_qualification', {}) if isinstance(results, dict) else {}
+    qualified_multi = valid_multiview_qualification(qualification)
+    if not isinstance(results, dict) or results.get(verification_key) is not True or view_mode == 'multi' and not qualified_multi:
+        return {'available': False, 'reason': 'Game Asset multi-view needs a complete local GPU test. From the installation folder run .\\.venv\\Scripts\\python.exe installer\\install_native_workflows.py --qualify-game-multiview FRONT LEFT, replacing FRONT and LEFT with quoted image paths. See the qualification guide.' if view_mode == 'multi'
+                else 'This standalone Game Asset combination is still being compared.',
+                **({'experimental': True} if view_mode == 'multi' else {})}
+    return {'available': True, 'reason': 'Experimental Game Asset multi-view workflow. Review geometry, normals and materials before keeping the result.' if view_mode == 'multi' else '',
+            **({'experimental': True} if view_mode == 'multi' else {})}
 
 
 def texture_mesh(source, image, mask, output, work, progress=None, *, options=None, preview_job=None):
@@ -91,7 +171,7 @@ def texture_mesh(source, image, mask, output, work, progress=None, *, options=No
     return json.loads(receipt.read_text(encoding='utf-8'))
 
 
-def run_profile(image_path, output_path, job_dir, options=None, progress=None):
+def run_profile(image_path, output_path, job_dir, options=None, progress=None, *, pixal_multiview=None):
     from generation_geometry import record as record_geometry
     from native_workflow_options import geometry_backend, settings
     import numpy as np
@@ -99,17 +179,27 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None):
     reference, output, work = (Path(value).resolve() for value in (image_path, output_path, job_dir))
     if not output.is_relative_to(work) or output.suffix.lower() != '.glb' or reference == output:
         raise ValueError('Write the Game Asset GLB inside the job directory.')
-    options = settings('game_asset_native', options)
+    options = settings('game_asset_native', options, view_mode='multi' if pixal_multiview is not None else 'single')
     backend = geometry_backend('game_asset_native', options)
     started = perf_counter()
     progress = progress or (lambda _label, _percent: None)
     with TemporaryDirectory(prefix='.native-game-', dir=work) as directory:
         scratch = Path(directory)
         mask = scratch / 'foreground.npy'
-        vertices, faces = generate_pixal3d_geometry(
-            reference, options, lambda label, percent: progress(label, int(percent * 0.68)),
-            backend=backend, job_dir=scratch, texture_mask=mask,
-        )
+        if pixal_multiview is None:
+            vertices, faces = generate_pixal3d_geometry(
+                reference, options, lambda label, percent: progress(label, int(percent * 0.68)),
+                backend=backend, job_dir=scratch, texture_mask=mask,
+            )
+        else:
+            from native_workflow_options import validate_multiview_options
+            validate_multiview_options('game_asset_native', options)
+            from native_high_detail import _generate_pixal_multiview
+            from native_pixal3d import prepare_texture_mask
+            (vertices, faces), multiview_receipt = _generate_pixal_multiview(
+                work, pixal_multiview, progress, start=0, span=51)
+            progress('Preparing the UltraTex front reference mask', 52)
+            prepare_texture_mask(reference, mask)
         geometry_triangles = len(faces)
         record_geometry(work, 'decoded', vertices, faces, frame='gltf_y_up')
         raw_mesh = scratch / 'decoded.npz'
@@ -125,6 +215,10 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None):
         texture = texture_mesh(normal_mesh, reference, mask, output, scratch / 'texture',
                                lambda label: progress(label, 84), options=options)
     name = 'PiXal3D' if backend == 'pixal3d' else 'TRELLIS.2'
-    return dict(engine=name, geometry_backend=backend, texture_method='ultratex',
+    result = dict(engine=name, geometry_backend=backend, texture_method='ultratex',
                 decoded_triangles=geometry_triangles, finishing=finish, texture=texture,
                 elapsed_seconds=round(perf_counter() - started, 2))
+    if pixal_multiview is not None:
+        result.update(pixal3d_multiview=multiview_receipt, geometry_resolution=1024,
+                      materials_reference='front', experimental=True)
+    return result

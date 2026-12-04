@@ -5,6 +5,20 @@ import {runningNode, runTimings} from '../web/workflow-run.js';
 const game = {workflow_id: 'game_asset_native'};
 const activeNode = (settings, stage, progress) => runningNode({state: 'running', settings, stage, progress});
 
+test('Game Asset multi-view distinguishes real reference preparation, geometry and the unchanged finishing stages', () => {
+  const settings = {...game, view_mode:'multi', geometry_backend:'pixal3d'};
+  for (const stage of ['Preparing the Pixal3D reference views','Removing the reference background with BiRefNet',
+    'Extracting DINOv3 image features']) assert.equal(activeNode(settings,stage,12),'reference');
+  for (const stage of ['Loading Pixal3D model weights','Sampling the sparse structure (1/12)',
+    'Sampling the first shape latent (2/20)','Sampling the high-resolution shape latent (3/20)',
+    'Decoding the high-resolution surface','Pixal3D multi-view geometry ready']) {
+    assert.equal(activeNode(settings,stage,40),'pixal',stage);
+  }
+  assert.equal(activeNode(settings,'Preparing the UltraTex front reference mask',52),'375');
+  assert.equal(activeNode(settings,'Reconstructing the mesh with QuadDC',55),'325');
+  assert.equal(activeNode(settings,'Preparing the UV layout',74),'337');
+});
+
 test('Game Asset routes foreground, model weights, sampling and decoding for each geometry backend', () => {
   const stages = [
     ['Removing the reference background with BiRefNet', 8, '193'],

@@ -503,6 +503,15 @@ preview setting. Previewing uses zero generation credits.
 
 ## Pixal3D multi-view generation
 
+The native `game_asset_pixal3d_multiview` profile is experimental and requires
+separate full-workflow GPU qualification. Submit it through
+`POST /generations/multiview` with two to four uploaded references. The extra
+views guide initial geometry at 1024; native Game Asset finishing is preserved
+and materials use the front reference. `workflow_options` can adjust active
+finishing/material stages. Changed single-image sampling or camera controls are
+rejected for this profile. `GET /profiles` reports availability and the reason
+when this combination has not been qualified.
+
 Use `GET /status` to inspect `generation_methods.pixal3d`. Upload the front and complementary images individually with `POST /uploads`, then submit their returned IDs with `POST /generations/multiview`.
 
 - `upload_id` is the front image. Supply at least one of `left_upload_id`, `back_upload_id` and `right_upload_id`.

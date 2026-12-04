@@ -571,6 +571,8 @@
 !/native_game_geometry.py
 !/native_game_profile.py
 !/tests/native_game_profile.py
+!/tests/game_asset_multiview.py
+!/tests/game_asset_multiview_mcp.py
 !/tests/native_high_detail.py
 !/tests/asset_benchmark.py
 !/tests/generation_geometry.py

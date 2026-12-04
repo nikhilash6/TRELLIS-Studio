@@ -97,7 +97,8 @@ def _run_with_progress(command, work, env, progress, *, timeout, refresh_seconds
     data = log.read_bytes()
     if timed_out:
         raise subprocess.TimeoutExpired(command, timeout, output=data)
-    return subprocess.CompletedProcess(command, process.returncode, data.decode('utf-8', errors='replace'))
+    text = data.decode('utf-8', errors='replace').replace('\r\n', '\n').replace('\r', '\n')
+    return subprocess.CompletedProcess(command, process.returncode, text)
 
 
 def validate_wtivo_recipe(enabled, resolution, *, refinish=True, hd_reconstruction=False,

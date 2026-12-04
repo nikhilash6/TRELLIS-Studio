@@ -574,7 +574,9 @@ class StudioServices:
             if any(not source.is_file() or source.is_symlink() for source in sources):
                 raise HTTPException(409, 'Restore the original workflow images before retrying.' if multiview
                                     else 'Restore the original workflow image before retrying.')
-            options = workflow_settings(workflow_id, changes.get('workflow_options'), saved=saved.get('workflow_options'))
+            mode = 'multi' if multiview else 'single'
+            options = workflow_settings(workflow_id, changes.get('workflow_options'), saved=saved.get('workflow_options'),
+                                        view_mode=mode)
             if multiview:
                 self.g['require_workflow_options'](workflow_id, options, view_mode='multi')
             else:
@@ -582,9 +584,9 @@ class StudioServices:
             revised = dict(saved, created=time.time(), parent_id=folder.name, retry_of=folder.name,
                            height_m=height, workflow_options=options)
             revised.pop('native_resume', None)
-            revised.update(workflow_summary(workflow_id, options))
+            revised.update(workflow_summary(workflow_id, options, view_mode=mode))
             if multiview:
-                revised.update(seed=saved['seed'], geometry_resolution=saved['geometry_resolution'])
+                revised.update(seed=saved['seed'], resolution=saved['geometry_resolution'], geometry_resolution=saved['geometry_resolution'])
             return revised, priority, sources
         if 'workflow_options' in changes:
             raise ValueError('Choose a profile that uses workflow settings.')

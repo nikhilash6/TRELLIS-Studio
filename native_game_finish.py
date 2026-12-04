@@ -134,14 +134,110 @@ def _quad_floaters(toolkit, torch):
 
 
 def _quad_reconstruction_with_progress(remeshing, source, progress):
-    """Instrument only the signed-distance loop in the verified CuMesh source."""
+    """Retire dead sparse-grid buffers; optionally report verified SDF batches."""
     tree = ast.parse(source.read_text(encoding='utf-8'), filename=str(source))
-    reconstruct, = (node for node in tree.body if isinstance(node, ast.FunctionDef)
-                    and node.name == 'reconstruct_mesh_dc_quad')
-    inner_filter, = (node for node in reconstruct.body if isinstance(node, ast.FunctionDef)
-                     and node.name == 'chunked_sdf_raystab')
-    loop, = (node for node in inner_filter.body if isinstance(node, ast.For))
-    loop.iter = ast.parse('_studio_quad_batches(N, chunk_size, device)', mode='eval').body
+    functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                 and node.name == 'reconstruct_mesh_dc_quad']
+    if len(functions) != 1:
+        raise ValueError('Unable to locate the verified QuadDC function.')
+    reconstruct = functions[0]
+    sparse_loops = [node for node in reconstruct.body if isinstance(node, ast.While)
+                    and isinstance(node.test, ast.Constant) and node.test.value is True]
+    expected = [ast.parse(code).body[0] for code in (
+        'pts = ((coords.float() + 0.5) / base_res - 0.5) * scale + center',
+        'dist = chunked_udf(bvh, pts)',
+        'coords = coords[torch.abs(dist - eps) < 0.87 * cell + eps * 0.5]',
+    )]
+    if len(sparse_loops) != 1:
+        raise ValueError('Unable to locate the verified QuadDC sparse-grid loop.')
+    sparse = sparse_loops[0]
+    anchors = [index for index in range(len(sparse.body) - 2)
+               if all(ast.dump(sparse.body[index + offset]) == ast.dump(node)
+                      for offset, node in enumerate(expected))]
+    if len(anchors) != 1 or sum(ast.dump(node) == ast.dump(expected[-1])
+                                for node in ast.walk(reconstruct)) != 1:
+        raise ValueError('The verified QuadDC sparse-grid lifetime anchors changed.')
+    index = anchors[0] + 3
+    # Neither array is read again after the coordinate filter. In particular,
+    # retaining the final level's points/distances overlaps dual-contouring maps.
+    retire = ast.Delete(targets=[ast.Name(id=name, ctx=ast.Del()) for name in ('pts', 'dist')])
+    sparse.body.insert(index, ast.copy_location(retire, sparse.body[index - 1]))
+    boundary = [ast.parse(code).body[0] for code in (
+        'pbar.close()', "print('Dual Contouring ...')", 'Nvox = coords.shape[0]',
+        'hashmap_vox = _init_hashmap(resolution, 2 * Nvox, device)',
+    )]
+    boundary_start = reconstruct.body.index(sparse) + 1
+    following = reconstruct.body[boundary_start:boundary_start + len(boundary)]
+    flush = ast.parse('torch.cuda.empty_cache()').body[0]
+    if (len(following) != len(boundary)
+            or any(ast.dump(actual) != ast.dump(expected) for actual, expected in zip(following, boundary))
+            or any(sum(ast.dump(node) == ast.dump(anchor) for node in ast.walk(reconstruct)) != 1
+                   for anchor in boundary)
+            or any(ast.dump(node) == ast.dump(flush) for node in ast.walk(reconstruct))):
+        raise ValueError('The verified QuadDC sparse-grid/contouring boundary changed.')
+    # The retired tensors can remain in Torch's reserved cache. CuMesh's native
+    # CUDA allocations cannot reuse those blocks: release them once, outside the
+    # grid loop and before allocating dual-contouring maps on the worker's GPU.
+    reconstruct.body.insert(boundary_start + 1, ast.copy_location(flush, following[0]))
+
+    def unique_sequence(codes, label):
+        nodes = [ast.parse(code).body[0] for code in codes]
+        hits = [start for start in range(len(reconstruct.body) - len(nodes) + 1)
+                if all(ast.dump(reconstruct.body[start + offset]) == ast.dump(node)
+                       for offset, node in enumerate(nodes))]
+        if (len(hits) != 1 or any(sum(ast.dump(item) == ast.dump(node) for item in ast.walk(reconstruct)) != 1
+                                 for node in nodes)):
+            raise ValueError(f'The verified QuadDC {label} lifetime anchors changed.')
+        return hits[0] + len(nodes)
+
+    index = unique_sequence((
+        'pts_vert = (grid_verts.float() / resolution - 0.5) * scale + center',
+        'dist_vert = chunked_udf(bvh, pts_vert)',
+    ), 'vertex-query')
+    # chunked_udf copies into a fresh Torch distance tensor; the point buffer is
+    # dead. Keep maps and other native inputs whose output ownership is opaque.
+    reconstruct.body.insert(index, ast.copy_location(ast.parse('del pts_vert').body[0], reconstruct.body[index - 1]))
+
+    topology_iter = ast.parse('range(0, nz.shape[0], chunk_size)', mode='eval').body
+    topology_loops = [node for node in reconstruct.body if isinstance(node, ast.For)
+                      and isinstance(node.target, ast.Name) and node.target.id == 'i'
+                      and ast.dump(node.iter) == ast.dump(topology_iter)]
+    head = [ast.parse(code).body[0] for code in ('c = nz[i:i + chunk_size]', 'v_idx, a_idx = c[:, 0], c[:, 1]')]
+    tail = ast.parse('if mask.any():\n    quad_list.append(lookup[mask])\n    dir_list.append(intersected[v_idx[mask], a_idx[mask]])').body[0]
+    if (len(topology_loops) != 1 or len(topology_loops[0].body) < 3
+            or any(ast.dump(actual) != ast.dump(expected) for actual, expected in zip(topology_loops[0].body[:2], head))
+            or ast.dump(topology_loops[0].body[-1]) != ast.dump(tail)
+            or sum(ast.dump(node) == ast.dump(tail) for node in ast.walk(reconstruct)) != 1):
+        raise ValueError('The verified QuadDC topology alias anchors changed.')
+    topology = topology_loops[0]
+    if unique_sequence(('quad_list, dir_list = [], []', 'nz = torch.nonzero(intersected)'),
+                       'topology-index') != reconstruct.body.index(topology):
+        raise ValueError('The verified QuadDC owning topology-index boundary changed.')
+    after_topology = reconstruct.body.index(topology) + 1
+    empty_guard = 'if not quad_list:\n    return (torch.zeros((0, 3), device=device), torch.zeros((0, 3), device=device, dtype=torch.int32))'
+    concat = ('quad_indices = torch.cat(quad_list, dim=0)', 'intersected_dir = torch.cat(dir_list, dim=0).int()')
+    if unique_sequence((empty_guard, *concat), 'topology-output') != after_topology + 3:
+        raise ValueError('The verified QuadDC topology output boundary changed.')
+    # Advanced indexing appended owning copies above. Retire only the Torch
+    # nonzero-index views, including their aliases, even for an empty loop.
+    topology.body.append(ast.copy_location(ast.parse('del c, v_idx, a_idx').body[0], topology.body[-1]))
+    reconstruct.body[after_topology:after_topology] = [
+        ast.copy_location(ast.parse('del nz').body[0], topology),
+        ast.copy_location(ast.parse('torch.cuda.empty_cache()').body[0], topology),
+    ]
+    index = unique_sequence(concat, 'concatenation')
+    # Both cat results have new Torch storage. Their input chunks need not
+    # overlap the subsequent re-indexing allocations.
+    reconstruct.body.insert(index, ast.copy_location(ast.parse('del quad_list, dir_list').body[0], reconstruct.body[index - 1]))
+    if progress is not None:
+        inner_filters = [node for node in reconstruct.body if isinstance(node, ast.FunctionDef)
+                         and node.name == 'chunked_sdf_raystab']
+        if len(inner_filters) != 1:
+            raise ValueError('Unable to locate the verified QuadDC signed-distance helper.')
+        loops = [node for node in inner_filters[0].body if isinstance(node, ast.For)]
+        if len(loops) != 1:
+            raise ValueError('Unable to locate the verified QuadDC signed-distance loop.')
+        loops[0].iter = ast.parse('_studio_quad_batches(N, chunk_size, device)', mode='eval').body
 
     def batches(total, chunk_size, device):
         label = 'Filtering inner faces with QuadDC'
@@ -191,10 +287,9 @@ def reconstruct_quad(toolkit, cumesh_directory, vertices, faces, *, options=None
             or indices.ndim != 2 or indices.shape[1] != 3 or not len(indices)
             or indices.min() < 0 or indices.max() >= len(position)):
         raise ValueError('QuadDC expects finite indexed triangles.')
-    reconstruct = cumesh.remeshing.reconstruct_mesh_dc_quad
-    if recipe['remove_inner_faces'] and quad_progress is not None:
-        reconstruct = _quad_reconstruction_with_progress(cumesh.remeshing, cumesh_directory / 'remeshing.py',
-                                                         quad_progress)
+    reconstruct = _quad_reconstruction_with_progress(
+        cumesh.remeshing, cumesh_directory / 'remeshing.py',
+        quad_progress if recipe['remove_inner_faces'] else None)
     with torch.inference_mode():
         position, indices = reconstruct(
             position, indices, recipe['resolution'], band=recipe['remesh_band'],

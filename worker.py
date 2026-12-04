@@ -639,8 +639,9 @@ def generate_standalone_workflow():
     else:
         from native_high_detail import run_profile
 
-    recipe = workflow_settings(profile_id, settings['workflow_options'])
-    summary = workflow_summary(profile_id, recipe)
+    mode = settings.get('view_mode', 'single')
+    recipe = workflow_settings(profile_id, settings['workflow_options'], view_mode=mode)
+    summary = workflow_summary(profile_id, recipe, view_mode=mode)
     filename = settings.get('workflow_input')
     if filename not in COMFY_INPUT_FILES:
         raise ValueError('The original workflow image is missing.')
@@ -655,7 +656,7 @@ def generate_standalone_workflow():
         pipeline_inputs['resume'] = True
     result_seed = summary['seed']
     if settings.get('view_mode') == 'multi':
-        if profile_id != 'high_detail_native':
+        if profile_id not in STANDALONE_PROFILES or summary['geometry_backend'] != 'pixal3d':
             raise ValueError('This native workflow does not support multiple references.')
         keys = ('views', 'seed', 'settings_version', 'generation_options', 'reference_edits')
         pipeline_inputs['pixal_multiview'] = {key: settings[key] for key in keys if key in settings}
@@ -706,7 +707,7 @@ def generate_standalone_workflow():
         os.replace(staged, JOB / 'model.glb')
     result = dict(name=settings['name'], engine=receipt['engine'], workflow=receipt, pipeline_type=profile_id,
                   height_m=settings['height_m'], dimensions_m=(size * scale).tolist(),
-                  seed=result_seed, resolution=summary['resolution'], triangles=triangles, vertices=vertices,
+                  seed=result_seed, resolution=settings.get('geometry_resolution', summary['resolution']), triangles=triangles, vertices=vertices,
                   texture_size=summary['texture_size'], texture_method=summary['texture_method'],
                   seconds=round(time.time() - started, 1))
     status('done', 'Model ready', 100, result=result)

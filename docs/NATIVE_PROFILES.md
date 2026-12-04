@@ -10,6 +10,32 @@ Create opens with **High Detail** when its local geometry runtime is ready, with
 
 **High Detail · Pixal3D Multi-view** is an additional built-in profile for every workspace in Desktop and Server. Selecting it opens multi-view input: supply a front image and at least one matching side or back image, with up to four views in total. Its 1024 Pixal3D geometry is followed by the native High Detail refinement and a 2K UltraTex material pass, targeting 2,000,000 triangles. The additional images guide the initial geometry; native refinement and UltraTex use the front reference. The default profile and startup selection remain unchanged. **Save a copy** creates an editable personal multi-view recipe.
 
+**Game Asset · Pixal3D Multi-view** is an additional **experimental** profile.
+It uses two to four matching images for Pixal3D geometry at 1024. Its distinct
+multi-view defaults use QuadDC at 1024, WTiVo input/output grids at 768 and
+4,000,000 WTiVo proxy points, followed by Game Asset reduction, PEC UV and normal
+baking. Dense donor reduction keeps voxel rebuilding and triangulation enabled,
+with a relative voxel size of 0.0015 instead of the single-image recipe's 0.001.
+This coarser donor voxel can soften fine geometry and the detail transferred into
+normal maps. The 12,000-triangle game-reduction settings are unchanged. UltraTex uses 768 px
+internal color and metallic/roughness views, baked to a 2K atlas. The triangle
+target remains 12,000 and texture token chunks remain 4096. Materials use the front image;
+UltraTex synthesizes its own material views. The graph exposes the active finishing
+and material controls. Single-image geometry controls are unavailable for this
+profile and changed values are rejected rather than ignored. **Save a copy**,
+**Reuse settings** and **Retry** retain multi-view mode, references and angles.
+The profile remains unavailable until its complete GPU combination is qualified;
+installed monoview components alone do not mark it ready. Compared with the
+single-image Game Asset defaults (1536 grids, 12,000,000 WTiVo proxy points and
+1024 px texture views), the smaller grids, fewer proxy samples, coarser donor voxels and smaller views
+may soften geometry, surface closure and texture detail. They do not
+guarantee a VRAM ceiling or a successful run on every GPU. The single-image
+recipe, `game_d` and startup selection remain unchanged. Existing explicit
+settings in personal recipes and saved jobs take precedence over the new
+multi-view defaults; copying the builtin or filling missing fields uses its
+distinct defaults. Reset restores the selected recipe. No general quality or
+runtime improvement is claimed.
+
 Select **Open workflow graph** to display connected nodes in the central workspace. Drag the grid to pan, scroll to zoom, and expand a node to edit its parameters directly. The graph and the form share the same values. Escape or **Close workflow graph** returns to the 3D preview. **Figure Master** and **High Detail (Props)** have a shorter graph with the sections used by Studio's standard pipeline. Their nodes edit the same settings as Advanced Settings, and **Save a copy** stores the resulting recipe.
 
 Pixal3D reconstructs in the input camera's frame, so an elevated or tilted reference can produce an inclined model. Studio's Pixal3D reference brief recommends a level front camera and consistent framing across separate multi-view images. See the [Pixal3D coordinate convention](https://arxiv.org/html/2605.10922v1#S3.SS2.SSS1).
@@ -64,6 +90,44 @@ Studio reports the availability of each locally verified engine and texture meth
 On Windows, `"interactive_compute": true` in `config/runtime.json` enables background CPU/GPU scheduling and four-thread CPU budgets for generation workers. Sampling uses its normal loop and the saved recipe and seeds. Native UltraTex also applies this CPU budget to its raster workers and math pools.
 
 For local diagnostics, `TRELLIS_PIXAL3D_TRACE=1` enables synchronized timings of DINO, NAF and the diffusion attention/MLP modules. The worker records aggregated durations in `pixal3d-timing.json` in its job folder. This diagnostic synchronization adds overhead and is enabled separately from interactive scheduling.
+
+### Game Asset multi-view qualification
+
+This experimental combination is unavailable until a complete local GPU test of
+the current multi-view recipe has succeeded. The command uses the same distinct
+1024 QuadDC, 768 WTiVo grids, 4,000,000 proxy points, relative donor voxel size
+0.0015 and 768 px UltraTex defaults as the builtin profile, not the
+single-image recipe. Installing the monoview components does not qualify it. A local Desktop
+owner or Server administrator can run the following command from the installation
+folder in PowerShell, with two matching references and the installed components:
+
+```powershell
+.\.venv\Scripts\python.exe installer\install_native_workflows.py --qualify-game-multiview "front.png" "left.png" --side-angle 90 --seed 42
+```
+
+The second image depicts the subject's left side; use `--side-angle 40` for a
+matching three-quarter view. Keep other Studio/Server computations idle. This
+command is an explicit full GPU generation outside the Server queue and credit
+system. It reuses installed runtimes and weights and downloads nothing. The
+normal FLUX.2 Klein 9B and other component terms still apply.
+
+Inputs, effective recipe, progress log, exported GLB and the technical result
+remain in a new private `temp/game-multiview-qualification-*` folder for review.
+Use `--qualification-output temp/my-qualification` to choose another new private
+subfolder of `temp` or `qa`. Existing output folders are never overwritten.
+Only a completed generation with a structurally valid textured GLB and baked
+normal map records the separate `pixal3d_multiview` entry and its recipe-bound
+receipt in `config/native-game-asset-verified.json`. Failure or interruption
+preserves the previous receipt. Reload Studio's profile catalogue afterward.
+The recorded hash is computed from the effective recipe passed to the worker.
+An older receipt for different defaults does not qualify this recipe, and a
+geometry-only finishing replay never activates the complete workflow.
+
+This qualifies technical execution, not visual quality. Review silhouette,
+openings, UVs, baked normals and material fidelity in the retained GLB. The profile
+remains experimental. A guided qualification through the normal product queue is
+a future ergonomics improvement. A component repair that recreates the native
+verification receipt can require qualification again.
 
 ### High Detail geometry
 

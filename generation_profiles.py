@@ -15,6 +15,8 @@ DETAIL_STUDY = 'detail_study'
 PROPS_PROFILE = 'high_detail'
 STARTUP_PROFILE = 'high_detail_native'
 PIXAL_MULTIVIEW_PROFILE = 'high_detail_pixal3d_multiview'
+GAME_MULTIVIEW_PROFILE = 'game_asset_pixal3d_multiview'
+NATIVE_MULTIVIEW_PROFILES = {PIXAL_MULTIVIEW_PROFILE: 'high_detail_native', GAME_MULTIVIEW_PROFILE: 'game_asset_native'}
 PIXAL_MULTIVIEW_SAMPLING_FIELDS = {
     'structure_steps', 'shape_steps', 'texture_steps',
     'structure_guidance', 'shape_guidance', 'texture_guidance',
@@ -46,10 +48,11 @@ def profile_options(overrides, steps):
     return options
 
 
-def workflow_descriptor(preset):
+def workflow_descriptor(preset, *, view_mode='single'):
     recipe = STANDALONE_PROFILES[preset]
     return {**{field: recipe[field] for field in ('label', 'resolution', 'texture_size', 'target_faces')},
-            'advanced': workflow_schema(preset)['stages']}
+            'advanced': workflow_schema(preset, view_mode=view_mode)['stages'],
+            **({'resolution': 1024} if view_mode == 'multi' else {})}
 
 
 def builtin_profiles():
@@ -107,6 +110,15 @@ def builtin_profiles():
                                        multiview_texture_refinement=False, workflow_options=options, multiview_only=True),
                          description='Pixal3D geometry from matching views, High Detail refinement and UltraTex 2K materials.',
                          workflow=workflow_descriptor('high_detail_native')))
+    options = workflow_settings('game_asset_native', {'316': {'value': False}}, view_mode='multi')
+    for stage in options.values():
+        stage.pop('seed', None)
+    profiles.append(dict(id=GAME_MULTIVIEW_PROFILE, name='Game Asset · Pixal3D Multi-view', builtin=True,
+                         settings=dict(preset='game_asset_native', resolution=1024, triangles=12_000,
+                                       texture_size=2048, remove_bg=True, advanced={}, texture_method='ultratex',
+                                       multiview_texture_refinement=False, workflow_options=options, multiview_only=True),
+                         description='Experimental: Pixal3D geometry at 1024 from 2–4 views, QuadDC at 1024, WTiVo at 768 with 4 million proxy points, relative dense-donor voxels of 0.0015 and 768 px UltraTex views baked to 2K. Smaller grids and views, fewer proxy samples and coarser donor voxels may soften detail. Materials use the front image. Review the exported result.',
+                         workflow=workflow_descriptor('game_asset_native', view_mode='multi')))
     return profiles
 
 
@@ -123,12 +135,13 @@ def validate_recipe(data):
     if isinstance(preset, str) and preset in STANDALONE_PROFILES:
         if not {'preset', 'workflow_options'} <= set(s) <= {'preset', 'workflow_options', 'multiview_only'} or not isinstance(s['workflow_options'], dict):
             raise ValueError('Choose only the settings from the workflow graph.')
-        options = workflow_settings(preset, s['workflow_options'])
         multiview_only = s.get('multiview_only', False)
         if type(multiview_only) is not bool:
             raise ValueError('Multi-view mode must be true or false.')
-        if multiview_only and (preset != 'high_detail_native' or options['44']['geometry_backend'] != 'pixal3d'):
-            raise ValueError('Multi-view requires High Detail with Pixal3D geometry.')
+        options = workflow_settings(preset, s['workflow_options'], view_mode='multi' if multiview_only else 'single')
+        if multiview_only:
+            from native_workflow_options import validate_multiview_options
+            validate_multiview_options(preset, options)
         # Like standard profiles, native presets leave seeds to each generation.
         for stage in options.values():
             stage.pop('seed', None)

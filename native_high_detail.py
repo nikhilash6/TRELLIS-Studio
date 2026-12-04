@@ -426,7 +426,7 @@ def _generate_pixal_reference(ref, work, progress):
     )
 
 
-def _generate_pixal_multiview(work, settings, progress):
+def _generate_pixal_multiview(work, settings, progress, *, start=8, span=33):
     import numpy as np
     from pixal3d_worker import multiview_geometry_recipe
     from reference_preparation import PREPARED_VIEWS
@@ -438,7 +438,7 @@ def _generate_pixal_multiview(work, settings, progress):
     if any(not (work / name).is_file() or (work / name).is_symlink() for name in filenames):
         raise ValueError('A Pixal3D multi-view reference is missing.')
 
-    progress('Preparing the Pixal3D reference views', 8)
+    progress('Preparing the Pixal3D reference views', start)
     with TemporaryDirectory(prefix='.high-detail-pixal-', dir=work) as directory:
         scratch = Path(directory)
         request = scratch / 'request.json'
@@ -454,7 +454,7 @@ def _generate_pixal_multiview(work, settings, progress):
                 for line in process.stdout:
                     if line.startswith('GEOMETRY_PROGRESS '):
                         label, percent = json.loads(line.removeprefix('GEOMETRY_PROGRESS '))
-                        progress(label, 8 + 33 * percent // 100)
+                        progress(label, start + span * percent // 100)
                     else:
                         print(line, end='', flush=True)
                 if process.wait() or not output.is_file():
