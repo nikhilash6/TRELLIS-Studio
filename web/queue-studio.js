@@ -403,8 +403,8 @@ export function createQueueStudio({api, refresh, canViewGraph, viewJobGraph, get
         if (recovery.available) {
           retry.body.prepend(el('p', 'hint',
             recovery.stage === 'uv_ready'
-              ? 'Resume reuses the saved mesh and UV atlas and reruns materials. The original recipe and references are preserved.'
-              : 'Resume skips completed geometry and restarts UV calculation from the saved mesh. The original recipe and references are preserved.'));
+              ? 'Resume reuses the saved mesh and UV atlas and reruns materials. The original height, recipe and references are preserved; edits here apply only to Add retry to queue.'
+              : 'Resume skips completed geometry and restarts UV calculation from the saved mesh. The original height, recipe and references are preserved; edits here apply only to Add retry to queue.'));
           const resume = button(recovery.label, 'rotate', 'secondary');
           resume.disabled = unavailable;
           resume.onclick = () => action(retry, resume, async () => {
