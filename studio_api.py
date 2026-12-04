@@ -1137,6 +1137,7 @@ class StudioServices:
             if operation not in ('lod','game','motion'):raise HTTPException(404)
             raw=await request.json()
             try:
+                if not isinstance(raw,dict):raise ValueError('Provide preparation settings.')
                 if operation=='lod':
                     ratios=raw.get('ratios',[.5,.25,.125])
                     if not isinstance(ratios,list) or not 1<=len(ratios)<=4 or any(type(r) not in (int,float) or not .02<=r<1 for r in ratios) or ratios!=sorted(set(ratios),reverse=True):raise ValueError('Choose 1–4 decreasing detail ratios, from 2% to 99%.')
@@ -1148,10 +1149,13 @@ class StudioServices:
                         if not isinstance(options[field],list) or len(options[field])!=3 or any(type(v) not in (int,float) or abs(v)>limit or not math.isfinite(v) for v in options[field]):raise ValueError('Invalid '+field)
                 else:
                     options=dict(clip=raw['clip'],start=float(raw.get('start',0)),end=float(raw.get('end',1)),duration=float(raw.get('duration',2.5)),loop=raw.get('loop',False),blend=float(raw.get('blend',.15)),mode=raw.get('mode','in_place'),distance=float(raw.get('distance',0)))
+                    if not isinstance(options['clip'],str) or not options['clip']:raise ValueError('Choose an embedded animation.')
                     if type(options['loop']) is not bool or not 0<=options['start']<options['end']<=1 or not 2<=options['duration']<=5 or not 0<=options['blend']<=.4 or options['mode'] not in ('in_place','root_motion') or not -10<=options['distance']<=10:raise ValueError('Invalid motion settings.')
             except (ValueError,KeyError,TypeError) as e:raise HTTPException(400,str(e))
             async with self.g['LOCK']:
-                self.g['require_idle']();folder,record=self.available(identifier)
+                server_motion=operation=='motion' and bool(self.g.get('WORKSPACE_CONFIG'))
+                if not server_motion:self.g['require_idle']()
+                folder,record=self.available(identifier)
                 cpu_orientation=False
                 if operation=='game' and options['collider']=='none' and not (folder/'LODs').exists():
                     from orientation_copy import supports_orientation_copy
@@ -1160,6 +1164,15 @@ class StudioServices:
                 if operation=='motion':
                     data,binary=read_glb(folder/'model.glb')
                     if options['clip'] not in {c['name'] for c in animation_info(data,binary)}:raise HTTPException(400,'Choose an embedded animation.')
+                    if server_motion:
+                        self.g['refresh_export']()
+                        if identifier in self.g['EXPORTING']:raise HTTPException(409,'Wait for this model’s export to finish.')
+                        recipe=dict(operation='motion',options=options,settings=record['settings'],result=record.get('result') or {})
+                        staged=await asyncio.to_thread(self.g['stage_animation_operation'],folder,record,recipe,
+                                                      str((folder/'model.glb').stat().st_mtime_ns),motion=True)
+                        self.g['launch_worker'](staged,'asset_work.py')
+                        return dict(id=identifier,operation_id=staged.name,state='queued',
+                                    status_url='/api/animation-operations/'+staged.name)
                     target=folder
                 else:
                     target=self.output/uuid.uuid4().hex;target.mkdir();shutil.copy2(folder/'model.glb',target/'source.glb')

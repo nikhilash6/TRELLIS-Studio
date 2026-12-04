@@ -1,7 +1,7 @@
 """Recovery for edits of an existing model's animation set."""
 from pathlib import Path
 import json, os, shutil, time
-from studio_workspace import ID, read, write
+from studio_workspace import ID, read, write, checkpoint
 
 FILES=('model.glb','model.blend','result.json','settings.json')
 
@@ -91,6 +91,8 @@ def publish_operation(folder, operation, state, revision, allow_active=False):
     result = state.get('result')
     if not isinstance(result, dict) or any(not (operation/name).is_file() for name in files):
         raise ValueError('The completed animation update is missing output files.')
+    if read(operation/'operation.json',{}).get('kind') == 'motion_edit':
+        checkpoint(folder,'Before motion edit','motion',identifier=operation.name)
     current.update(state='done', stage='Animations saved to model', progress=100,
                    result=result, last_animation_operation=operation.name)
     current.pop('operation_error', None)

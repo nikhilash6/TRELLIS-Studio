@@ -104,7 +104,7 @@ entry in `create_master_finishing`.
 | Library | `GET /models`, `GET /jobs/{id}`, `PATCH /models/{id}/metadata`, `GET /models/{id}/files/{filename}`, `/models/{id}/presentation/{filename}` |
 | Queue | `GET/PATCH /queue`, `PATCH /queue/{id}`, `POST /queue/{id}/retry`, `POST /jobs/{id}/cancel` |
 | Preparation | `GET /models/{id}/diagnostics`, `/models/{id}/diagnostics/report`. `POST /models/{id}/lods`, `/game-copy`, `/print-copy`, `/refinish`. `GET/POST/PATCH /models/{id}/finishing-board`. |
-| Animation | `POST /models/{id}/rig`. `GET`, `POST` and `DELETE /models/{id}/animations` list, add or remove clips on the selected model. Desktop provides `/motion-edits`. |
+| Animation | `POST /models/{id}/rig`. `GET`, `POST` and `DELETE /models/{id}/animations` list, add or remove clips on the selected model. `POST /models/{id}/motion-edits` edits a saved clip in Desktop or Server. |
 | My animations | `GET/POST /my-animations`, `GET /my-animations/{id}`, `POST /my-animations/{id}/cancel`, `GET /my-animations/{id}/files/{filename}`. `POST /models/{id}/my-animations` appends a saved motion to the selected rigged model, keeping its ID. |
 | History | `GET /models/{id}/history`, `POST /models/{id}/versions`, `/checkpoints`, `/restore-version` |
 | Collections | `GET /workspace`, `POST /folders`, `/folders/assign`, `/views` |
@@ -133,9 +133,14 @@ On Desktop, a failed or cancelled animation update can return `state: "done"`
 with `operation_error`: the model remains usable, but the requested update did
 not succeed. Check this field as well as `state`.
 
-To edit an embedded motion on Desktop, pass its actual stored clip name from the
-model record. Motion edits create a checkpoint and update the prepared LODs.
+To edit an embedded motion in either edition, send its actual stored clip name from the
+model record to `POST /models/{id}/motion-edits`. Motion edits create a checkpoint and update the prepared LODs.
 `distance` adds forward travel to the source motion. Use zero to keep authored travel.
+Server queues the edit privately, reserves disk space for processing and the checkpoint,
+and spends zero generation credits. Poll the returned animation-operation `status_url`;
+the model keeps its previous published clip set until the transaction succeeds. A failed,
+cancelled or interrupted edit leaves that model available. If another operation changes
+the source GLB before publication, the edit is rejected and can be requested again.
 
 `POST /models/{id}/rig` accepts `rotation`, `height_m`, `offset_m` and an optional
 `landmarks` object for an unrigged humanoid in an A-pose or T-pose. The complete
@@ -655,7 +660,7 @@ Saved presentation files can be downloaded through v1. The current public API
 also leaves terrain creation, profile editing, collection folder and saved-view
 management beyond creation and assignment, batch library edits and interactive
 export preflight to Studio. Server offers library export, while collection ZIP
-restore and in-place motion editing are Desktop operations. See the running
+restore remains a Desktop operation. Motion editing is available in both editions. See the running
 edition's OpenAPI contract for the full list of exposed v1 operations.
 
 Review printability, deformation and game readiness in the target tools.

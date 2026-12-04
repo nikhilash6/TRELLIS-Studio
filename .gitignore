@@ -114,6 +114,9 @@
 !/tests/
 /tests/*
 !/tests/_support.py
+!/tests/motion_operations.py
+!/tests/motion_operations_server.py
+!/tests/motion_operation.mjs
 !/tests/pixal3d_sampling.py
 !/tests/worker_memory.py
 !/tests/pixal3d_generation.py
@@ -172,6 +175,7 @@
 !/integrations/
 !/unity/
 /web/*
+!/web/motion-operation.js
 !/web/texture-projection.js
 !/web/texture-projection-geometry.js
 !/web/texture-projection-auto-align.js

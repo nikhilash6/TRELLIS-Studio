@@ -392,8 +392,8 @@ def install(app,g):
     async def animation_copy(identifier: Identifier, data: AnimationBatch):
         return accepted(await legacy('POST', f'/api/jobs/{identifier}/animation-copy', data.model_dump()))
 
-    @router.post('/models/{identifier}/motion-edits',tags=['Animation'],status_code=202,response_model=JobAccepted,summary='Edit a clip loop, duration or root motion with automatic checkpoint',include_in_schema=not server_mode)
-    async def motion(identifier:Identifier,data:Motion):return accepted(await legacy('POST',f'/api/jobs/{identifier}/prepare/motion',data.model_dump()))
+    @router.post('/models/{identifier}/motion-edits',tags=['Animation'],status_code=202,response_model=AnimationAccepted,summary='Edit a clip loop, duration or root motion with automatic checkpoint')
+    async def motion(identifier:Identifier,data:Motion):return animation_accepted(await legacy('POST',f'/api/jobs/{identifier}/prepare/motion',data.model_dump()))
 
     @router.get('/models/{identifier}/history',tags=['History'])
     async def history(identifier:Identifier):return await legacy('GET',f'/api/jobs/{identifier}/history')
