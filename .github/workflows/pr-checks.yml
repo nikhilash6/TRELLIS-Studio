@@ -66,6 +66,8 @@ jobs:
           python -B tests/worker_memory.py
           python -B tests/native_pixal_memory.py
           python -B tests/native_ultratex_memory.py
+          python -B tests/collection_preview_cache.py
+          python -B tests/collection_preview_renderer.py
 
       - name: Set up Node.js
         uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
@@ -86,3 +88,4 @@ jobs:
           node --test tests/reference_crop.mjs
           node --test tests/motion_operation.mjs
           node --test tests/create_guide.mjs
+          node --test tests/collection_previews.mjs

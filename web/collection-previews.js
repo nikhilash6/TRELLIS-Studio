@@ -14,16 +14,28 @@ function previewUrls(preview) {
   }
 }
 
+// Existing refresh/visibility events may retry a visible failed pair twice.
+// No timer keeps loading missing previews or cards outside the viewport.
+const retryDelaysMs = [5000, 30000];
+
 export function createCollectionPreviews() {
   const entries = new Map();
   const observer = new IntersectionObserver(records => {
     for (const record of records) {
-      if (!record.isIntersecting) continue;
-      observer.unobserve(record.target);
       const entry = entries.get(record.target);
-      if (entry && !entry.media.dataset.collectionPreview) void display(entry);
+      if (!entry) continue;
+      entry.visible = record.isIntersecting;
+      maybeDisplay(entry);
     }
   });
+
+  function maybeDisplay(entry) {
+    if (!entry.visible || entry.loading || entry.media.dataset.collectionPreview === 'ready'
+        || entry.attempts > retryDelaysMs.length || performance.now() < entry.retryAt) return;
+    entry.loading = true;
+    entry.attempts++;
+    void display(entry);
+  }
 
   function paintWipe(entry) {
     if (!entry.layer) return;
@@ -57,14 +69,21 @@ export function createCollectionPreviews() {
       entry.layer = layer;
       media.append(layer);
       media.dataset.collectionPreview = 'ready';
+      observer.unobserve(media);
       button?.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight');
       paintWipe(entry);
     } catch {
       if (entries.get(media) !== entry) return;
       media.dataset.collectionPreview = 'fallback';
       loadReference(media);
+      const delay = retryDelaysMs[entry.attempts - 1];
+      entry.retryAt = delay === undefined ? Infinity : performance.now() + delay;
+      if (delay === undefined) observer.unobserve(media);
     } finally {
-      if (entries.get(media) === entry) media.removeAttribute('aria-busy');
+      if (entries.get(media) === entry) {
+        entry.loading = false;
+        media.removeAttribute('aria-busy');
+      }
     }
   }
 
@@ -94,11 +113,15 @@ export function createCollectionPreviews() {
         loadReference(media);
         return;
       }
-      if (previous?.urls[0] === urls[0] && previous.urls[1] === urls[1]) return;
+      if (previous?.urls[0] === urls[0] && previous.urls[1] === urls[1]) {
+        maybeDisplay(previous);
+        return;
+      }
       remove(media);
       const button = media.closest('button.card-open');
       const entry = {
         media, button, urls, listeners: new AbortController(),
+        visible: false, loading: false, attempts: 0, retryAt: 0,
         hovered: false, focused: button?.matches(':focus-visible') === true,
         pointerWipe: 0, keyboardWipe: 50,
       };

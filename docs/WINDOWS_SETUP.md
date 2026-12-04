@@ -247,6 +247,17 @@ shortcuts. The default build keeps the public installer identity. Update
 Before distributing a binary, test installation from a fresh Windows account
 or VM, no-GPU workshop startup, self-contained GLB import/export, interruption
 and recovery, reinstall with a collection, and removal with data retention.
+Check Collection previews in both Desktop and Server after a restart and an
+upgrade: an existing textured/clay pair must remain available, and a newly
+imported synthetic GLB must receive a pair while the queue is idle. Move the
+pointer across the card to verify the wipe. Repeat the Windows renderer check
+with an inherited `__COMPAT_LAYER=DetectorsAppHealth`; only the disposable
+browser must receive a clean compatibility environment. A transient image
+load failure must recover at the same URLs on a later visible-card refresh.
+Do not leave a diagnostic `TRELLIS_PREVIEW_BROWSER` override pointing to a
+missing executable on the user's installation. The public CI checks cover
+launch-environment isolation, cached-pair retention and bounded image retries;
+they do not replace this real-browser installation check.
 Validate generation and rig on supported hardware separately. Publish the
 checksum and actual support matrix with the binary in GitHub Releases. The tag
 must point to the merged commit used to build the executable. After publication,
