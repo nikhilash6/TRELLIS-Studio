@@ -33,6 +33,7 @@
 !/normal_bake_blender.py
 !/normal_glb.py
 !/generation_profiles.py
+!/benchmark_assets.py
 !/generation_geometry.py
 !/workflow_previews.py
 !/figure_master_repair.py
@@ -560,6 +561,7 @@
 !/native_game_profile.py
 !/tests/native_game_profile.py
 !/tests/native_high_detail.py
+!/tests/asset_benchmark.py
 !/tests/generation_geometry.py
 !/tests/native_ultratex_memory.py
 !/tests/import_worker_status.py
@@ -597,6 +599,7 @@
 !/native_workflows/high_detail_native.json
 !/native_workflows/CITY96-APACHE-2.0.txt
 !/docs/NATIVE_PROFILES.md
+!/docs/PRODUCT_QUALIFICATION.md
 !/docs/RELEASE_3.14.1-preview.2.md
 !/docs/RELEASE_3.14.1-preview.3.md
 !/docs/RELEASE_3.15.0.md
