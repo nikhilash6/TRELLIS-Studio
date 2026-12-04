@@ -102,7 +102,9 @@
 .sculpt-dialog .sculpt-status { flex: none; display: flex; justify-content: space-between; gap: 12px; padding: 8px 16px; border-top: 1px solid var(--sculpt-line); background: #0d1718; color: #a1b7ab; font: 10px/1.5 Consolas, monospace; }
 .sculpt-dialog .sculpt-status [data-changed=true] { color: #c5ff63; }
 .sculpt-dialog .sculpt-gestures { flex: none; margin: 0; padding: 7px 16px 9px; color: #9eb4a7; background: #121d1d; font-size: 10px; line-height: 1.6; border-top: 1px solid #243b31; }
-.sculpt-dialog .wb-notice:not(:empty) { flex: none; margin: 0; padding: 10px 18px; border-top: 1px solid #4f6e3b; color: #deedcf; background: #203126; font-size: 11px; line-height: 1.6; }
+.sculpt-dialog .wb-notice { position: absolute; z-index: 5; top: 54px; left: 18px; width: min(460px, calc(100% - 36px)); box-sizing: border-box; margin: 0; pointer-events: none; }
+.sculpt-dialog .wb-notice:empty { display: none; }
+.sculpt-dialog .wb-notice:not(:empty) { padding: 10px 12px; border: 1px solid #627d48; border-radius: 7px; color: #deedcf; background: #172620ed; box-shadow: 0 4px 16px #0005; font-size: 11px; line-height: 1.6; }
 .sculpt-dialog .studio-dialog-actions { flex: none; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 18px; border-top: 1px solid var(--sculpt-line); background: #101a1b; }
 .sculpt-dialog .sculpt-preservation { flex: 1; max-width: 650px; color: #a4b7ae; font-size: 10px; line-height: 1.65; }
 .sculpt-dialog .primary { min-height: 41px; padding: 10px 16px; border: 1px solid #c5ff63; background: #c5ff63 !important; color: #17250e !important; border-color: #c5ff63 !important; opacity: 1 !important; transition: none !important; box-shadow: inset 0 1px #e6ffbd, 0 3px 15px #b5f5561f; }

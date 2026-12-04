@@ -425,7 +425,10 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
         if (n[0] * view[0] + n[1] * view[1] + n[2] * view[2] <= 1e-6) return;
       }
       vertices += sizes[group];
-      if (vertices > maxBrushVertices) throw new RangeError('This brush covers too many vertices. Reduce its radius.');
+      if (vertices > maxBrushVertices) {
+        const error = new RangeError('This brush covers too many vertices. Reduce its radius.');
+        error.code = 'SCULPT_BRUSH_CAPACITY'; throw error;
+      }
       selected.push(group); weights.push((1 - (distance / config.radius) ** 2) ** 2);
     }
     if (volume <= MAX_GRID_CELLS && first.every(Number.isSafeInteger) && last.every(Number.isSafeInteger)) {
@@ -464,9 +467,10 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
       if (faceStamps[face] !== mutationSerial) { faceStamps[face] = mutationSerial; changedFaces[changedFaceCount++] = face; }
     }
   }
-  function validSurface(proposed) {
-    for (let cursor = 0; cursor < changedFaceCount; cursor++) {
-      const face = changedFaces[cursor] * 3, a = indices[face], b = indices[face + 1], c = indices[face + 2];
+  function validSurface(proposed, badGroups, checkFaces = changedFaces.subarray(0, changedFaceCount)) {
+    let foundBad = false;
+    for (const changedFace of checkFaces) {
+      const face = changedFace * 3, a = indices[face], b = indices[face + 1], c = indices[face + 2];
       const ai = a * 3, bi = b * 3, ci = c * 3;
       const ux = original[bi] - original[ai], uy = original[bi + 1] - original[ai + 1], uz = original[bi + 2] - original[ai + 2];
       const vx = original[ci] - original[ai], vy = original[ci + 1] - original[ai + 1], vz = original[ci + 2] - original[ai + 2];
@@ -482,9 +486,13 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
       const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
       // Exactly the backend's original-area dot test, using final Float32
       // coordinates. This is not a self-intersection or artistic validator.
-      if (!(ox * nx + oy * ny + oz * nz > 0)) return false;
+      if (!(ox * nx + oy * ny + oz * nz > 0)) {
+        if (!badGroups) return false;
+        foundBad = true;
+        for (const group of [ag, bg, cg]) if (proposed.has(group)) badGroups.add(group);
+      }
     }
-    return true;
+    return !foundBad;
   }
   function setPoint(group, values) {
     const offset = group * 3;
@@ -569,23 +577,44 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
         if (constrained.values.every((value, axis) => value === points[offset + axis])) return;
         changes.push([group, constrained.values]); affectedVertices += sizes[group];
       });
-      // Validate the entire dab together. Clamping vertices independently can
-      // still invert a shared triangle, so reduce its whole movement instead.
+      // Only a failed face's incident groups are softened. A single tiny or
+      // already constrained triangle must not freeze the whole brush. Removing
+      // one proposal can affect its neighbors, so revalidate the complete
+      // affected one-ring after every local pass and once before publication.
       beginMutation();
-      let proposed = new Map(changes); lastSurfaceScale = 1;
+      const proposed = new Map(changes), targets = new Map(changes), localScales = new Map(), protectedGroups = new Set();
+      lastSurfaceScale = 1;
       for (const [group] of changes) collectFaces(group);
-      if (changes.length && !validSurface(proposed)) {
-        let safe = false;
-        for (let attempt = 1; attempt <= 16; attempt++) {
-          lastSurfaceScale = 2 ** -attempt; proposed = new Map();
-          for (const [group, target] of changes) {
-            const offset = group * 3, values = target.map((value, axis) => points[offset + axis] + (value - points[offset + axis]) * lastSurfaceScale);
-            proposed.set(group, constrain(group, ...values).values);
+      let checkFaces;
+      for (let pass = 0; changes.length && pass < 16; pass++) {
+        const bad = new Set();
+        if (validSurface(proposed, bad, checkFaces)) break;
+        if (!bad.size) break;
+        const neighbors = new Set();
+        for (const group of bad) {
+          // Other faces were valid in the preceding pass and cannot change
+          // unless one of these incident groups changes. The final check below
+          // still validates the entire original affected region before commit.
+          for (let cursor = faceOffsets[group]; cursor < faceOffsets[group + 1]; cursor++) neighbors.add(groupFaces[cursor]);
+          protectedGroups.add(group);
+          if (pass >= 8) { proposed.delete(group); localScales.set(group, 0); lastSurfaceScale = 0; continue; }
+          const scale = (localScales.get(group) ?? 1) * .5, offset = group * 3, target = targets.get(group);
+          const values = target.map((value, axis) => points[offset + axis] + (value - points[offset + axis]) * scale);
+          const constrained = constrain(group, ...values).values;
+          if (constrained.every((value, axis) => value === points[offset + axis])) { proposed.delete(group); localScales.set(group, 0); lastSurfaceScale = 0; }
+          else {
+            proposed.set(group, constrained); localScales.set(group, scale);
+            lastSurfaceScale = Math.min(lastSurfaceScale, scale);
           }
-          if (validSurface(proposed)) { safe = true; break; }
         }
-        surfaceLimitedDabs++;
-        if (!safe) { lastSurfaceScale = 0; beginMutation(); return {changed: false, affectedVertices: 0, clampedVertices, surfaceScale: 0}; }
+        checkFaces = neighbors;
+      }
+      let surfaceLimitedVertices = 0;
+      for (const group of protectedGroups) surfaceLimitedVertices += sizes[group];
+      if (protectedGroups.size) surfaceLimitedDabs++;
+      if (changes.length && !validSurface(proposed)) {
+        lastSurfaceScale = 0; beginMutation();
+        return {changed: false, affectedVertices: 0, clampedVertices, surfaceScale: 0, surfaceLimitedVertices};
       }
       let changed = 0; affectedVertices = 0;
       for (const [group, values] of proposed) {
@@ -594,7 +623,7 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
         remember(group); setPoint(group, values); changed++; affectedVertices += sizes[group];
       }
       if (!changed) beginMutation();
-      return {changed: changed > 0, affectedVertices, clampedVertices, surfaceScale: lastSurfaceScale};
+      return {changed: changed > 0, affectedVertices, clampedVertices, surfaceScale: lastSurfaceScale, surfaceLimitedVertices};
     },
     endStroke() {
       alive(); if (!stroke) return false;

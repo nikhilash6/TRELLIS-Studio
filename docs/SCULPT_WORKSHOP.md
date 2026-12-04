@@ -31,7 +31,8 @@ HD preparation yields to the browser while it builds the brush data and a
 refittable triangle hierarchy. Brush picking, normals and GPU buffer uploads
 update the affected region. The original mesh remains at full resolution;
 sculpting does not silently decimate it. A brush can affect up to 50,000 source
-vertices per stroke. Reduce its radius if a dense region exceeds that budget.
+vertices per dab. Reduce its radius if a dense region exceeds that budget;
+earlier valid dabs remain in the current stroke when this limit is reached.
 Performance still depends on the mesh, brush size, browser and hardware. Use a
 lighter Game Copy on devices that cannot comfortably display the full model.
 
@@ -39,9 +40,11 @@ Brushes preserve the face indices and UV coordinates. Coincident source
 vertices at UV seams move together, and boundary protection is enabled by
 default. Large deformations can still stretch textures or intersect surfaces.
 The total displacement of a vertex is limited to 25% of the source bounding-box
-diagonal. Strokes reduce their amplitude when needed to avoid collapsing or
-reversing a meaningful source triangle; this does not detect every possible
-self-intersection. Undo memory is limited to 32 MiB and 32 strokes; older strokes may
+diagonal. Surface protection reduces or stops only the vertices around a
+fragile triangle, allowing the rest of the brush to keep moving through
+successive strokes. Feedback appears over the preview without resizing it.
+This protection does not detect every possible self-intersection. Undo memory
+is limited to 32 MiB and 32 strokes; older strokes may
 leave the history.
 
 The workshop does not add or delete faces. Cutting, opening a sealed passage,

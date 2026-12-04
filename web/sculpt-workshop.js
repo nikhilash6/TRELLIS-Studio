@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import {button,dialog,el,field,input} from './workbench-ui.js?v=3.4.0';
 import {createPreparationPreview} from './preparation-preview.js?v=sculpt-workshop';
-import {createSculptGeometryAsync,SCULPT_MAX_VERTICES} from './sculpt-geometry.js?v=sculpt-hd-1';
-import {createSculptRaycast} from './sculpt-raycast.js?v=sculpt-hd-1';
-import {createSculptTangents} from './sculpt-tangents.js?v=sculpt-hd-1';
-import {queueSculptUpload as upload} from './sculpt-upload.js?v=sculpt-hd-1';
+import {createSculptGeometryAsync,SCULPT_MAX_VERTICES} from './sculpt-geometry.js?v=sculpt-inflate-fix-1';
+import {createSculptRaycast} from './sculpt-raycast.js?v=sculpt-inflate-fix-1';
+import {createSculptTangents} from './sculpt-tangents.js?v=sculpt-inflate-fix-1';
+import {queueSculptUpload as upload} from './sculpt-upload.js?v=sculpt-inflate-fix-1';
 import {icon} from './card-menu.js?v=3.4.0';
 
 const endpoint=id=>`/api/v1/models/${encodeURIComponent(id)}/sculpt`;
@@ -133,9 +133,16 @@ export function createSculptWorkshop({api,startJob,onSaved}){
    const result=s.editor.stroke(sample);
    if(result.changed)changed(s);
    if(result.clampedVertices)ui.notice.textContent='The displacement limit was reached in part of this brush stroke.';
-   else if(result.surfaceScale<1)ui.notice.textContent='The brush was softened to protect the surface. Use smaller, lighter strokes in this area.';
+   else if(result.surfaceLimitedVertices>0)ui.notice.textContent=result.changed?
+    'Some fragile parts of this area are protected. The rest of the brush remains active.':
+    'This part of the surface is protected. Try a lighter stroke or smooth the surrounding area.';
    showRing(s,hit);
-  }catch(error){finishStroke(s,true);ui.notice.textContent=error.message||'This stroke could not be applied. Try a smaller brush.';}
+  }catch(error){
+   if(error.code==='SCULPT_BRUSH_CAPACITY'){
+    ui.notice.textContent='This area is too dense for this brush size. Reduce the radius; your earlier strokes are preserved.';
+    showRing(s,hit);
+   }else{finishStroke(s,true);ui.notice.textContent=error.message||'This stroke could not be applied. Try a smaller brush.';}
+  }
  }
  function wirePreview(s){
   const canvas=s.preview.canvas,controls=s.preview.controls,signal=s.controller.signal;
@@ -196,7 +203,7 @@ export function createSculptWorkshop({api,startJob,onSaved}){
   const main=el('div','sculpt-main');s.viewport=el('div','sculpt-viewport');
   s.loading=el('div','sculpt-loading','Checking model compatibility…');s.loading.setAttribute('role','status');
   s.ring=el('div','sculpt-brush-outline');s.ring.hidden=true;s.ring.setAttribute('aria-hidden','true');
-  s.viewLabel=el('span','sculpt-view-label','Clay');s.viewport.append(s.loading,s.ring,s.viewLabel,el('span','sculpt-preview-badge','Local sculpt · source protected'),toolbar);
+  s.viewLabel=el('span','sculpt-view-label','Clay');s.viewport.append(s.loading,s.ring,s.viewLabel,el('span','sculpt-preview-badge','Local sculpt · source protected'),ui.notice,toolbar);
   const panel=el('aside','sculpt-settings');panel.setAttribute('aria-label','Brush and view settings');
   panel.append(el('h3','sculpt-section-label','Active tool'));
   const activeBrush=el('div','sculpt-active-brush');s.activeBrushIcon=el('span','sculpt-active-brush-icon');s.activeBrushName=el('strong');
