@@ -56,6 +56,7 @@ jobs:
           TRELLIS_RECOVERY_UNIT_ONLY=1 python -B tests/native_recovery.py
           python -B tests/orientation_copy.py
           python -B tests/motion_operations.py
+          python -B tests/imported_motions.py
           python -B tests/generation_geometry.py
           python -B tests/worker_memory.py
           python -B tests/native_pixal_memory.py
