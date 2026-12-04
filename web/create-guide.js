@@ -1,4 +1,5 @@
 import {textureMethodChoices} from './texture-methods.js?v=figure-master-ultratex';
+import {icon} from './card-menu.js?v=3.4.0';
 
 export const createGoals = Object.freeze([
   {id: 'game', label: 'Game asset', profile: 'game_asset_native',
@@ -98,8 +99,19 @@ export function createCreateGuide({host, getProfiles, selectProfile, openImport,
     rig.hidden = !rig.textContent;
   }
   for (const goal of createGoals) {
-    const button = el('button', 'create-goal-choice', goal.label);
+    const button = el('button', 'create-goal-choice');
+    const mark = el('span', 'create-goal-mark');
+    mark.append(icon({game: 'gamepad', detail: 'wire', character: 'skeleton', improve: 'model-edit'}[goal.id]));
+    const label = el('span', 'create-goal-label');
+    label.append(el('strong', 'create-goal-title', goal.label), el('small', 'create-goal-caption', {
+      game: 'For real-time scenes', detail: 'For close-up work',
+      character: 'Prepare for rigging', improve: 'Start from a 3D file',
+    }[goal.id]));
+    const selectedMark = el('span', 'create-goal-selected');
+    selectedMark.append(icon('check'));
+    button.append(mark, label, selectedMark);
     button.type = 'button';
+    button.setAttribute('aria-label', goal.label);
     button.dataset.createGoal = goal.id;
     button.setAttribute('aria-pressed', 'false');
     button.onclick = () => {

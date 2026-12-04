@@ -1,8 +1,85 @@
-.retexture-dialog{width:min(880px,calc(100vw - 24px));max-width:880px}
-.retexture-dialog .wb-body{display:grid;gap:14px}
-.retexture-crop canvas{display:block;max-width:100%;max-height:380px;margin:auto;background:#18211e;border:1px solid #455448;border-radius:8px;touch-action:none;cursor:crosshair}
-.retexture-crop-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
-.retexture-copy{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid #38463f;padding:12px 0}
-.retexture-copy small{flex:1;color:var(--muted)}
-.retexture-copy button{margin-left:auto}
-@media(max-width:540px){.retexture-crop-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.retexture-copy{align-items:flex-start}.retexture-copy button{margin-left:0}}
+.retexture-dialog {
+  width: min(860px, calc(100vw - 32px));
+  max-width: 860px;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: auto;
+  border-color: #536247;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #242d22, #192019);
+  color: #e4eddb;
+}
+.retexture-dialog [hidden] { display: none !important; }
+.retexture-dialog .studio-dialog-head { padding: 20px 22px 17px; border-bottom-color: #3c4935; }
+.retexture-dialog .studio-dialog-head h2 { margin: 5px 0 7px; font-size: 24px; font-weight: 600; }
+.retexture-dialog .studio-dialog-head p { max-width: 620px; margin: 0; color: #b6c4ac; line-height: 1.65; }
+.retexture-dialog .wb-body { display: grid; gap: 15px; padding: 18px 22px; }
+.retexture-dialog .field { min-width: 0; margin: 0; gap: 8px; color: #d3e1c6; font-size: 12px; }
+.retexture-dialog .field > small, .retexture-dialog .hint { margin: 0; color: #aaba9f; font-size: 11px; line-height: 1.65; }
+.retexture-dialog .field input, .retexture-dialog .field select { min-width: 0; background: #151d15; color: #e4eddb; border: 1px solid #536348; }
+.retexture-dialog .field select { min-height: 40px; }
+.retexture-dialog .field input:focus-visible, .retexture-dialog .field select:focus-visible,
+.retexture-dialog button:focus-visible { outline: 2px solid #c4f58a; outline-offset: 3px; }
+.retexture-dialog button { min-height: 38px; padding: 9px 13px; border-radius: 7px; font-size: 12px; font-weight: 600; }
+.retexture-dialog button .ui-icon, .retexture-dialog .retexture-file-action .ui-icon { width: 17px; height: 17px; flex: none; color: inherit; }
+.retexture-dialog .secondary, .retexture-dialog .dialog-x { background: #2b3826; color: #e0ecd4; border: 1px solid #5b704b; }
+.retexture-dialog .secondary:not(:disabled):hover, .retexture-dialog .dialog-x:hover { background: #36472d; border-color: #9cbe77; }
+.retexture-dialog button:disabled { opacity: 1; cursor: not-allowed; box-shadow: none; }
+.retexture-dialog .secondary:disabled { background: #253021; border-color: #47543d; color: #aebb9f; }
+/* Override the shared primary text color, including its legacy !important. */
+.retexture-dialog .primary { background: #c4f58a; border: 1px solid #c4f58a; color: #1b2914 !important; box-shadow: none; transition: border-color .15s; }
+.retexture-dialog .primary:not(:disabled):hover { background: #d6ffac; border-color: #d6ffac; color: #1b2914 !important; }
+.retexture-dialog .primary:disabled { background: #35442b; border-color: #596e48; color: #c5d5b6 !important; }
+.retexture-dialog .retexture-base { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; padding-bottom: 12px; border-bottom: 1px solid #415036; }
+.retexture-dialog .retexture-base > span { color: #a9bd97; font-size: 11px; }
+.retexture-dialog .retexture-base strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.retexture-dialog .retexture-support { padding: 0 2px; }
+.retexture-dialog .retexture-label { font-weight: 600; }
+.retexture-dialog .retexture-file-picker { position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; padding: 12px; border: 1px solid #536348; border-radius: 8px; background: #151d15; }
+.retexture-dialog .field .retexture-file-input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.retexture-dialog .retexture-file-action { display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 8px; min-height: 40px; padding: 9px 13px; border: 1px solid #7d995e; border-radius: 6px; background: #34452b; color: #e3f4d2; font-size: 12px; font-weight: 600; cursor: pointer; }
+.retexture-dialog .retexture-file-action:hover { background: #405735; border-color: #bedf95; }
+.retexture-dialog .retexture-file-input:focus-visible + .retexture-file-action { outline: 2px solid #c4f58a; outline-offset: 3px; }
+.retexture-dialog .retexture-file-input:disabled + .retexture-file-action { background: #293424; border-color: #526247; color: #b7c8a9; cursor: not-allowed; }
+.retexture-dialog .retexture-file-info { display: grid; gap: 5px; min-width: 0; }
+.retexture-dialog .retexture-file-info strong { color: #dce8d1; font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
+.retexture-dialog .retexture-file-info small { color: #a5b99a; font-size: 10px; line-height: 1.5; }
+.retexture-dialog .retexture-memory { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: 6px 14px; }
+.retexture-dialog .retexture-memory > small { grid-column: 2; }
+.retexture-dialog .check { display: flex; align-items: center; gap: 9px; margin: 0; color: #b8caaa; font-size: 12px; }
+.retexture-dialog .check input { flex: none; }
+.retexture-dialog .retexture-crop { padding-top: 16px; border-top: 1px solid #415036; }
+.retexture-dialog h3 { margin: 0 0 15px; color: #e0ecd4; font-size: 14px; font-weight: 600; }
+.retexture-dialog .retexture-crop canvas { display: block; max-width: 100%; max-height: 330px; margin: auto; background: #18211e; border: 1px solid #526448; border-radius: 6px; touch-action: none; cursor: crosshair; }
+.retexture-dialog .retexture-crop-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.retexture-dialog .retexture-crop-fields .field { gap: 7px; font-size: 11px; }
+.retexture-dialog .retexture-crop .hint { margin-top: 12px; }
+.retexture-dialog .retexture-copies { display: grid; gap: 0; min-width: 0; padding-top: 15px; border-top: 1px solid #415036; }
+.retexture-dialog .retexture-copies h3 { margin-bottom: 9px; }
+.retexture-dialog .retexture-parent-compare { justify-self: start; min-height: 34px; margin-bottom: 5px; font-size: 11px; }
+.retexture-dialog .retexture-copy { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 11px 0; border-bottom: 1px solid #3b4832; }
+.retexture-dialog .retexture-copy-info { display: grid; gap: 5px; flex: 1; min-width: 0; }
+.retexture-dialog .retexture-copy-info strong { color: #dfebd3; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.retexture-dialog .retexture-copy-status { max-width: 100%; color: #aabe99; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.retexture-dialog .retexture-copy button { flex: none; min-height: 34px; font-size: 11px; }
+.retexture-dialog .retexture-copies-empty { padding: 7px 0; }
+.retexture-dialog .wb-notice:not(:empty) { margin: 0 22px 16px; padding: 10px 12px; border: 1px solid #647c46; border-radius: 6px; color: #deedce; background: #c4f58a08; }
+.retexture-dialog .studio-dialog-actions { position: sticky; bottom: 0; z-index: 1; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 22px; border-top-color: #46563b; background: #202a1e; }
+.retexture-dialog .retexture-footnote { margin-right: auto; color: #b1c59e; font-size: 11px; line-height: 1.5; }
+.retexture-dialog .studio-dialog-actions .primary { min-height: 44px; padding-inline: 19px; }
+@media (max-width: 540px) {
+  .retexture-dialog { width: calc(100vw - 20px); max-height: calc(100dvh - 20px); border-radius: 9px; }
+  .retexture-dialog .studio-dialog-head { padding: 20px 18px 17px; }
+  .retexture-dialog .studio-dialog-head h2 { font-size: 23px; }
+  .retexture-dialog .wb-body { padding: 16px 18px; gap: 15px; }
+  .retexture-dialog .retexture-file-picker { align-items: stretch; flex-direction: column; gap: 10px; }
+  .retexture-dialog .retexture-file-action { align-self: flex-start; }
+  .retexture-dialog .retexture-memory { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .retexture-dialog .retexture-memory > small { grid-column: 1; }
+  .retexture-dialog .retexture-crop-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .retexture-dialog .retexture-copy { align-items: stretch; flex-direction: column; gap: 12px; }
+  .retexture-dialog .retexture-copy button, .retexture-dialog .retexture-parent-compare { width: 100%; }
+  .retexture-dialog .wb-notice:not(:empty) { margin-inline: 18px; }
+  .retexture-dialog .studio-dialog-actions { padding: 15px 18px; gap: 9px; }
+  .retexture-dialog .studio-dialog-actions .primary { width: 100%; }
+}

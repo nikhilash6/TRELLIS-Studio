@@ -1,5 +1,6 @@
 import {button,dialog,el,field,input,select,action} from './workbench-ui.js?v=3.4.0';
 import {cropFromPoints,validCrop} from './reference-crop-geometry.js?v=reference-retexture';
+import {icon} from './card-menu.js?v=3.4.0';
 
 const endpoint=id=>`/api/v1/models/${encodeURIComponent(id)}/retexture`;
 const label=job=>job?.metadata?.display_name||job?.settings?.name||'Model';
@@ -16,16 +17,17 @@ export function createReferenceRetexture({api,getRecords,startJob,compare}){
   s.variants.replaceChildren(el('h3','','Texture copies'));
   if(s.parent){
    const previous=button('Compare this model with its parent','compare','secondary',()=>{ui.close();compare.open(s.parent,s.base);});
-   previous.disabled=s.parent.state!=='done';s.variants.append(previous);
+   previous.classList.add('retexture-parent-compare');previous.disabled=s.parent.state!=='done';s.variants.append(previous);
   }
   const copies=getRecords().filter(job=>job.settings?.source_kind==='reference_retexture'&&job.settings.parent_id===s.base.id)
    .sort((a,b)=>(b.settings.created||0)-(a.settings.created||0));
   for(const copy of copies){
-   const row=el('div','retexture-copy');row.append(el('span','',label(copy)),el('small','',copy.stage||copy.state));
+   const row=el('div','retexture-copy'),copyInfo=el('div','retexture-copy-info');
+   copyInfo.append(el('strong','',label(copy)),el('small','retexture-copy-status',copy.stage||copy.state));row.append(copyInfo);
    const compareButton=button('Compare with base model','compare','secondary',()=>{ui.close();compare.open(s.base,copy);});
    compareButton.disabled=copy.state!=='done'||copy.media?.available===false;row.append(compareButton);s.variants.append(row);
   }
-  if(!copies.length)s.variants.append(el('p','hint','Completed copies appear here for comparison with the original.'));
+  if(!copies.length)s.variants.append(el('p','hint retexture-copies-empty','Completed copies appear here for comparison with the original.'));
  }
  function draw(s,syncFields=true){
   if(!s.image)return;
@@ -69,17 +71,24 @@ export function createReferenceRetexture({api,getRecords,startJob,compare}){
   const parent=selected.settings?.source_kind==='reference_retexture'?getRecords().find(job=>job.id===selected.settings.parent_id):null;
   const s=session={base,parent,controller:new AbortController(),crop:[0,0,1,1],fields:[],imageRequest:0};
   ui.show();ui.body.replaceChildren();ui.foot.replaceChildren();ui.notice.textContent='Checking this model…';
-  s.variants=el('section','retexture-copies');ui.body.append(el('strong','',`Base model: ${label(base)}`),s.variants);variants(s);
+  const baseInfo=el('div','retexture-base');baseInfo.append(el('span','','Base model'),el('strong','',label(base)));
+  s.variants=el('section','retexture-copies');ui.body.append(baseInfo,s.variants);variants(s);
   try{
    s.support=await api(endpoint(base.id),{signal:s.controller.signal});if(!current(s))return;
    const support=s.support;
-   ui.body.insertBefore(el('p','hint',support.supported?`${support.atlas[0]} × ${support.atlas[1]} source atlas → 2048 × 2048 output. ${support.usage}`:support.reason),s.variants);
+   ui.body.insertBefore(el('p','hint retexture-support',support.supported?`${support.atlas[0]} × ${support.atlas[1]} source atlas → 2048 × 2048 output. ${support.usage}`:support.reason),s.variants);
    if(!support.ready){ui.notice.textContent=support.reason||'Install the optional native UltraTex component on the generation host.';return;}
-   const choose=input('file','',{accept:'image/png,image/jpeg,image/webp'});choose.setAttribute('aria-label','New texture reference');
-   choose.onchange=()=>void load(s,choose.files?.[0]);
-   const chooser=field('New front reference image',choose,'Choose a clear, level view. Unseen sides are generated; inspect their materials and seams.');
+   const choose=input('file','',{accept:'image/png,image/jpeg,image/webp'});choose.id='referenceRetextureFile';choose.className='retexture-file-input';choose.setAttribute('aria-label','New texture reference');
+   const chooser=el('div','field retexture-reference'),chooseTitle=el('label','retexture-label','New front reference image');chooseTitle.htmlFor=choose.id;
+   const picker=el('div','retexture-file-picker'),pickAction=el('label','retexture-file-action'),pickText=el('span','','Choose image');pickAction.htmlFor=choose.id;pickAction.append(icon('image'),pickText);
+   const fileInfo=el('div','retexture-file-info'),fileName=el('strong','','No image selected');fileName.id='referenceRetextureFileName';fileName.setAttribute('aria-live','polite');
+   fileInfo.append(fileName,el('small','','PNG, JPEG or WebP · up to 25 MB'));picker.append(choose,pickAction,fileInfo);
+   const chooseHint=el('small','','Choose a clear, level view. Unseen sides are generated; inspect their materials and seams.');chooseHint.id='referenceRetextureFileHint';
+   choose.setAttribute('aria-describedby',`${fileName.id} ${chooseHint.id}`);chooser.append(chooseTitle,picker,chooseHint);
+   choose.onchange=()=>{const file=choose.files?.[0];fileName.textContent=file?.name||'No image selected';fileName.title=file?.name||'';pickText.textContent=file?'Replace image':'Choose image';void load(s,file);};
    const memory=select([['low_vram','Low VRAM · 768 px views'],['balanced','Balanced · 1024 px views']],'low_vram');memory.setAttribute('aria-label','Memory mode');
    const memoryField=field('Memory mode',memory,'Low VRAM uses smaller internal views and may soften texture detail. The final atlas remains 2K.');
+   memoryField.classList.add('retexture-memory');
    const diagnostics=input('checkbox','');
    const diagnosticsField=el('label','check');diagnosticsField.append(diagnostics,el('span','','Log memory estimates'));
    s.cropArea=el('section','retexture-crop');s.cropArea.hidden=true;
@@ -93,7 +102,7 @@ export function createReferenceRetexture({api,getRecords,startJob,compare}){
     s.fields.push(control);controls.append(field(name+' · %',control));
    });
    const reset=button('Use whole image','restore','secondary',()=>{s.crop=[0,0,1,1];draw(s);});
-   s.cropHint=el('p','hint');s.cropHint.setAttribute('role','status');s.cropArea.append(s.canvas,controls,reset,s.cropHint);
+   s.cropHint=el('p','hint');s.cropHint.setAttribute('role','status');s.cropArea.append(el('h3','','Reference crop'),s.canvas,controls,reset,s.cropHint);
    let origin;
    const point=event=>{const box=s.canvas.getBoundingClientRect();return [(event.clientX-box.left)/box.width,(event.clientY-box.top)/box.height];};
    s.canvas.onpointerdown=event=>{if(event.button!==0||!event.isPrimary)return;origin=point(event);s.canvas.setPointerCapture(event.pointerId);};
@@ -116,7 +125,7 @@ export function createReferenceRetexture({api,getRecords,startJob,compare}){
      s.canvas.style.pointerEvents='';
     }
    });
-   ui.foot.append(s.queue);ui.notice.textContent='';
+   ui.foot.append(el('small','retexture-footnote','Creates a separate 2K texture copy'),s.queue);ui.notice.textContent='';
   }catch(error){if(current(s))ui.notice.textContent=error.message;}
  }
  return {open,update(){if(session)variants(session);}};
