@@ -27,18 +27,26 @@ export function createReferenceRetexture({api,getRecords,startJob,compare}){
   }
   if(!copies.length)s.variants.append(el('p','hint','Completed copies appear here for comparison with the original.'));
  }
- function draw(s){
+ function draw(s,syncFields=true){
   if(!s.image)return;
-  const {canvas,image,crop}=s,ctx=canvas.getContext('2d'),[left,top,right,bottom]=crop;
+  const {canvas,image,crop}=s,ctx=canvas.getContext('2d');
+  if(validCrop(crop))s.displayCrop=[...crop];
+  const [left,top,right,bottom]=s.displayCrop||[0,0,1,1];
   const width=canvas.width,height=canvas.height;
   ctx.clearRect(0,0,width,height);ctx.drawImage(image,0,0,width,height);ctx.fillStyle='rgba(0,0,0,.58)';
   ctx.fillRect(0,0,width,top*height);ctx.fillRect(0,bottom*height,width,(1-bottom)*height);
   ctx.fillRect(0,top*height,left*width,(bottom-top)*height);ctx.fillRect(right*width,top*height,(1-right)*width,(bottom-top)*height);
   ctx.strokeStyle='#c8ff80';ctx.lineWidth=2;ctx.strokeRect(left*width,top*height,(right-left)*width,(bottom-top)*height);
-  s.fields.forEach((control,index)=>{control.value=Number((crop[index]*100).toFixed(2));});
+  if(syncFields)s.fields.forEach((control,index)=>{control.value=Number((crop[index]*100).toFixed(2));});
   const valid=validCrop(crop,image.naturalWidth,image.naturalHeight,16);
   s.queue.disabled=!valid||s.support?.ready!==true||s.pending;
   s.cropHint.textContent=valid?'The highlighted image area will guide the new materials.':'Keep a crop of at least 16 pixels per side.';
+ }
+ function commitCrop(s){
+  const fallback=s.displayCrop||[0,0,1,1];
+  s.crop=s.fields.map((control,index)=>Number.isFinite(control.valueAsNumber)
+   ?Math.round(Math.max(0,Math.min(100,control.valueAsNumber))*100)/10000:fallback[index]);
+  draw(s);
  }
  async function load(s,file){
   const token=++s.imageRequest;s.upload=null;s.image=null;s.queue.disabled=true;s.crop=[0,0,1,1];
@@ -75,7 +83,9 @@ export function createReferenceRetexture({api,getRecords,startJob,compare}){
    const controls=el('div','retexture-crop-fields');
    ['Left','Top','Right','Bottom'].forEach((name,index)=>{
     const control=input('number',index<2?0:100,{min:0,max:100,step:.1});
-    control.oninput=()=>{s.crop=s.fields.map(field=>Number(field.value)/100);draw(s);};
+    // Keep the browser's intermediate decimal text (such as "0.") intact.
+    control.oninput=()=>{s.crop=s.fields.map(field=>field.valueAsNumber/100);draw(s,false);};
+    control.onchange=()=>commitCrop(s);control.onblur=()=>commitCrop(s);
     s.fields.push(control);controls.append(field(name+' · %',control));
    });
    const reset=button('Use whole image','restore','secondary',()=>{s.crop=[0,0,1,1];draw(s);});
