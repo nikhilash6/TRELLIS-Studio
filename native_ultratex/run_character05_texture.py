@@ -21,7 +21,7 @@ import torch
 
 from glb_data import read
 from native_ultratex.dependencies import triton_compiler
-from native_ultratex_models import (TextureAssets, encode_qwen_clip, load_flux_texture_vae, load_klein_gguf,
+from native_ultratex_models import (TextureAssets, ProjectionMemoryTrace, encode_qwen_clip, load_flux_texture_vae, load_klein_gguf,
                                     load_pinned_file, load_qwen_text, text_prompt_tokens)
 from native_ultratex_recipe import ATLAS_ORDER, character05_passes, diffusion_times, foreground_noise
 from native_ultratex.options import EDITABLE_TEXTURE_FIELDS, texture_bake_options, validate_texture_options
@@ -482,6 +482,7 @@ def run_character05_texture(source_glb, source_image, foreground_mask, output_gl
         torch.cuda.empty_cache()
         emit('Loading the UltraTex VAE')
         vae = load_flux_texture_vae(assets, vae_source, device='cpu', dtype=torch.bfloat16)
+        memory_trace = ProjectionMemoryTrace() if prompt['387']['inputs'].get('adaptive_diagnostics', False) else None
         keep_branch = None
         flux = None
         try:
@@ -505,9 +506,10 @@ def run_character05_texture(source_glb, source_image, foreground_mask, output_gl
                 _vae_phase(vae, 'sample', device)
                 if keep_branch != view_pass.task:
                     emit(f'Loading the UltraTex {view_pass.task} diffusion model')
+                    diagnostic_kwargs = {} if memory_trace is None else dict(memory_trace=memory_trace)
                     flux = load_klein_gguf(assets, flux_source, gguf_dequant, view_pass.task,
                                           device=device, dtype=torch.bfloat16, lora_strength=view_pass.lora_strength,
-                                          token_chunk=setup.runtime.token_chunk)
+                                          token_chunk=setup.runtime.token_chunk, **diagnostic_kwargs)
                     keep_branch = view_pass.task
                     emit(f'Preparing {view_pass.task} at {view_pass.yaw:g} degrees')
                 sampling_budget(setup.runtime, pack, text, device, emit)

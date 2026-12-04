@@ -25,6 +25,7 @@ from rig_refinement_api import KIND as RIG_REFINEMENT, RECIPE as RIG_REFINEMENT_
 from server_store import StoreError
 from studio_workspace import ID, finishing_source, read, write, snapshot_bytes
 from workflow_previews import FILES as WORKFLOW_PREVIEW_FILES
+from reference_retexture import ORIGINAL_REFERENCE_FILES
 
 
 ROOT = Path(__file__).resolve().parent
@@ -33,6 +34,7 @@ LOG = logging.getLogger('trellis.server')
 
 SAFE_SCRIPTS = {'worker.py', 'pixal3d_worker.py', 'import_worker.py', 'rig_worker.py', 'print_worker.py', 'asset_work.py', 'animation_worker.py', 'generated_animation_worker.py', 'model_finishing_worker.py', 'face_refine_worker.py', RIG_REFINEMENT_WORKER}
 REFERENCE_FILES = {'settings.json', 'metadata.json', 'status.json', 'generation.log', 'server-work.json',
+                   *ORIGINAL_REFERENCE_FILES,'finishing-request.json',
                    *COMFY_INPUT_FILES, *VIEW_FILES.values(), *WORKFLOW_PREVIEW_FILES,
                    'left.png', 'right.png', 'back.png', 'conditioning.png', 'prepared.png',
                    'prepared-left.png', 'prepared-right.png', 'prepared-back.png'}
@@ -98,7 +100,7 @@ def reserve_bytes(settings, script, folder):
         return 128 * MIB + 4 * source_bytes
     if script == 'model_finishing_worker.py':
         source_bytes = (folder / 'source.glb').stat().st_size
-        copies = 3 if settings.get('source_kind') == 'multiview_texture_refinement' else 2
+        copies = 3 if settings.get('source_kind') in ('multiview_texture_refinement','reference_retexture') else 2
         return 128 * MIB + copies * source_bytes
     if script=='generated_animation_worker.py' and settings.get('generated_animation_action')=='apply':
         return 32*MIB+3*(folder/'source.glb').stat().st_size+tree_bytes(folder/'LODs')

@@ -236,6 +236,28 @@ checking the library first, as the request may already have been accepted.
 
 ## Other tools and resources
 
+For new-image material copies, call `get_retexture_options(model_id)`, upload a new
+PNG/JPEG/WebP with `upload_source`, then call `queue_retexture` with
+`{"model_id":"<model ID>","recipe":{"upload_id":"<image upload ID>","crop":[0,0,1,1],"memory_mode":"low_vram"}}`.
+The crop is normalized `[left, top, right, bottom]` after image orientation. Poll
+`get_model` using the returned copy ID. This initial native UltraTex workflow uses
+one static indexed UV0 surface with an embedded 1K/2K/4K color atlas and produces
+2K materials. Source geometry, UVs and placement remain unchanged. The original
+model and previous references remain on its parent card. Both editions use the
+installed UltraTex component and its existing private, non-commercial evaluation
+terms. Server uses the account's disk quota and zero generation credits.
+`memory_mode` defaults to `low_vram`: 768 px internal views and 1024-token
+projection chunks. Smaller internal views may soften fine texture detail;
+the final atlas remains 2K. `balanced` retains 1024 px views and 4096-token chunks.
+View count, steps, guidance, seed and precision stay the same. Neither mode
+guarantees a VRAM ceiling or bit-identical generated pixels; neither adds an
+allocator cap. Set optional
+`memory_diagnostics: true` to log native GPU memory estimates and bounded
+projection shape/allocator counters at significant peaks (default `false`).
+These records stay in the generation log and do not replace progress stages.
+The mode, internal view resolution, output atlas and effective runtime options are saved with the new reference provenance
+and result.
+
 `studio_status` lists each `generation_methods` entry and the
 `create_master_finishing` methods installed on this host.
 `queue_generation` accepts `engine: "pixal3d_single"` for one reference image,

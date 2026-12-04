@@ -45,6 +45,22 @@ class ReferencePreview(ReferenceUploads):
     remove_bg: bool = True
 
 
+class ReferenceRetexture(Contract):
+    upload_id: Identifier = Field(description='A new image uploaded to this workspace.')
+    crop: tuple[Coordinate,Coordinate,Coordinate,Coordinate] = Field(default=(0,0,1,1),
+        description='Normalized [left, top, right, bottom] crop after EXIF orientation; defaults to the full image.')
+    memory_mode: Literal['low_vram','balanced'] = Field(default='low_vram',
+        description='Low VRAM uses 768 px internal views and 1024-token projection chunks; fine texture detail may soften. Balanced keeps 1024 px views and 4096-token chunks. Both output a 2K atlas.')
+    memory_diagnostics: bool = Field(default=False,strict=True,
+        description='Log native GPU memory estimates and bounded projection allocator counters without changing the generation recipe or memory limit.')
+
+    @model_validator(mode='after')
+    def validate_crop(self):
+        if self.crop[0]>=self.crop[2] or self.crop[1]>=self.crop[3]:
+            raise ValueError('Choose a nonempty crop inside the reference image.')
+        return self
+
+
 class ReferencePreviewView(Contract):
     role: ViewRole
     width: int

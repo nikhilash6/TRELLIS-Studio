@@ -1,0 +1,8 @@
+.retexture-dialog{width:min(880px,calc(100vw - 24px));max-width:880px}
+.retexture-dialog .wb-body{display:grid;gap:14px}
+.retexture-crop canvas{display:block;max-width:100%;max-height:380px;margin:auto;background:#18211e;border:1px solid #455448;border-radius:8px;touch-action:none;cursor:crosshair}
+.retexture-crop-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
+.retexture-copy{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid #38463f;padding:12px 0}
+.retexture-copy small{flex:1;color:var(--muted)}
+.retexture-copy button{margin-left:auto}
+@media(max-width:540px){.retexture-crop-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.retexture-copy{align-items:flex-start}.retexture-copy button{margin-left:0}}

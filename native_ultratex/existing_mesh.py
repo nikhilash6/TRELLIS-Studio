@@ -61,7 +61,7 @@ def _write_glb(path, document, binary):
         stream.write(binary)
 
 
-def bake_copy(source, reference, target, work, progress):
+def bake_copy(source, reference, target, work, progress,*,runtime_options=None):
     from native_game_profile import texture_mesh
     from native_pixal3d import prepare_texture_mask
 
@@ -82,7 +82,8 @@ def bake_copy(source, reference, target, work, progress):
         last_progress = max(last_progress, next((fraction for prefix, fraction in stages if label.startswith(prefix)), .17))
         progress(label, last_progress)
 
-    receipt = texture_mesh(geometry, reference, mask, textured, work / 'ultratex', progress=notify)
+    kwargs={} if runtime_options is None else dict(options=runtime_options)
+    receipt = texture_mesh(geometry, reference, mask, textured, work / 'ultratex', progress=notify,**kwargs)
     finished, finished_binary = read(textured)
     result_primitive = finished['meshes'][0]['primitives'][0]
     geometry_keys = ('attributes', 'indices', 'mode')
