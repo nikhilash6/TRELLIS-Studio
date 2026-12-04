@@ -9,11 +9,13 @@ import {createTextureProjection,createBakedGameCopy} from './texture-projection.
 import {createHdMasterFinishing} from './hd-master-finishing.js?v=detail-refinement-native';
 import {createFaceRefinement} from './face-refine.js?v=studio-timing';
 import {createReferenceRetexture} from './reference-retexture.js?v=local-retexture-polish';
+import {createSculptWorkshop} from './sculpt-workshop.js?v=sculpt-workshop';
 import {button,el} from './workbench-ui.js?v=3.4.0';
 export async function createStudioWorkbench(context){
  const {getJob,tools}=context;
  const faceRefinement=createFaceRefinement(context);
  const retexture=createReferenceRetexture({...context,compare:context.tools.compare});
+ const sculpt=createSculptWorkshop(context);
  const queue=createQueueStudio({...context,refineFace:job=>faceRefinement.open(job)});
  const workspace=createWorkspaceLibrary({...context,getSelection:()=>tools.selection.ids}),history=createVersionHistory({...context,compare:tools.compare}),prepare=createModelWorkbench({...context,compare:tools.compare}),presentation=createPresentationStudio(context),transfer=createCollectionTransfer({...context,getSelection:()=>tools.selection.ids,workspace,exports:tools.exports});
  const finishingBoard=createFinishingBoard({...context,compare:tools.compare});
@@ -34,6 +36,9 @@ export async function createStudioWorkbench(context){
    if(mode==='orientation'){orientationButton=entry;orientationHint=hint;entry.disabled=true;}
    menu.append(entry);
  }
+ const sculptButton=button('Sculpt workshop','sculpt','wb-menu-item',()=>{menu.hidePopover();sculpt.open(getJob());});
+ sculptButton.id='prepareSculpt';sculptButton.hidden=true;
+ sculptButton.append(el('small','','Brush the shape and save a separate copy'));menu.append(sculptButton);
  prepareButton.onclick = () => {
      menu.showPopover();
      const rect = prepareButton.getBoundingClientRect();
@@ -59,8 +64,9 @@ export async function createStudioWorkbench(context){
  const historyButton=button('History','version','secondary',()=>history.open(getJob()));historyButton.id='modelHistory';document.getElementById('diagnoseModel').after(historyButton);const capture=button('','camera','tool-button',()=>presentation.open());capture.id='presentModel';capture.title='Present model';capture.setAttribute('aria-label','Present model');document.getElementById('lightingToggle').after(capture);
  const libraryButton=button('','more','secondary');libraryButton.id='libraryTools';libraryButton.title='Collection tools';libraryButton.setAttribute('aria-label','Collection tools');libraryButton.setAttribute('aria-haspopup','menu');document.querySelector('.library-actions').append(libraryButton);const libraryMenu=el('div','wb-popover');libraryMenu.setAttribute('popover','auto');libraryMenu.setAttribute('role','menu');document.body.append(libraryMenu);for(const[title,glyph,callback]of [['Collections & folders','folder',()=>workspace.open()],['Prepare image batch','image',()=>queue.open(true)],['Back up & transfer','download',()=>transfer.open()]])libraryMenu.append(button(title,glyph,'wb-menu-item',()=>{libraryMenu.hidePopover();callback();}));libraryButton.onclick=()=>{libraryMenu.showPopover();const r=libraryButton.getBoundingClientRect();libraryMenu.style.left=Math.max(10,Math.min(innerWidth-280,r.right-260))+'px';libraryMenu.style.top=r.bottom+8+'px';};
  let queueTick=0, hasMasterFinishing=false;await workspace.init();return {
-  queue,workspace,history,prepare,presentation,transfer,finishingBoard,textureProjection,bakedGameCopy,retexture,
+  queue,workspace,history,prepare,presentation,transfer,finishingBoard,textureProjection,bakedGameCopy,retexture,sculpt,
   setCapabilities(status){
+   sculptButton.hidden=!status.features?.includes('sculpt_workshop');
    faceButton.hidden = !status.features?.includes('face_refinement');
    projectionButton.hidden=!status.features?.includes('texture_projection');
    hasMasterFinishing=status.features?.includes('hd_master_finishing')===true;
@@ -70,6 +76,7 @@ export async function createStudioWorkbench(context){
   update(job){
    for(const b of[prepareButton,historyButton,capture])b.disabled=!job||job.state!=='done';
    orientationButton.disabled=!canOrientModel(job);
+   sculptButton.disabled=!canOrientModel(job);
    retextureButton.disabled=!job||job.state!=='done'||Boolean(job.media?.bones)||Boolean(job.media?.animated);
    const orientationLabel=orientationButton.disabled?'Available for static models':'Rotate the model and place its pivot';
    if(orientationHint.textContent!==orientationLabel)orientationHint.textContent=orientationLabel;

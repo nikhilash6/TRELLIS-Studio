@@ -68,6 +68,19 @@ jobs:
           python -B tests/native_ultratex_memory.py
           python -B tests/collection_preview_cache.py
           python -B tests/collection_preview_renderer.py
+          python -B tests/sculpt_geometry.py
+
+      - name: Test sculpt copy isolation on Desktop and Server
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          names = {'fastapi','starlette','anyio','uvicorn','python-multipart','requests','certifi','charset-normalizer','idna','urllib3','click','h11','annotated-doc'}
+          pins = [line for line in Path('requirements-windows.txt').read_text().splitlines() if line.split('==')[0] in names]
+          assert {line.split('==')[0] for line in pins} == names
+          Path('/tmp/trellis-sculpt-http.txt').write_text('\n'.join(pins)+'\n')
+          PY
+          python -m pip install --no-deps -r /tmp/trellis-sculpt-http.txt
+          python -B tests/sculpt_api.py
 
       - name: Set up Node.js
         uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
@@ -89,3 +102,4 @@ jobs:
           node --test tests/motion_operation.mjs
           node --test tests/create_guide.mjs
           node --test tests/collection_previews.mjs
+          node --test tests/sculpt_geometry.mjs

@@ -1,0 +1,86 @@
+.sculpt-dialog {
+  width: min(1380px, calc(100vw - 40px));
+  max-width: none;
+  height: min(880px, calc(100dvh - 40px));
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #536147;
+  border-radius: 10px;
+  background: #1b231b;
+  color: #e0ead7;
+}
+.sculpt-dialog[open] { display: flex; flex-direction: column; }
+.sculpt-dialog.sculpt-expanded { width: calc(100vw - 16px); height: calc(100dvh - 16px); max-height: calc(100dvh - 16px); }
+.sculpt-dialog [hidden] { display: none !important; }
+.sculpt-dialog .studio-dialog-head { flex: none; align-items: center; gap: 12px; padding: 15px 20px; border-bottom-color: #3e4b35; }
+.sculpt-dialog .studio-dialog-head > div { min-width: 0; margin-right: auto; }
+.sculpt-dialog .studio-dialog-head h2 { margin: 4px 0 5px; font-size: 23px; font-weight: 600; }
+.sculpt-dialog .studio-dialog-head p { margin: 0; color: #acbea0; font-size: 11px; line-height: 1.5; }
+.sculpt-dialog .sculpt-window-button, .sculpt-dialog .dialog-x { flex: none; min-height: 32px; padding: 7px 10px; border: 1px solid #4f6042; border-radius: 6px; background: #293623; color: #d3e2c6; font-size: 11px; }
+.sculpt-dialog button .ui-icon { width: 17px; height: 17px; color: inherit; flex: none; }
+.sculpt-dialog button { min-height: 36px; border-radius: 6px; font-size: 11px; font-weight: 550; }
+.sculpt-dialog button:focus-visible, .sculpt-dialog input:focus-visible { outline: 2px solid #c4f58a; outline-offset: 3px; }
+.sculpt-dialog button:disabled { opacity: 1; cursor: not-allowed; color: #92a387; border-color: #3f4c35; background: #263020; box-shadow: none; }
+.sculpt-dialog .secondary { border: 1px solid #526644; background: #2b3825; color: #d5e5c7; }
+.sculpt-dialog .secondary:not(:disabled):hover { background: #35462d; border-color: #91ae70; }
+.sculpt-dialog .wb-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; padding: 0; }
+.sculpt-dialog .sculpt-toolbar { display: flex; flex: none; gap: 5px; align-items: center; flex-wrap: wrap; padding: 9px 14px; border-bottom: 1px solid #3d4a33; background: #202a1e; }
+.sculpt-dialog .sculpt-tool { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 88px; padding: 9px 12px; color: #b7cba8; border: 1px solid transparent; background: transparent; }
+.sculpt-dialog .sculpt-tool:not(:disabled):hover { background: #c4f58a09; border-color: #647d49; }
+.sculpt-dialog .sculpt-tool[aria-pressed=true] { border-color: #96b86d; color: #d7f0bc; background: #c4f58a12; }
+.sculpt-dialog .sculpt-fit { margin-left: auto; padding: 8px 11px; color: #bfd4ad; border: 1px solid #4f6240; background: #293623; }
+.sculpt-dialog .sculpt-main { display: grid; grid-template-columns: minmax(0, 1fr) 242px; flex: 1; min-height: 0; }
+.sculpt-dialog .sculpt-viewport { position: relative; min-width: 0; min-height: 260px; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #394736, #182019 80%); }
+.sculpt-dialog .sculpt-viewport canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; outline-offset: -3px; }
+.sculpt-dialog .sculpt-loading { position: absolute; inset: 0; z-index: 3; display: grid; align-content: center; justify-items: center; padding: 30px; text-align: center; color: #c1d5b0; font-size: 13px; line-height: 1.8; background: #182019d9; }
+.sculpt-dialog .sculpt-view-label { position: absolute; top: 12px; left: 15px; color: #b9cda6; font: 10px Consolas, monospace; pointer-events: none; }
+.sculpt-dialog .sculpt-preview-badge { position: absolute; top: 10px; right: 12px; padding: 4px 7px; border: 1px solid #72856066; border-radius: 4px; background: #192219c9; color: #b9cda6; font: 9px Consolas, monospace; pointer-events: none; }
+.sculpt-dialog .sculpt-brush-outline { position: absolute; z-index: 2; border: 1px solid #d4ff9b; border-radius: 50%; background: #c4f58a09; box-shadow: 0 0 0 1px #18201988; pointer-events: none; transform: translate(-50%, -50%); }
+.sculpt-dialog .sculpt-settings { min-height: 0; overflow: auto; padding: 16px; border-left: 1px solid #425137; background: #20291d; }
+.sculpt-dialog .sculpt-settings h3 { margin: 18px 0 10px; color: #d7e6c8; font-size: 12px; font-weight: 600; }
+.sculpt-dialog .sculpt-settings h3:first-child { margin-top: 0; }
+.sculpt-dialog .sculpt-settings .field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin: 0 0 13px; color: #b9cdaa; font-size: 11px; }
+.sculpt-dialog .sculpt-settings .field input[type=range] { grid-column: 1 / -1; grid-row: 2; width: 100%; min-height: 6px; margin: 2px 0; padding: 0; accent-color: #c4f58a; }
+.sculpt-dialog .sculpt-settings output { grid-column: 2; grid-row: 1; color: #d3e8bf; font: 11px Consolas, monospace; }
+.sculpt-dialog .sculpt-hint { margin: 8px 0; color: #a4ba94; font-size: 10px; line-height: 1.7; }
+.sculpt-dialog .sculpt-view-switch, .sculpt-dialog .sculpt-history { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sculpt-dialog .sculpt-view-switch button { padding: 8px 6px; font-size: 10px; }
+.sculpt-dialog .sculpt-view-switch [aria-pressed=true] { background: #c4f58a12; color: #dcf4c7; border-color: #98ba72; }
+.sculpt-dialog .sculpt-reset { width: 100%; margin-top: 7px; }
+.sculpt-dialog .sculpt-source-name { display: block; color: #d0e1c0; font-size: 11px; font-weight: 550; overflow-wrap: anywhere; }
+.sculpt-dialog .sculpt-status { flex: none; display: flex; justify-content: space-between; gap: 12px; padding: 8px 15px; border-top: 1px solid #3b4932; color: #9eb58e; font: 10px/1.5 Consolas, monospace; }
+.sculpt-dialog .sculpt-status [data-changed=true] { color: #d0efa8; }
+.sculpt-dialog .sculpt-gestures { flex: none; margin: 0; padding: 7px 15px 9px; color: #98b185; font-size: 10px; line-height: 1.6; border-top: 1px solid #35442d; }
+.sculpt-dialog .wb-notice:not(:empty) { flex: none; margin: 0; padding: 10px 18px; border-top: 1px solid #566e3b; color: #d9e8ca; background: #c4f58a08; font-size: 11px; line-height: 1.6; }
+.sculpt-dialog .studio-dialog-actions { flex: none; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 18px; border-top-color: #46583a; background: #202b1c; }
+.sculpt-dialog .sculpt-preservation { flex: 1; max-width: 650px; color: #a9bf98; font-size: 10px; line-height: 1.65; }
+.sculpt-dialog .primary { min-height: 41px; padding: 10px 16px; border: 1px solid #c4f58a; background: #c4f58a !important; color: #1b2914 !important; border-color: #c4f58a !important; opacity: 1 !important; transition: none !important; }
+.sculpt-dialog .primary:not(:disabled):hover { background: #d6ffac !important; border-color: #d6ffac !important; color: #1b2914 !important; }
+.sculpt-dialog .primary:disabled { background: #35442b !important; color: #c5d5b6 !important; border-color: #596e48 !important; opacity: 1 !important; transition: none !important; }
+@media (max-width: 800px) {
+  .sculpt-dialog { width: calc(100vw - 20px); height: calc(100dvh - 20px); max-height: calc(100dvh - 20px); }
+  .sculpt-dialog .sculpt-main { grid-template-columns: minmax(0, 1fr) 205px; }
+  .sculpt-dialog .studio-dialog-head { padding: 13px 15px; }
+  .sculpt-dialog .studio-dialog-head p { display: none; }
+  .sculpt-dialog .sculpt-tool { min-width: 74px; gap: 6px; padding: 8px; font-size: 10px; }
+  .sculpt-dialog .sculpt-settings { padding: 13px; }
+}
+@media (max-width: 580px) {
+  .sculpt-dialog { border-radius: 7px; }
+  .sculpt-dialog .studio-dialog-head h2 { font-size: 20px; }
+  .sculpt-dialog .sculpt-window-button { font-size: 0; width: 32px; padding: 7px; }
+  .sculpt-dialog .sculpt-toolbar { gap: 4px; padding: 7px; }
+  .sculpt-dialog .sculpt-tool { flex: 1; min-width: 62px; gap: 4px; padding: 8px 5px; }
+  .sculpt-dialog .sculpt-tool .ui-icon { width: 15px; height: 15px; }
+  .sculpt-dialog .sculpt-fit { min-height: 29px; margin-left: auto; padding: 6px 9px; }
+  .sculpt-dialog .sculpt-main { display: flex; flex-direction: column; overflow: auto; }
+  .sculpt-dialog .sculpt-viewport { flex: none; height: clamp(270px, 42dvh, 430px); min-height: 270px; }
+  .sculpt-dialog .sculpt-settings { flex: none; overflow: visible; border-top: 1px solid #425137; border-left: 0; }
+  .sculpt-dialog .sculpt-settings .field { margin-bottom: 12px; }
+  .sculpt-dialog .sculpt-status { flex-wrap: wrap; gap: 4px; padding: 6px 10px; font-size: 9px; }
+  .sculpt-dialog .sculpt-gestures { padding: 6px 10px; font-size: 9px; }
+  .sculpt-dialog .studio-dialog-actions { padding: 10px; gap: 8px; }
+  .sculpt-dialog .sculpt-preservation { flex-basis: 100%; max-width: none; font-size: 9px; }
+  .sculpt-dialog .primary { width: 100%; }
+}
