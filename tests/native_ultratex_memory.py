@@ -1,6 +1,7 @@
 """Check UltraTex component ownership and interactive CPU limits without CUDA or checkpoints."""
 
 import ast
+import json
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -220,6 +221,39 @@ class InteractiveCpuBudget(unittest.TestCase):
                 self.assertEqual(self.thread_count.value, 8)
                 self.assertEqual(self.pools, {'torch_openmp': 8, 'numpy_blas': 24})
                 self.assertEqual(dict(os.environ), environment)
+
+
+class SharedDependencyPaths(unittest.TestCase):
+    def test_shared_directories_resolve_to_configured_paths_and_keep_version_checks(self):
+        sys.path.insert(0, str(ROOT))
+        from native_ultratex.dependencies import dependency_paths, geometry_paths
+
+        with TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root, shared = base / 'studio', base / 'shared-packages'
+            support, deps = shared / 'support-deps', shared / 'deps'
+            support.mkdir(parents=True)
+            deps.mkdir()
+            link = root / 'runtime/native-pixal3d/packages'
+            link.parent.mkdir(parents=True)
+            try:
+                link.symlink_to(shared, target_is_directory=True)
+            except OSError:
+                self.skipTest('Directory symlink creation needs additional privileges on this host.')
+            (root / 'config').mkdir()
+            (root / 'config/native-pixal3d.json').write_text(json.dumps(
+                {'dependencies': [str(support.resolve()), str(deps.resolve())]}), encoding='utf-8')
+            (root / 'installer').mkdir()
+            (root / 'installer/requirements-native-ultratex.txt').write_text('fixture-package==1.0\n')
+            metadata = support / 'fixture_package-1.0.dist-info'
+            metadata.mkdir()
+            (metadata / 'METADATA').write_text('Metadata-Version: 2.1\nName: fixture-package\nVersion: 1.0\n')
+            expected = (link / 'support-deps', link / 'deps')
+            self.assertEqual(geometry_paths(root), expected)
+            self.assertEqual(dependency_paths(root), expected)
+            (metadata / 'METADATA').write_text('Metadata-Version: 2.1\nName: fixture-package\nVersion: 0.9\n')
+            with self.assertRaises(RuntimeError):
+                dependency_paths(root)
 
 
 if __name__ == '__main__':
