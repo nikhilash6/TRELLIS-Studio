@@ -10,7 +10,7 @@ from PIL import Image
 
 from api_contract import (
     BakedGameCopy, GenerationReferenceTextureProjection, GenerationViewTextureProjection, Identifier,
-    JobAccepted, MultiViewTextureProjection, TextureProjectionRequest,
+    JobAccepted, MultiViewTextureProjection, TextureProjectionRequest, ReferenceRetexture,
 )
 from generation_view_projection import (
     digest, generation_reference, generation_reference_name, inspect_generation_reference, inspect_generation_views,
@@ -19,6 +19,7 @@ from generation_profiles import COMFY_INPUT_FILES, STANDALONE_PROFILES
 from pixal3d_runtime import VIEW_FILES
 from reference_preparation import PREPARED_VIEWS
 from studio_workspace import ID, finishing_source, write
+from reference_retexture import OPERATION as RETEXTURE_OPERATION
 
 
 REFERENCE_LABELS = {
@@ -29,6 +30,7 @@ REFERENCE_LABELS = {
 MULTIVIEW_OPERATION = 'multiview_texture_refinement'
 TextureRefinementMethod = Literal['multiview', 'ultratex']
 OPERATION_LABELS = {
+    RETEXTURE_OPERATION: 'Retexture from image',
     'texture_projection': 'Texture projection',
     'baked_game_copy': 'Baked game copy',
     MULTIVIEW_OPERATION: 'Multiview texture',
@@ -129,7 +131,9 @@ def install(router, app, upload):
         ]
 
     async def prepare_copy(folder, record, source, operation, *, options=None, projections=(), generation_views=None,
-                           generation_cutout=None, multiview_reference=None, texture_method='multiview', native_ultratex=False):
+                           generation_cutout=None, multiview_reference=None, texture_method='multiview', native_ultratex=False,
+                           new_reference=None, reference_crop=None, source_height=None,
+                           reference_memory_mode='low_vram',reference_memory_diagnostics=False):
         target = app['OUTPUT'] / uuid.uuid4().hex
         label = 'UltraTex 2K' if operation == MULTIVIEW_OPERATION and texture_method == 'ultratex' else OPERATION_LABELS[operation]
         settings = {
@@ -139,6 +143,12 @@ def install(router, app, upload):
             'asset_type': 'imported',
             'created': time.time(),
         }
+        if operation == RETEXTURE_OPERATION:
+            # The old geometry recipe belongs to the parent. This image starts
+            # a new material lineage and must not inherit its generation views.
+            settings=dict(name=record['settings']['name'],parent_id=folder.name,source_kind=operation,
+                          asset_type='imported',created=time.time(),texture_method='ultratex',texture_size=2048,
+                          height_m=source_height)
         for key in ('finish_source_id', 'keep_finishing_source', 'bake_normals',
                     'normal_source', 'normal_source_id', 'normal_source_model_sha256',
                     'normal_source_normalization', 'repair_surface', 'hd_reconstruction', 'wtivo_reconstruction',
@@ -158,6 +168,11 @@ def install(router, app, upload):
         suffix = ' · ' + label
         metadata['display_name'] = display[:80 - len(suffix)].rstrip() + suffix
         request = dict(operation=operation, result=record.get('result') or {})
+        if operation == RETEXTURE_OPERATION:
+            request['result']={key:value for key,value in request['result'].items()
+                               if key in ('triangles','vertices','height_m','dimensions_m')}
+            request['result']['height_m']=source_height
+            request['texture_method']='ultratex'
         if operation == MULTIVIEW_OPERATION:
             request['texture_method'] = texture_method
         staged_references = {}
@@ -179,13 +194,23 @@ def install(router, app, upload):
         def stage():
             target.mkdir()
             retained = generation_views
-            if retained is None and record['settings'].get('engine') == 'pixal3d':
+            if retained is None and operation != RETEXTURE_OPERATION and record['settings'].get('engine') == 'pixal3d':
                 _, retained = inspect_generation_views(folder, source, record['settings'], True, '')
             if generation_cutout is not None:
                 request['generation_reference'] = dict(source_sha256=digest(source),
                                                        reference_sha256=digest(generation_cutout))
             shutil.copy2(source, target / 'source.glb')
-            reference_names = {f'{key}.png' for key in REFERENCE_LABELS}
+            if operation == RETEXTURE_OPERATION:
+                from reference_retexture import stage_reference,runtime_options,MEMORY_VIEW_RESOLUTION
+                provenance=stage_reference(new_reference,target,reference_crop)
+                provenance.update(memory_mode=reference_memory_mode,memory_diagnostics=reference_memory_diagnostics,
+                    internal_view_resolution=MEMORY_VIEW_RESOLUTION[reference_memory_mode],output_atlas=[2048,2048],
+                    runtime_options=runtime_options(reference_memory_mode,reference_memory_diagnostics))
+                request['reference_retexture']=provenance
+                request['multiview_reference']=dict(reference_file='input.png',source_sha256=digest(source),
+                    reference_sha256=provenance['reference_sha256'],native_ultratex=True)
+                settings['reference_retexture']={**provenance,'source_sha256':digest(source)}
+            reference_names = set() if operation == RETEXTURE_OPERATION else {f'{key}.png' for key in REFERENCE_LABELS}
             if native_high_detail_multiview(settings):
                 reference_names.update(VIEW_FILES.values(), PREPARED_VIEWS.values())
                 if settings.get('workflow_input') in COMFY_INPUT_FILES:
@@ -221,15 +246,54 @@ def install(router, app, upload):
 
         try:
             await asyncio.to_thread(stage)
-            if operation == MULTIVIEW_OPERATION and not app.get('WORKSPACE_CONFIG'):
+            if operation in (MULTIVIEW_OPERATION,RETEXTURE_OPERATION) and not app.get('WORKSPACE_CONFIG'):
                 services.workspace.enqueue(target.name)
             else:
                 app['launch_worker'](target, 'model_finishing_worker.py', source_id=folder.name)
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             if target.is_dir() and target.resolve() == target and target.parent == app['OUTPUT']:
                 await asyncio.to_thread(shutil.rmtree, target, ignore_errors=True)
+            if operation == RETEXTURE_OPERATION and isinstance(error,ValueError):
+                raise HTTPException(400,str(error)) from None
             raise HTTPException(500, 'Could not prepare the derived model. Check available disk space.') from None
         return dict(id=target.name, state='queued', status_url=f'/api/v1/jobs/{target.name}')
+
+    @router.get('/models/{identifier}/retexture',tags=['Models'],
+                summary='Check support for a new reference image on an unchanged static GLB')
+    async def retexture_options(identifier:Identifier):
+        from reference_retexture import inspect,MAX_REFERENCE_PIXELS
+        from native_game_profile import texture_runtime_status
+        from native_pixal3d import texture_mask_status
+        _,_,source=model(identifier)
+        support=await asyncio.to_thread(inspect,source)
+        runtime=dict(available=False,reason='')
+        if support['supported']:
+            runtime=await asyncio.to_thread(texture_runtime_status)
+            if runtime['available']:runtime=await asyncio.to_thread(texture_mask_status)
+        return {**support,'ready':support['supported'] and runtime['available'],
+                'reason':support['reason'] or runtime['reason'],'max_reference_pixels':MAX_REFERENCE_PIXELS,
+                'output_atlas':[2048,2048],'texture_method':'ultratex','local_preview':True,
+                'usage':'Private, non-commercial evaluation; existing UltraTex model terms apply.',
+                'new_reference_required':True,'default_memory_mode':'low_vram',
+                'memory_modes':[dict(id='low_vram',label='Low VRAM · 768 px views',token_chunk=1024,view_resolution=768),
+                                dict(id='balanced',label='Balanced · 1024 px views',token_chunk=4096,view_resolution=1024)]}
+
+    @router.post('/models/{identifier}/retexture',tags=['Models'],status_code=202,response_model=JobAccepted,
+                 summary='Generate new PBR materials from an uploaded image on a linked static copy')
+    async def retexture(identifier:Identifier,recipe:ReferenceRetexture):
+        async with app['LOCK']:
+            if app.get('SHUTTING_DOWN'):raise HTTPException(503,'Studio is stopping.')
+            folder,record,source=model(identifier)
+            support=await retexture_options(identifier)
+            if not support['supported']:raise HTTPException(400,support['reason'])
+            if not support['ready']:raise HTTPException(503,support['reason'])
+            reference,_=upload(recipe.upload_id,'image')
+            reference=existing_file(reference.parent,reference.name)
+            if reference is None:raise HTTPException(400,'Choose an available reference image first.')
+            return await prepare_copy(folder,record,source,RETEXTURE_OPERATION,new_reference=reference,
+                                      reference_crop=recipe.crop,source_height=support['height_m'],
+                                      reference_memory_mode=recipe.memory_mode,reference_memory_diagnostics=recipe.memory_diagnostics,
+                                      texture_method='ultratex',native_ultratex=True)
 
     @router.get('/models/{identifier}/texture-projection', tags=['Models'],
                 summary='Check support for texture projection on a static model')

@@ -8,10 +8,12 @@ import {createFinishingBoard} from './finishing-board.js?v=studio-timing';
 import {createTextureProjection,createBakedGameCopy} from './texture-projection.js?v=projection-framing';
 import {createHdMasterFinishing} from './hd-master-finishing.js?v=detail-refinement-native';
 import {createFaceRefinement} from './face-refine.js?v=studio-timing';
+import {createReferenceRetexture} from './reference-retexture.js?v=reference-retexture-view-memory';
 import {button,el} from './workbench-ui.js?v=3.4.0';
 export async function createStudioWorkbench(context){
  const {getJob,tools}=context;
  const faceRefinement=createFaceRefinement(context);
+ const retexture=createReferenceRetexture({...context,compare:context.tools.compare});
  const queue=createQueueStudio({...context,refineFace:job=>faceRefinement.open(job)});
  const workspace=createWorkspaceLibrary({...context,getSelection:()=>tools.selection.ids}),history=createVersionHistory({...context,compare:tools.compare}),prepare=createModelWorkbench({...context,compare:tools.compare}),presentation=createPresentationStudio(context),transfer=createCollectionTransfer({...context,getSelection:()=>tools.selection.ids,workspace,exports:tools.exports});
  const finishingBoard=createFinishingBoard({...context,compare:tools.compare});
@@ -46,6 +48,8 @@ export async function createStudioWorkbench(context){
  faceButton.hidden = true;
  faceButton.append(el('small', '', 'Refine a face from its portrait'));
  menu.append(faceButton);
+ const retextureButton=button('Retexture from image','image','wb-menu-item',()=>{menu.hidePopover();retexture.open(getJob());});
+ retextureButton.id='prepareRetexture';retextureButton.append(el('small','','New PBR materials on an unchanged static mesh'));menu.append(retextureButton);
  const finishButton=button('Finishing board','layers','wb-menu-item',()=>{menu.hidePopover();finishingBoard.open(getJob());});const finishHint=el('small','','Compare geometry and texture variants');finishButton.append(finishHint);finishButton.hidden=true;menu.append(finishButton);
  const projectionButton=button('Texture Projection','image','wb-menu-item',()=>{menu.hidePopover();textureProjection.open(getJob());});const projectionHint=el('small','','Align references or use saved views');projectionButton.append(projectionHint);projectionButton.hidden=true;menu.append(projectionButton);
  const masterButton=button('HD Master Finishing','layers','wb-menu-item',()=>{menu.hidePopover();hdMasterFinishing.open(getJob());});
@@ -55,7 +59,7 @@ export async function createStudioWorkbench(context){
  const historyButton=button('History','version','secondary',()=>history.open(getJob()));historyButton.id='modelHistory';document.getElementById('diagnoseModel').after(historyButton);const capture=button('','camera','tool-button',()=>presentation.open());capture.id='presentModel';capture.title='Present model';capture.setAttribute('aria-label','Present model');document.getElementById('lightingToggle').after(capture);
  const libraryButton=button('','more','secondary');libraryButton.id='libraryTools';libraryButton.title='Collection tools';libraryButton.setAttribute('aria-label','Collection tools');libraryButton.setAttribute('aria-haspopup','menu');document.querySelector('.library-actions').append(libraryButton);const libraryMenu=el('div','wb-popover');libraryMenu.setAttribute('popover','auto');libraryMenu.setAttribute('role','menu');document.body.append(libraryMenu);for(const[title,glyph,callback]of [['Collections & folders','folder',()=>workspace.open()],['Prepare image batch','image',()=>queue.open(true)],['Back up & transfer','download',()=>transfer.open()]])libraryMenu.append(button(title,glyph,'wb-menu-item',()=>{libraryMenu.hidePopover();callback();}));libraryButton.onclick=()=>{libraryMenu.showPopover();const r=libraryButton.getBoundingClientRect();libraryMenu.style.left=Math.max(10,Math.min(innerWidth-280,r.right-260))+'px';libraryMenu.style.top=r.bottom+8+'px';};
  let queueTick=0, hasMasterFinishing=false;await workspace.init();return {
-  queue,workspace,history,prepare,presentation,transfer,finishingBoard,textureProjection,bakedGameCopy,
+  queue,workspace,history,prepare,presentation,transfer,finishingBoard,textureProjection,bakedGameCopy,retexture,
   setCapabilities(status){
    faceButton.hidden = !status.features?.includes('face_refinement');
    projectionButton.hidden=!status.features?.includes('texture_projection');
@@ -66,6 +70,7 @@ export async function createStudioWorkbench(context){
   update(job){
    for(const b of[prepareButton,historyButton,capture])b.disabled=!job||job.state!=='done';
    orientationButton.disabled=!canOrientModel(job);
+   retextureButton.disabled=!job||job.state!=='done'||Boolean(job.media?.bones)||Boolean(job.media?.animated);
    const orientationLabel=orientationButton.disabled?'Available for static models':'Rotate the model and place its pivot';
    if(orientationHint.textContent!==orientationLabel)orientationHint.textContent=orientationLabel;
    const nativeWorkflow=['game_asset_native','high_detail_native'].includes(job?.settings?.workflow_id);
@@ -75,7 +80,7 @@ export async function createStudioWorkbench(context){
    if(finishHint.textContent!==finishLabel)finishHint.textContent=finishLabel;
    if(projectionHint.textContent!==projectionLabel)projectionHint.textContent=projectionLabel;
    masterButton.hidden=!hasMasterFinishing||!job?.can_refinish;
-   finishingBoard.update();workspace.update();if(++queueTick%3===0)queue.update();
+   retexture.update();finishingBoard.update();workspace.update();if(++queueTick%3===0)queue.update();
   },
  };
 }

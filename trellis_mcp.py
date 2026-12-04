@@ -18,7 +18,7 @@ from api_contract import (
     Animation, AnimationBatch, AnimationRemoval, Assign, BakedGameCopy, Export, Folder, Game, Generation, Identifier, ImportModel,
     GeneratedAnimationCreate, GeneratedAnimationApply, SaveModelAnimation,
     JobRetry, LOD, Metadata, Motion, MultiViewGeneration, PrintCopy, Refinish, Rig,
-    SavedView, TextureProjectionRequest, VERSION,
+    SavedView, TextureProjectionRequest, ReferenceRetexture, VERSION,
 )
 
 ROOT=Path(__file__).resolve().parent
@@ -189,6 +189,16 @@ async def queue_refinish(model_id: Identifier, recipe: Refinish) -> dict[str, An
 async def get_texture_projection_options(model_id: Identifier) -> dict[str, Any]:
     """Check support, saved references, view limit, calibrated Pixal3D generation_views and aligned TRELLIS.2 generation_reference availability."""
     return await api('GET', f'/models/{model_id}/texture-projection')
+
+@tool(read=True)
+async def get_retexture_options(model_id:Identifier)->dict[str,Any]:
+    """Check static UV0 mesh support and readiness for new-image UltraTex retexturing. Existing private non-commercial preview terms apply; output is 2K."""
+    return await api('GET',f'/models/{model_id}/retexture')
+
+@tool()
+async def queue_retexture(model_id:Identifier,recipe:ReferenceRetexture)->dict[str,Any]:
+    """Make a linked PBR texture copy from a NEW uploaded reference image. Preserve source geometry, UVs and placement; crop is [left,top,right,bottom] in normalized oriented-image coordinates. Input GLB needs one static indexed UV0 surface and a 1K/2K/4K color atlas; output is 2K. memory_mode defaults to low_vram: 768 px internal views and 1024-token chunks, with potentially softer fine texture detail. balanced retains 1024 px views and 4096-token chunks. Both keep view count, steps, guidance, seed, precision and final 2K atlas. memory_diagnostics optionally logs GPU estimates. Read get_retexture_options first and poll get_model."""
+    return await api('POST',f'/models/{model_id}/retexture',recipe.model_dump(mode='json'))
 
 @tool()
 async def queue_texture_projection(model_id: Identifier, recipe: TextureProjectionRequest) -> dict[str, Any]:

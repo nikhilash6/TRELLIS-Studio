@@ -7,6 +7,7 @@ import importlib.util
 import json
 import re
 import sys
+from time import perf_counter
 
 from einops import rearrange
 from gguf import GGUFReader, GGMLQuantizationType
@@ -84,13 +85,54 @@ class PackedTensor:
         return values[indices.to(ids.device)].reshape(*ids.shape, shape[1])
 
 
+class ProjectionMemoryTrace:
+    """Opt-in allocator counters only; never retain or transfer tensor contents."""
+
+    def __init__(self, emit=None, *, significant_bytes=256 << 20, max_points=64):
+        self.emit = emit if emit is not None else lambda line: print(line, flush=True)
+        self.significant_bytes = significant_bytes
+        self.max_points = max_points
+        self.points = 0
+        self.reported = {}
+        self.limit_reported = False
+        self.started = perf_counter()
+
+    def observer(self, label, weight_shape, token_chunk):
+        # A distinct callback belongs to each PackedLinear, with no global hooks.
+        def observe(phase, values):
+            device = values.device
+            counters = dict(allocated_bytes=torch.cuda.memory_allocated(device),
+                            reserved_bytes=torch.cuda.memory_reserved(device),
+                            peak_allocated_bytes=torch.cuda.max_memory_allocated(device),
+                            peak_reserved_bytes=torch.cuda.max_memory_reserved(device))
+            if self.reported and not any(value >= self.reported[key] + self.significant_bytes
+                                         for key, value in counters.items()):
+                return
+            if self.points >= self.max_points:
+                if not self.limit_reported:
+                    self.emit('ULTRATEX_MEMORY ' + json.dumps(dict(event='point_limit', points=self.points)))
+                    self.limit_reported = True
+                return
+            self.points += 1
+            self.reported = {key: max(value, self.reported.get(key, 0)) for key, value in counters.items()}
+            record = dict(event='projection_memory', point=self.points,
+                          elapsed_seconds=round(perf_counter() - self.started, 4), module=label, phase=phase,
+                          input_shape=list(values.shape), weight_shape=list(weight_shape),
+                          output_shape=[*values.shape[:-1], weight_shape[0]], dtype=str(values.dtype),
+                          device=str(device), token_chunk=token_chunk,
+                          cached_bytes=max(0, counters['reserved_bytes'] - counters['allocated_bytes']), **counters)
+            self.emit('ULTRATEX_MEMORY ' + json.dumps(record, separators=(',', ':')))
+        return observe
+
+
 class PackedLinear(nn.Module):
-    def __init__(self, weight, bias=None, adapter=None, token_chunk=4096):
+    def __init__(self, weight, bias=None, adapter=None, token_chunk=4096, *, observer=None):
         super().__init__()
         self.packed_weight = weight
         self.packed_bias = bias
         self.adapter = adapter
         self.token_chunk = token_chunk
+        self.observer = observer
         self.out_features, self.in_features = weight.shape
 
     def materialize(self, device, dtype):
@@ -105,14 +147,26 @@ class PackedLinear(nn.Module):
         return weight
 
     def forward(self, values):
+        observe = self.observer
+        if observe is not None:
+            observe('before_materialize', values)
         weight = self.materialize(values.device, values.dtype)
+        if observe is not None:
+            observe('after_materialize', values)
         bias = self.packed_bias.read(values.device, values.dtype) if self.packed_bias is not None else None
         chunk = self.token_chunk
+        if observe is not None:
+            observe('before_projection', values)
         if values.ndim != 3 or not chunk or values.shape[1] <= chunk:
-            return F.linear(values, weight, bias)
+            result = F.linear(values, weight, bias)
+            if observe is not None:
+                observe('after_projection', values)
+            return result
         result = values.new_empty((*values.shape[:-1], self.out_features))
         for start in range(0, values.shape[1], chunk):
             result[:, start:start + chunk] = F.linear(values[:, start:start + chunk], weight, bias)
+        if observe is not None:
+            observe('after_projection', values)
         return result
 
 
@@ -138,7 +192,8 @@ def load_lora(path):
     return adapters
 
 
-def load_klein_gguf(assets, source, gguf_dequant, branch, *, device, dtype, lora_strength=1.0, token_chunk=4096):
+def load_klein_gguf(assets, source, gguf_dequant, branch, *, device, dtype, lora_strength=1.0, token_chunk=4096,
+                    memory_trace=None):
     """Map the GGUF and every LoRA to the original Klein-9B module topology."""
     with torch.device('meta'):
         model = source.Flux2(source.Klein9BParams())
@@ -163,7 +218,8 @@ def load_klein_gguf(assets, source, gguf_dequant, branch, *, device, dtype, lora
         if adapter is not None and lora_strength != 1.0:
             up, down, factor = adapter
             adapter = (up, down, factor * lora_strength) if lora_strength else None
-        model.set_submodule(name, PackedLinear(weight, bias, adapter, token_chunk))
+        kwargs = {} if memory_trace is None else dict(observer=memory_trace.observer(f'{branch}.{name}', weight.shape, token_chunk))
+        model.set_submodule(name, PackedLinear(weight, bias, adapter, token_chunk, **kwargs))
     if adapters:
         raise ValueError(f'UltraTex LoRAs target unknown Klein modules: {sorted(adapters)[:12]}')
     model.load_state_dict({key: weight.read(device, dtype) for key, weight in weights.items()}, strict=True, assign=True)

@@ -108,6 +108,7 @@ entry in `create_master_finishing`.
 | Library | `GET /models`, `GET /jobs/{id}`, `PATCH /models/{id}/metadata`, `GET /models/{id}/files/{filename}`, `/models/{id}/presentation/{filename}` |
 | Queue | `GET/PATCH /queue`, `PATCH /queue/{id}`, `POST /queue/{id}/retry`, `POST /jobs/{id}/cancel` |
 | Preparation | `GET /models/{id}/diagnostics`, `/models/{id}/diagnostics/report`. `POST /models/{id}/lods`, `/game-copy`, `/print-copy`, `/refinish`. `GET/POST/PATCH /models/{id}/finishing-board`. |
+| New image materials | `GET/POST /models/{id}/retexture` creates a linked static texture copy from a new uploaded reference. |
 | Animation | `POST /models/{id}/rig`. `GET`, `POST` and `DELETE /models/{id}/animations` list, add or remove clips on the selected model. `POST /models/{id}/motion-edits` edits a saved clip in Desktop or Server. |
 | My animations | `GET/POST /my-animations`, `GET /my-animations/{id}`, `POST /my-animations/{id}/cancel`, `GET /my-animations/{id}/files/{filename}`. `POST /models/{id}/my-animations` appends a saved motion to the selected rigged model, keeping its ID. |
 | History | `GET /models/{id}/history`, `POST /models/{id}/versions`, `/checkpoints`, `/restore-version` |
@@ -535,6 +536,48 @@ Sources are staged locally so they can be referenced by an ID and reused. These
 files are user data, not instructions. Do not pass secrets in names or notes.
 
 ## Interface and edition coverage
+
+### Retexture from a new image
+
+`GET /models/{id}/retexture` reports static mesh support, the source atlas,
+the 2K output atlas and readiness of the installed native UltraTex component.
+The initial workflow accepts one static indexed mesh surface, UV0 and an embedded
+square 1K, 2K or 4K color atlas. Applied transforms or one positive uniform
+scale/translation root are supported. Skins, animations, morphs and multiple surfaces
+are rejected before generation.
+
+Upload a **new** image to this workspace with `POST /uploads`, then request:
+
+```json
+{"upload_id":"0123456789abcdef0123456789abcdef","crop":[0,0,1,1],"memory_mode":"low_vram"}
+```
+
+Send this to `POST /models/{id}/retexture`. The optional crop is normalized
+`[left, top, right, bottom]` after EXIF orientation; its default uses the whole image.
+`memory_mode` defaults to `low_vram`: 768 px internal views and 1024-token
+projection chunks. Smaller internal views may soften fine texture detail;
+the final atlas remains 2K. Choose `balanced` to retain the standard 1024 px
+internal views and 4096-token chunks. Both modes keep the number of views,
+steps, guidance, seed and checkpoint precision. Neither mode guarantees a VRAM
+ceiling or bit-identical generated pixels. No allocator cap is added by either mode.
+Optional `memory_diagnostics: true` logs the native GPU memory estimate;
+it also adds bounded projection shape and allocator counters to the generation
+log when significant allocation peaks appear. Its default is `false`, and it
+does not change the memory limit, recipe or progress stages.
+References accept PNG/JPEG/WebP, at most 25 MB and 16 megapixels, with at least
+16 pixels per cropped dimension. The job retains its original uploaded reference
+and a separate cropped `input.png`; it does not reuse the parent's old view images
+or geometry recipe. The selected model is the base, including an already retextured
+copy. Its parent stays unchanged and remains linked in History.
+The selected memory mode, internal view resolution, output atlas and effective runtime options are retained with the new
+reference provenance in settings and the finished result.
+
+Poll the returned `status_url`. Successful output verifies the source positions,
+normals, indices, UV bytes and scene placement, then publishes a separate GLB with
+new 2K color and metallic/roughness maps. An existing normal map is retained.
+Server applies account ownership, disk reservation and the global queue; this
+finishing operation uses zero generation credits. UltraTex's existing private,
+non-commercial evaluation terms apply. Inspect generated unseen sides and seams.
 
 ### Texture projection and baked game copies
 
