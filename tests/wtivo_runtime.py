@@ -172,12 +172,82 @@ print('Done', flush=True)
         self.assertTrue(any('Building tetrahedra' in label and 'elapsed' in label for label in updates))
 
     def test_progress_deadline_preserves_native_log_during_a_silent_stage(self):
-        code = "import time; print('Tetrahedralizing + exporting neighbors...', flush=True); time.sleep(12)"
+        raw = b'Tetrahedralizing + exporting neighbors...\r\npartial progress\r'
+        code = f"import os,time; os.write(1,{raw!r}); time.sleep(12)"
         with self.assertRaises(subprocess.TimeoutExpired) as raised:
             wtivo._run_with_progress([sys.executable, '-B', '-u', '-c', code], self.job, os.environ,
                                      lambda _label: None, timeout=2)
         self.assertEqual(raised.exception.timeout, 2)
-        self.assertIn(b'Tetrahedralizing + exporting neighbors...', raised.exception.output)
+        self.assertEqual(raised.exception.output,raw)
+        self.assertEqual((self.job/'runtime.log').read_bytes(),raw)
+
+    def test_real_progress_process_normalizes_all_line_endings_but_preserves_raw_log(self):
+        line='[FINAL] watertight=False | bad_edge_groups=7 | native_edge_watertight=True | trimesh_closed=False'
+        expected='Tetrahedralizing + exporting neighbors...\n'+line+'\n'
+        for ending in (b'\n',b'\r\n',b'\r'):
+            with self.subTest(ending=ending):
+                raw=ending.join((b'Tetrahedralizing + exporting neighbors...',line.encode()))+ending
+                code=f'import os; os.write(1,{raw!r})'
+                result=wtivo._run_with_progress([sys.executable,'-I','-B','-u','-c',code],
+                    self.job,os.environ,lambda _:None,timeout=8)
+                self.assertEqual(result.returncode,0)
+                self.assertEqual(result.stdout,expected)
+                self.assertEqual(wtivo.AUDIT.search(result.stdout).groups(),('False','7','True','False'))
+                self.assertEqual((self.job/'runtime.log').read_bytes(),raw)
+
+    def cpu_runtime_script(self, raw, *, returncode=0, bad_indices=False):
+        self.script.write_text(
+            'import os,sys\nimport numpy as np\n'
+            'def argument(name):return sys.argv[sys.argv.index(name)+1]\n'
+            "vertices=np.load(argument('--input-vertices-npy'),allow_pickle=False)\n"
+            "faces=np.load(argument('--input-faces-npy'),allow_pickle=False)\n"
+            + ('faces[0,2]=len(vertices)+1\n' if bad_indices else '')
+            + "np.save(argument('--output-vertices-npy'),vertices,allow_pickle=False)\n"
+            + "np.save(argument('--output-faces-npy'),faces,allow_pickle=False)\n"
+            + f'os.write(1,{raw!r})\nraise SystemExit({returncode})\n',encoding='utf-8')
+        return wtivo.Runtime(Path(sys.executable),self.source)
+
+    def test_real_cpu_reconstruction_keeps_historical_audit_flags_for_each_line_ending(self):
+        original_vertices,original_faces=self.vertices.copy(),self.faces.copy()
+        for flags in (('False','7','True','False'),('False','3','False','False'),('True','0','True','True')):
+            expected=None
+            for ending in (b'\n',b'\r\n',b'\r'):
+                with self.subTest(flags=flags,ending=ending):
+                    line=f'[FINAL] watertight={flags[0]} | bad_edge_groups={flags[1]} | native_edge_watertight={flags[2]} | trimesh_closed={flags[3]}'
+                    raw=line.encode()+ending
+                    runtime=self.cpu_runtime_script(raw);observed=[];real_run=wtivo._run_with_progress
+                    def record(*args,**kwargs):
+                        result=real_run(*args,**kwargs)
+                        observed.append((result.stdout,(args[1]/'runtime.log').read_bytes()))
+                        return result
+                    with patch.object(wtivo,'_read_runtime',return_value=runtime), \
+                         patch.object(wtivo,'_run_with_progress',side_effect=record),redirect_stdout(StringIO()):
+                        vertices,faces,audit=wtivo.reconstruct(self.root,self.job,self.vertices,self.faces,progress=lambda _:None)
+                    self.assertTrue(np.array_equal(vertices,original_vertices))
+                    self.assertTrue(np.array_equal(faces,original_faces))
+                    self.assertEqual(observed,[(line+'\n',raw)])
+                    self.assertEqual(wtivo.AUDIT.search(observed[0][0]).groups(),flags)
+                    stable={key:value for key,value in audit.items() if key!='seconds'}
+                    if expected is None:expected=stable
+                    self.assertEqual(stable,expected)
+                    self.assertEqual(audit['watertight_before_reduction'],flags[0]=='True')
+                    self.assertEqual(audit['bad_edge_groups_before_reduction'],int(flags[1]))
+                    self.assertEqual(audit['native_edge_watertight_before_reduction'],flags[2]=='True')
+                    self.assertFalse(list(self.job.iterdir()))
+        self.assertTrue(np.array_equal(self.vertices,original_vertices))
+        self.assertTrue(np.array_equal(self.faces,original_faces))
+
+    def test_real_cpu_reconstruction_still_rejects_nonzero_malformed_audit_and_bad_indices(self):
+        valid=b'[FINAL] watertight=False | bad_edge_groups=9 | native_edge_watertight=True | trimesh_closed=False\r\n'
+        for label,raw,returncode,bad_indices in (
+            ('nonzero',valid,1,False),('malformed',valid.replace(b'native_edge_watertight=True',b'native_edge_watertight=Unknown'),0,False),
+            ('bad_indices',valid,0,True)):
+            with self.subTest(label=label):
+                runtime=self.cpu_runtime_script(raw,returncode=returncode,bad_indices=bad_indices)
+                with patch.object(wtivo,'_read_runtime',return_value=runtime),redirect_stdout(StringIO()):
+                    with self.assertRaisesRegex(ValueError,'invalid model' if bad_indices else 'did not return a verified mesh'):
+                        wtivo.reconstruct(self.root,self.job,self.vertices,self.faces,progress=lambda _:None)
+                self.assertFalse(list(self.job.iterdir()))
 
 
 if __name__ == '__main__':
