@@ -9,13 +9,14 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 
-from glb_data import accessor, placed_vertices
+from glb_data import accessor
 from orientation_copy import OrientationUnavailable, _inspect
 
-MAX_VERTICES = 250_000
-MAX_TRIANGLES = 500_000
+MAX_VERTICES = 2_200_000
+MAX_TRIANGLES = 2_200_000
 MAX_GLB_BYTES = 256 * 1024**2
 MAX_DISPLACEMENT_RATIO = .25
+BLOCK_ITEMS = 65_536
 
 
 def digest(path):
@@ -31,6 +32,22 @@ def _check(condition, reason):
 def _array(binary, layout):
     return np.ndarray((layout.count, layout.width), dtype='<f4', buffer=binary,
                       offset=layout.start, strides=(layout.stride, 4))
+
+
+def _blocks(count):
+    for start in range(0, count, BLOCK_ITEMS):
+        yield slice(start, min(start + BLOCK_ITEMS, count))
+
+
+def _bounds(positions, placement):
+    low = positions.min(axis=0).astype(np.float64)
+    high = positions.max(axis=0).astype(np.float64)
+    scale, translation = placement if placement is not None else (1., (0., 0., 0.))
+    world_low, world_high = low * scale + translation, high * scale + translation
+    _check(np.isfinite(world_low).all() and np.isfinite(world_high).all()
+           and max(np.abs(world_low).max(), np.abs(world_high).max()) <= 1.e12,
+           'The placement exceeds the supported coordinate range.')
+    return high - low, world_high - world_low
 
 
 def _load(source):
@@ -53,20 +70,18 @@ def _load(source):
                    'Sculpt needs the static version before skinning.')
             count = doc['accessors'][attrs['POSITION']]['count']
             _check(3 <= count <= MAX_VERTICES and 0 < triangles <= MAX_TRIANGLES,
-                   'Sculpt supports up to 250,000 vertices and 500,000 triangles; create a lighter copy first.')
+                   'Sculpt supports up to 2,200,000 vertices and 2,200,000 triangles; create a lighter copy first.')
             stream.seek(start)
             binary = stream.read(length)
         _check(digest(source) == before, 'The source model changed while it was inspected.')
-        positions = _array(binary, layouts[attrs['POSITION']][1]).copy()
-        normals = _array(binary, layouts[attrs['NORMAL']][1]).copy()
+        positions = _array(binary, layouts[attrs['POSITION']][1])
+        normals = _array(binary, layouts[attrs['NORMAL']][1])
         faces = accessor(doc, binary, primitive['indices']).reshape(-1, 3)
         _check(faces.dtype.kind in 'ui' and faces.size and faces.min() >= 0 and faces.max() < count,
                'The source contains invalid triangle indices.')
         _check(np.isfinite(positions).all() and np.isfinite(normals).all(), 'The source has non-finite geometry.')
-        world = placed_vertices(positions.astype(np.float64), placement)
-        _check(np.isfinite(world).all() and np.abs(world).max() <= 1.e12,
-               'The source placement exceeds the supported coordinate range.')
-        diagonal = float(np.linalg.norm(np.ptp(positions.astype(np.float64), axis=0)))
+        local_dimensions, _ = _bounds(positions, placement)
+        diagonal = float(np.linalg.norm(local_dimensions))
         _check(np.isfinite(diagonal) and diagonal > 0, 'The source has no usable spatial bounds.')
         uv = None
         if 'TEXCOORD_0' in attrs:
@@ -120,38 +135,47 @@ def _unit(values, fallback):
 def _normals(original, original_normals, positions, faces):
     # Virtual seam groups preserve original hard-normal splits, without welding UVs or indices.
     keys = np.concatenate((original, original_normals), axis=1)
-    _, groups = np.unique(keys, axis=0, return_inverse=True)
-    corners = positions[faces].astype(np.float64)
-    area = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    unique, groups = np.unique(keys, axis=0, return_inverse=True)
+    del keys, unique
     sums = np.zeros((int(groups.max()) + 1, 3), dtype=np.float64)
-    for column in range(3):
-        np.add.at(sums, groups[faces[:, column]], area)
-    fallback = _unit(original_normals, np.tile((0., 0., 1.), (len(original), 1)))
-    return _unit(sums[groups], fallback).astype('<f4')
+    for block in _blocks(len(faces)):
+        selected = faces[block]
+        corners = positions[selected].astype(np.float64)
+        area = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        for column in range(3):
+            np.add.at(sums, groups[selected[:, column]], area)
+    result = np.empty_like(positions, dtype='<f4')
+    for block in _blocks(len(original)):
+        fallback = _unit(original_normals[block], np.tile((0., 0., 1.), (len(original[block]), 1)))
+        result[block] = _unit(sums[groups[block]], fallback)
+    return result
 
 
 def _tangents(positions, normals, uv, faces):
-    corners = positions[faces].astype(np.float64)
-    coords = uv[faces].astype(np.float64)
-    edges = corners[:, 1:] - corners[:, :1]
-    delta = coords[:, 1:] - coords[:, :1]
-    determinant = delta[:, 0, 0] * delta[:, 1, 1] - delta[:, 0, 1] * delta[:, 1, 0]
-    valid = np.abs(determinant) > 1.e-20
-    tangent = np.zeros((len(faces), 3)); bitangent = np.zeros_like(tangent)
-    tangent[valid] = (edges[valid, 0] * delta[valid, 1, 1, None]
-                      - edges[valid, 1] * delta[valid, 0, 1, None]) / determinant[valid, None]
-    bitangent[valid] = (edges[valid, 1] * delta[valid, 0, 0, None]
-                        - edges[valid, 0] * delta[valid, 1, 0, None]) / determinant[valid, None]
     t = np.zeros_like(positions, dtype=np.float64); b = np.zeros_like(t)
-    for column in range(3):
-        np.add.at(t, faces[:, column], tangent)
-        np.add.at(b, faces[:, column], bitangent)
-    t -= normals * np.einsum('ij,ij->i', normals, t)[:, None]
-    axes = np.eye(3)[np.argmin(np.abs(normals), axis=1)]
-    fallback = _unit(np.cross(normals, axes), np.tile((1., 0., 0.), (len(normals), 1)))
-    t = _unit(t, fallback)
-    handedness = np.where(np.einsum('ij,ij->i', np.cross(normals, t), b) < 0, -1., 1.)
-    return np.column_stack((t, handedness)).astype('<f4')
+    for block in _blocks(len(faces)):
+        selected = faces[block]
+        corners = positions[selected].astype(np.float64); coords = uv[selected].astype(np.float64)
+        edges = corners[:, 1:] - corners[:, :1]; delta = coords[:, 1:] - coords[:, :1]
+        determinant = delta[:, 0, 0] * delta[:, 1, 1] - delta[:, 0, 1] * delta[:, 1, 0]
+        valid = np.abs(determinant) > 1.e-20
+        tangent = np.zeros((len(selected), 3)); bitangent = np.zeros_like(tangent)
+        tangent[valid] = (edges[valid, 0] * delta[valid, 1, 1, None]
+                          - edges[valid, 1] * delta[valid, 0, 1, None]) / determinant[valid, None]
+        bitangent[valid] = (edges[valid, 1] * delta[valid, 0, 0, None]
+                            - edges[valid, 0] * delta[valid, 1, 0, None]) / determinant[valid, None]
+        for column in range(3):
+            np.add.at(t, selected[:, column], tangent); np.add.at(b, selected[:, column], bitangent)
+    result = np.empty((len(positions), 4), dtype='<f4')
+    for block in _blocks(len(positions)):
+        n = normals[block]
+        values = t[block] - n * np.einsum('ij,ij->i', n, t[block])[:, None]
+        axes = np.eye(3)[np.argmin(np.abs(n), axis=1)]
+        fallback = _unit(np.cross(n, axes), np.tile((1., 0., 0.), (len(n), 1)))
+        values = _unit(values, fallback)
+        result[block, :3] = values
+        result[block, 3] = np.where(np.einsum('ij,ij->i', np.cross(n, values), b[block]) < 0, -1., 1.)
+    return result
 
 
 def _write(doc, binary, destination):
@@ -165,6 +189,17 @@ def _write(doc, binary, destination):
         stream.write(struct.pack('<II', length, 0x004e4942)); stream.write(binary); stream.write(padding)
 
 
+def _check_faces(original, revised, faces, diagonal):
+    for block in _blocks(len(faces)):
+        selected = faces[block]
+        old_tri = original[selected].astype(np.float64); new_tri = revised[selected].astype(np.float64)
+        old_area = np.cross(old_tri[:, 1] - old_tri[:, 0], old_tri[:, 2] - old_tri[:, 0])
+        new_area = np.cross(new_tri[:, 1] - new_tri[:, 0], new_tri[:, 2] - new_tri[:, 0])
+        meaningful = np.linalg.norm(old_area, axis=1) > diagonal**2 * 1.e-12
+        _check(np.all(np.einsum('ij,ij->i', old_area[meaningful], new_area[meaningful]) > 0),
+               'The edit would collapse or invert a source triangle.')
+
+
 def apply_positions(source, destination, positions, source_sha256):
     source, destination = Path(source), Path(destination)
     _check(isinstance(source_sha256, str) and re.fullmatch('[a-f0-9]{64}', source_sha256) is not None,
@@ -174,31 +209,35 @@ def apply_positions(source, destination, positions, source_sha256):
     model = _load(source)
     _check(model['source_sha256'] == source_sha256, 'The source model changed. Reopen Sculpt.')
     original, old_normals, faces = model['positions'], model['normals'], model['faces']
-    _check(isinstance(positions, list) and len(positions) == original.size
-           and all(type(value) in (float, int) for value in positions), 'Provide exactly three numbers per source vertex.')
+    array_input = (isinstance(positions, np.ndarray) and positions.dtype == np.dtype('<f4')
+                   and positions.ndim == 1 and positions.flags.c_contiguous)
+    _check((array_input or isinstance(positions, list)) and len(positions) == original.size
+           and (array_input or all(type(value) in (float, int) for value in positions)),
+           'Provide exactly three numbers per source vertex, or a flat little-endian Float32 buffer.')
     try:
-        revised = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
+        values = np.asarray(positions, dtype='<f4' if array_input else np.float64).reshape(-1, 3)
     except (ValueError, OverflowError):
         raise ValueError('Sculpt positions must be finite floating-point values.') from None
-    _check(np.isfinite(revised).all(), 'Sculpt positions must be finite.')
+    _check(np.isfinite(values).all(), 'Sculpt positions must be finite.')
     limit = model['diagonal'] * MAX_DISPLACEMENT_RATIO
-    _check(np.all(np.linalg.norm(revised - original, axis=1) <= limit + model['diagonal'] * 1.e-7),
-           'A sculpt displacement exceeds 25% of the original local diagonal.')
-    _, first, groups = np.unique(original, axis=0, return_index=True, return_inverse=True)
-    _check(np.max(np.abs(revised - revised[first][groups])) <= model['diagonal'] * 1.e-7,
-           'Keep coincident seam vertices together; the edit would tear a UV seam.')
-    revised = revised[first][groups].astype('<f4')
+    for block in _blocks(len(original)):
+        delta = values[block].astype(np.float64) - original[block]
+        _check(np.all(np.linalg.norm(delta, axis=1) <= limit + model['diagonal'] * 1.e-7),
+               'A sculpt displacement exceeds 25% of the original local diagonal.')
+    revised = np.array(values, dtype='<f4', copy=True)
+    del values, delta
+    unique, first, groups = np.unique(original, axis=0, return_index=True, return_inverse=True)
+    del unique
+    representatives = revised[first]
+    for block in _blocks(len(original)):
+        canonical = representatives[groups[block]]
+        _check(np.max(np.abs(revised[block] - canonical)) <= model['diagonal'] * 1.e-7,
+               'Keep coincident seam vertices together; the edit would tear a UV seam.')
+        revised[block] = canonical
+    del first, groups, representatives, canonical
     _check(np.isfinite(revised).all(), 'Sculpt positions exceed floating-point limits.')
-    world = placed_vertices(revised.astype(np.float64), model['placement'])
-    _check(np.isfinite(world).all() and np.abs(world).max() <= 1.e12,
-           'The edited placement exceeds the supported coordinate range.')
-    dimensions = np.ptp(world, axis=0)
-    old_tri = original[faces].astype(np.float64); new_tri = revised[faces].astype(np.float64)
-    old_area = np.cross(old_tri[:, 1] - old_tri[:, 0], old_tri[:, 2] - old_tri[:, 0])
-    new_area = np.cross(new_tri[:, 1] - new_tri[:, 0], new_tri[:, 2] - new_tri[:, 0])
-    meaningful = np.linalg.norm(old_area, axis=1) > model['diagonal']**2 * 1.e-12
-    _check(np.all(np.einsum('ij,ij->i', old_area[meaningful], new_area[meaningful]) > 0),
-           'The edit would collapse or invert a source triangle.')
+    _, dimensions = _bounds(revised, model['placement'])
+    _check_faces(original, revised, faces, model['diagonal'])
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:

@@ -1,8 +1,10 @@
 """CPU sculpt geometry fixtures and preservation/rejection regressions."""
 from io import BytesIO
+import hashlib
 import json
 from pathlib import Path
 import sys
+import time
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -62,6 +64,93 @@ def positions_from_source(path):
     return sculpt.positions_from_source(path)
 
 
+def dense_fixture(path, rows=1000, columns=1100):
+    """2.2M POSITION entries with genuine coincident UV splits, 2,195,802 triangles."""
+    count = rows * columns
+    points = np.zeros((count * 2, 3), dtype='<f4')
+    points[:count, 0] = np.tile(np.linspace(-.5, .5, columns, dtype='<f4'), rows)
+    points[:count, 1] = np.repeat(np.linspace(-.5, .5, rows, dtype='<f4'), columns)
+    points[count:] = points[:count]
+    cells = (np.arange(rows - 1, dtype='<u4')[:, None] * columns
+             + np.arange(columns - 1, dtype='<u4')[None, :]).reshape(-1)
+    faces = np.empty((len(cells) * 2, 3), dtype='<u4')
+    faces[::2] = np.column_stack((cells, cells + 1, cells + columns))
+    faces[1::2] = np.column_stack((cells + 1 + count, cells + columns + 1 + count, cells + columns + count))
+    blob = bytearray(); views = []; accessors = []
+    def add(values, kind, component):
+        index = len(accessors)
+        views.append(dict(buffer=0, byteOffset=len(blob), byteLength=values.nbytes))
+        blob.extend(memoryview(values).cast('B'))
+        entry = dict(bufferView=len(views)-1, componentType=component, count=len(values), type=kind)
+        if index == 0: entry.update(min=values.min(axis=0).tolist(), max=values.max(axis=0).tolist())
+        accessors.append(entry)
+        return index
+    attrs = dict(POSITION=add(points, 'VEC3', 5126))
+    values = np.zeros_like(points); values[:, 2] = 1
+    attrs['NORMAL'] = add(values, 'VEC3', 5126)
+    uv = (points[:, :2] + .5).copy(); uv[count:, 0] += 1
+    attrs['TEXCOORD_0'] = add(uv, 'VEC2', 5126)
+    tangent = np.zeros((len(points), 4), dtype='<f4'); tangent[:, (0, 3)] = 1
+    attrs['TANGENT'] = add(tangent, 'VEC4', 5126)
+    indices = add(faces.reshape(-1), 'SCALAR', 5125)
+    image = BytesIO(); Image.new('RGBA', (4, 4), (60, 110, 170, 255)).save(image, format='PNG')
+    views.append(dict(buffer=0, byteOffset=len(blob), byteLength=len(image.getvalue())))
+    blob.extend(image.getvalue())
+    doc = dict(asset=dict(version='2.0'), scene=0, scenes=[dict(nodes=[0])], nodes=[dict(mesh=0)],
+               meshes=[dict(primitives=[dict(attributes=attrs, indices=indices, material=0)])],
+               buffers=[dict(byteLength=len(blob))], bufferViews=views, accessors=accessors,
+               materials=[dict(pbrMetallicRoughness=dict(baseColorTexture=dict(index=0)), normalTexture=dict(index=0))],
+               textures=[dict(source=0)], images=[dict(bufferView=len(views)-1, mimeType='image/png')])
+    sculpt._write(doc, blob, Path(path))
+    points[:, 2] = .02 * np.exp(-12 * (points[:, 0]**2 + points[:, 1]**2))
+    return points.reshape(-1)
+
+
+def protected_channels(path):
+    """Hash large protected views in streaming blocks rather than retaining two GLBs."""
+    with Path(path).open('rb') as stream:
+        doc, start, _, _, _, _ = sculpt._inspect(Path(path), stream)
+        primitive = doc['meshes'][0]['primitives'][0]
+        views = [doc['accessors'][primitive['indices']]['bufferView'],
+                 doc['accessors'][primitive['attributes']['TEXCOORD_0']]['bufferView'],
+                 doc['images'][0]['bufferView']]
+        hashes = []
+        for index in views:
+            view = doc['bufferViews'][index]; stream.seek(start + view.get('byteOffset', 0))
+            remaining = view['byteLength']; checksum = hashlib.sha256()
+            while remaining:
+                block = stream.read(min(1024**2, remaining)); assert block
+                checksum.update(block); remaining -= len(block)
+            hashes.append(checksum.hexdigest())
+    return dict(hashes=hashes, nodes=doc['nodes'], materials=doc['materials'], images=doc['images'],
+                textures=doc['textures'], scenes=doc['scenes'])
+
+
+def run_dense():
+    with TemporaryDirectory(prefix='trellis-sculpt-dense-') as temporary:
+        source = Path(temporary) / 'source.glb'; target = Path(temporary) / 'copy.glb'
+        positions = dense_fixture(source); sha = sculpt.digest(source); protected = protected_channels(source)
+        support = sculpt.inspect(source)
+        assert support['supported'] and support['vertex_count'] == 2_200_000
+        started = time.monotonic()
+        result = sculpt.apply_positions(source, target, positions, sha)
+        elapsed = time.monotonic() - started
+        assert result['vertices'] == 2_200_000 and result['triangles'] == 2_195_802
+        assert sculpt.digest(source) == sha and result['output_sha256'] == sculpt.digest(target)
+        assert protected_channels(target) == protected
+        model = sculpt._load(target)
+        np.testing.assert_array_equal(model['positions'].reshape(-1), positions)
+        tangent = sculpt._array(model['binary'], model['layouts'][model['primitive']['attributes']['TANGENT']][1])
+        for block in sculpt._blocks(len(positions)//3):
+            normal = model['normals'][block]; t = tangent[block]
+            assert np.isfinite(t).all()
+            np.testing.assert_allclose(np.linalg.norm(normal, axis=1), 1, atol=1.e-6)
+            np.testing.assert_allclose(np.linalg.norm(t[:, :3], axis=1), 1, atol=1.e-6)
+            np.testing.assert_allclose(np.einsum('ij,ij->i', normal, t[:, :3]), 0, atol=1.e-6)
+        print(json.dumps(dict(test='dense-sculpt-save', vertices=result['vertices'], triangles=result['triangles'],
+                              source_bytes=source.stat().st_size, upload_bytes=positions.nbytes, seconds=elapsed)))
+
+
 class SculptGeometryTests(unittest.TestCase):
     def setUp(self):
         self.temporary = self.enterContext(TemporaryDirectory(prefix='trellis-sculpt-geometry-'))
@@ -109,6 +198,20 @@ class SculptGeometryTests(unittest.TestCase):
         with self.assertRaises(ValueError): sculpt.apply_positions(self.source,self.target,self.edit(),self.sha)
         self.assertEqual(self.target.read_bytes(),self.original)
         with self.assertRaises(ValueError): sculpt.apply_positions(self.source,self.source,self.edit(),self.sha)
+
+    def test_float32_binary_and_blocked_math_match_legacy_json(self):
+        from unittest.mock import patch
+        values=np.asarray(self.edit(),dtype='<f4')
+        sculpt.apply_positions(self.source,self.target,values,self.sha)
+        reference=self.target.read_bytes();self.target.unlink()
+        with patch.object(sculpt,'BLOCK_ITEMS',2):
+            sculpt.apply_positions(self.source,self.target,values.tolist(),self.sha)
+        self.assertEqual(self.target.read_bytes(),reference)
+        self.target.unlink()
+        for invalid in (values.astype('<f8'),values.reshape(-1,3),values[::-1],values[:-1]):
+            with self.assertRaises(ValueError):sculpt.apply_positions(self.source,self.target,invalid,self.sha)
+        nonfinite=values.copy();nonfinite[0]=np.inf
+        with self.assertRaises(ValueError):sculpt.apply_positions(self.source,self.target,nonfinite,self.sha)
 
     def test_invalid_payload_bound_seam_and_stale_hash_rejected(self):
         values = self.edit()
@@ -228,4 +331,7 @@ class SculptGeometryTests(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    if sys.argv[1:] == ['--dense']:
+        run_dense()
+    else:
+        unittest.main()

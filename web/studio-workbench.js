@@ -9,7 +9,7 @@ import {createTextureProjection,createBakedGameCopy} from './texture-projection.
 import {createHdMasterFinishing} from './hd-master-finishing.js?v=detail-refinement-native';
 import {createFaceRefinement} from './face-refine.js?v=studio-timing';
 import {createReferenceRetexture} from './reference-retexture.js?v=local-retexture-polish';
-import {createSculptWorkshop} from './sculpt-workshop.js?v=sculpt-interface-2';
+import {createSculptWorkshop} from './sculpt-workshop.js?v=sculpt-inflate-fix-1';
 import {button,el} from './workbench-ui.js?v=3.4.0';
 export async function createStudioWorkbench(context){
  const {getJob,tools}=context;

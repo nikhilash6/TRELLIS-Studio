@@ -102,4 +102,4 @@ jobs:
           node --test tests/motion_operation.mjs
           node --test tests/create_guide.mjs
           node --test tests/collection_previews.mjs
-          node --test tests/sculpt_geometry.mjs
+          node --test tests/sculpt_geometry.mjs tests/sculpt_raycast.mjs tests/sculpt_tangents.mjs tests/sculpt_upload.mjs
