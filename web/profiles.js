@@ -573,6 +573,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     finally{saving=false;$('confirmProfile').disabled=false;}
   };
   return {sync,updateHistory:history.update,reset:()=>apply(selected?.id||startupProfile),
+    get catalogue(){return selectableProfiles();},
     setFinishingCapabilities(available, hdAvailable, methods, texturing, textureMethods){
       const supported=methods||{};
       const texturingSupport=texturing||{};

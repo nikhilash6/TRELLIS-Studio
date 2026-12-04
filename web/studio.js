@@ -22,7 +22,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createAdvancedControls } from './advanced-controls.js?v=workflow-visuals';
-import { createProfileControls } from './profiles.js?v=orientation-ground';
+import { createProfileControls } from './profiles.js?v=guided-create';
+import {createCreateGuide} from './create-guide.js?v=guided-create';
 import { textureMethodAvailability, textureMethodChoices } from './texture-methods.js?v=figure-master-ultratex';
 import {createCardMenu,updateCardStatus,icon} from './card-menu.js?v=texture-variant';
 import {createCardTurntables} from './card-turntable.js?v=figure-master-ultratex';
@@ -46,7 +47,7 @@ let animationStudio,animationMode=false,pendingSelection=null,mixer=null,clips=[
 let creatureTrialPlayback=null,clipCameraFollow=null;
 const savedCreatureRoots=new WeakMap();
 const clock=new THREE.Clock();
-let renderer,scene,camera,controls,model,grid,profileControls,rotating=false,wire=false,loadVersion=0;
+let renderer,scene,camera,controls,model,grid,profileControls,createGuide,rotating=false,wire=false,loadVersion=0;
 const categoryName=value=>({Mobilier:'Furniture',Industriel:'Industrial','Mobilier urbain':'Street furniture',Autre:'Other'}[value]||value);
 const viewport=$('viewport'),nameOf=j=>j.metadata?.display_name||j.settings?.name||'Untitled',jobOf=()=>records.find(j=>j.id===selectedId);
 const motionTrialPanel = $('creatureMotionTrial');
@@ -107,6 +108,7 @@ function syncVersionNotice(status) {
 }
 function syncCapabilities(status){
   multiview.setCapabilities(status);
+  createGuide?.setCapabilities(status);
   workbench?.setCapabilities(status);
   animationStudio?.setCapabilities(status);
   availableResolutions=status.supported_resolutions||[512];
@@ -120,13 +122,24 @@ function syncCapabilities(status){
 function explainCost(){const hint=$('qualityHint');if(!hint)return;const notes=[];if(Number($('resolution').value)===1536)notes.push('1536³ requires more processing time and memory.');if(Number($('textureSize').value)===4096)notes.push('4K uses larger textures; reserve it for close-up objects and large surfaces.');hint.textContent=notes.join(' ');hint.hidden=!!profileControls?.workflow||!notes.length;}
 $('resolution').addEventListener('change',explainCost);$('textureSize').addEventListener('change',explainCost);
 profileControls=await createProfileControls(advancedControls,{
-  changed:()=>{explainCost();updateButtons();},
+  changed:()=>{explainCost();updateButtons();createGuide?.update();},
   usePixal:()=>multiview.usesPixal,
   isMultiview:()=>multiview.active,
   describeMethod:()=>multiview.methodLabel,
   getReferencePreviews:multiview.referencePreviews,
   useNativeMethod:()=>multiview.applyMethod('trellis2'),
   setWorkflow:multiview.setWorkflow,
+});
+createGuide=createCreateGuide({
+  host:$('createGoalGuide'),getProfiles:()=>profileControls.catalogue,
+  selectProfile:id=>{$('profileChoice').value=id;$('profileChoice').dispatchEvent(new Event('change',{bubbles:true}));},
+  openImport:()=>$('openImport').click(),openCollection:()=>$('openLibrary').click(),
+  openAdvanced:()=>{
+    const advanced=$('advancedSettings');advanced.open=true;
+    const opener=advanced.querySelector('.workflow-graph-open');
+    if(opener)opener.click();
+    else{advanced.scrollIntoView({block:'start'});advanced.querySelector('summary').focus();}
+  },
 });
 
 const generationMonitor = createGenerationMonitor($('workspace'), {

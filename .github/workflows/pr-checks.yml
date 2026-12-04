@@ -75,3 +75,4 @@ jobs:
           node --check web/standard-workflow-graph.js
           node --test tests/hologram_viewer.mjs tests/texture-projection-geometry.mjs tests/texture-projection-auto-align.mjs
           node --test tests/workflow_topology.mjs tests/workflow_game_stages.mjs tests/workflow_standard_stages.mjs tests/workflow_profile_catalog.mjs
+          node --test tests/create_guide.mjs
