@@ -91,13 +91,13 @@ def install(app,g):
         return result
 
     @router.get('/my-animations',tags=['Animation'],response_model=GeneratedAnimationLibrary,
-                summary='List reusable generated motions in this private workspace')
+                summary='List reusable personal motions in this private workspace')
     def generated_animations():
         result=g['generated_animation_library']()
         return dict(result,animations=[generated_record(item) for item in result['animations']])
 
     @router.get('/my-animations/{identifier}',tags=['Animation'],response_model=GeneratedAnimationItem,
-                summary='Read a saved generated motion or generation progress')
+                summary='Read a saved personal motion or generation progress')
     def generated_animation(identifier:Identifier):return generated_record(g['generated_animation'](identifier))
 
     @router.delete('/my-animations/{identifier}',tags=['Animation'],summary='Delete one saved personal animation',
