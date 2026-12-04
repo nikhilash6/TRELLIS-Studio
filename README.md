@@ -1,7 +1,7 @@
 <p align="center"><img src="web/trellis-mark.svg" width="64" alt=""></p>
 <h1 align="center">TRELLIS Studio</h1>
 <p align="center"><strong>Turn reference images into 3D assets on your own machine.</strong></p>
-<p align="center"><a href="https://github.com/yoslo59/TRELLIS-Studio/releases/latest"><strong>Download Windows Setup</strong></a> · <a href="docs/WINDOWS_SETUP.md">Windows guide</a> · <a href="INSTALLATION.md#linux-native-nvidia">Linux source install</a> · <a href="#30-second-demo">Watch the demo</a></p>
+<p align="center"><a href="https://github.com/yoslo59/TRELLIS-Studio/releases/latest"><strong>Download Windows Setup</strong></a> · <a href="docs/WINDOWS_SETUP.md">Windows guide</a> · <a href="INSTALLATION.md#linux-native-nvidia">Linux source install</a> · <a href="#product-demo">Watch the demo</a></p>
 
 <p align="center">
   <a href="https://github.com/sponsors/yoslo59"><img src="docs/sponsor-button.png" width="320" alt="Sponsor development and help keep TRELLIS Studio free"></a>
@@ -30,11 +30,13 @@ The source installers on `main` use Node.js for the viewer. The default local po
 - **Windows.** Download the source ZIP or clone the repository. Run **Install TRELLIS Studio.cmd**, then **Open TRELLIS.cmd**. Setup does not enable WSL features or replace GPU drivers. On multi-GPU systems, UniRig can use the card selected in Setup or pinned by UUID when it runs in WSL2. UniMate still requires a single NVIDIA GPU visible to both Windows and WSL2. [Source ZIP](https://github.com/yoslo59/TRELLIS-Studio/archive/refs/heads/main.zip) · [Windows source guide](INSTALLATION.md)
 - **Linux.** On Ubuntu 24.04 x86_64 with an NVIDIA GPU, clone the repository, install the CUDA 12.8 toolkit and the other prerequisites, then run `./install-studio.sh`. Use `./start-studio.sh` for subsequent launches. On the RTX 2080 SUPER, the installer sets up generation and skips UniRig. [Native Linux guide](INSTALLATION.md#linux-native-nvidia)
 
-## 30-second demo
+<a id="30-second-demo"></a>
 
-[![TRELLIS Studio demo from a compressor reference image to two PBR finishes and a Unity 6 import](docs/demo/compressor-to-unity.webp)](docs/demo/compressor-to-unity.mp4?raw=true)
+## Product demo
 
-See a compressor go from a reference image to two mesh budgets with 2K PBR materials, then follow the lighter FBX into Unity 6. [Watch or download the MP4](docs/demo/compressor-to-unity.mp4?raw=true)
+[![Watch the 1-minute-15 TRELLIS Studio product demo, featuring the Blackwater lighthouse](docs/demo/studio-overview.webp)](docs/demo/studio-overview.mp4?raw=true)
+
+See how to choose a generation profile, inspect and refine a model, make a lighter game copy, preview character animation, and export to a game engine. English narration and optional English captions. [Watch or download the MP4 (1:15)](docs/demo/studio-overview.mp4?raw=true).
 
 ## What you can do
 
