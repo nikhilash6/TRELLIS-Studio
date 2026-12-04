@@ -205,6 +205,11 @@ class GeneratedAnimationApply(Contract):
     animation_id: Identifier
     in_place: bool = Field(default=False, description='Suppress horizontal root travel. The saved motion is added to the selected rigged model, retaining its ID and existing clips; this flag only controls root travel.')
 
+class SaveModelAnimation(Contract):
+    clip_index: int = Field(ge=0, le=10000)
+    expected_name: str = Field(max_length=1000)
+    name: str = Field(min_length=1, max_length=80, pattern=r'^[^\x00-\x1f]+$')
+
 class GeneratedAnimationAccepted(Contract):
     id: Identifier
     state: Literal['queued', 'running', 'done', 'error', 'cancelled']
@@ -227,7 +232,8 @@ class GeneratedAnimationItem(Contract):
     preview_url: str | None = None
     preview_root: str | None = None
     family: str = Field(default='humanoid', pattern=r'^[a-z][a-z0-9_]{0,39}$')
-    engine: Literal['kimodo', 'unimate'] = 'kimodo'
+    engine: Literal['kimodo', 'unimate', 'imported'] = 'kimodo'
+    origin: Literal['generated', 'imported'] = 'generated'
     rig_bound: bool = False
     source_model_id: Identifier | None = None
     files: dict[str,str] = Field(default_factory=dict,description='Completed-only download URLs for the animation assets.')

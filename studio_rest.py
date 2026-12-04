@@ -91,19 +91,24 @@ def install(app,g):
         return result
 
     @router.get('/my-animations',tags=['Animation'],response_model=GeneratedAnimationLibrary,
-                summary='List reusable generated motions in this private workspace')
+                summary='List reusable personal motions in this private workspace')
     def generated_animations():
         result=g['generated_animation_library']()
         return dict(result,animations=[generated_record(item) for item in result['animations']])
 
     @router.get('/my-animations/{identifier}',tags=['Animation'],response_model=GeneratedAnimationItem,
-                summary='Read a saved generated motion or generation progress')
+                summary='Read a saved personal motion or generation progress')
     def generated_animation(identifier:Identifier):return generated_record(g['generated_animation'](identifier))
 
     @router.delete('/my-animations/{identifier}',tags=['Animation'],summary='Delete one saved personal animation',
                    description='Removes the personal library entry and its source files. Clips already added to models remain in those models.')
     async def delete_generated_animation(identifier:Identifier):
         return await g['delete_generated_animation'](identifier)
+
+    @router.post('/models/{identifier}/my-animations/save-clip',tags=['Animation'],status_code=201,
+                 response_model=GeneratedAnimationItem,summary='Save one embedded skeletal clip to My animations')
+    async def save_model_animation(identifier:Identifier,data:SaveModelAnimation):
+        return generated_record(await g['save_model_animation'](identifier,data))
 
     @router.post('/my-animations',tags=['Animation'],status_code=202,response_model=GeneratedAnimationAccepted,
                  summary='Generate one reusable motion from text',

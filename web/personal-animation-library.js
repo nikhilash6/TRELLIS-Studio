@@ -2,7 +2,7 @@ import {icon} from './card-menu.js?v=2.6.1';
 import {createPersonalMotionPreviews} from './personal-animation-previews.js?v=creature-centaur';
 
 const familyOf = motion => motion.family || 'humanoid';
-const engineNames = {kimodo:'Kimodo',unimate:'UniMate'};
+const engineNames = {kimodo:'Kimodo',unimate:'UniMate',imported:'Imported · same rest skeleton'};
 const engineOf = motion => motion.engine || (motion.rig_bound || familyOf(motion)!=='humanoid'?'unimate':'kimodo');
 
 export function createPersonalAnimationLibrary({api,getJob,canAdd,applyMotion,onCount}){
@@ -23,7 +23,7 @@ export function createPersonalAnimationLibrary({api,getJob,canAdd,applyMotion,on
   return target.settings?.generated_animation_clips?.some(clip=>clip.id===motion.id)??false;
  };
  const inView=()=>visible&&!$('rigPanel').hidden&&!document.hidden;
- const trackItems=()=>items.filter(motion=>(familyOf(motion)==='humanoid')===(track==='humanoid'));
+ const trackItems=()=>items.filter(motion=>motion.origin==='imported'||(familyOf(motion)==='humanoid')===(track==='humanoid'));
  const engineKey=()=>track==='creature'?'unimate':humanoidEngine;
  const modelLabel=()=>track==='humanoid'?'rigged humanoid':'rigged creature';
  const familyMatches=family=>Boolean(family)&&((family==='humanoid')===(track==='humanoid'));
@@ -210,9 +210,10 @@ export function createPersonalAnimationLibrary({api,getJob,canAdd,applyMotion,on
    entry.card.dataset.state=motion.state;entry.title.textContent=motion.name||'Untitled motion';entry.title.title=motion.name||'';entry.prompt.textContent=motion.prompt||'';entry.prompt.title=motion.prompt||'';
    entry.remove.hidden=!deleteStates.has(motion.state);
    entry.remove.setAttribute('aria-label',`Delete ${entry.title.textContent} from My animations`);
-   entry.chip.textContent=motion.state==='done'?(motion.preview_url?'GENERATED · 3D':'GENERATED'):labelState(motion.state).toUpperCase();
+   const origin=motion.origin==='imported'?'IMPORTED':'GENERATED';
+   entry.chip.textContent=motion.state==='done'?(motion.preview_url?origin+' · 3D':origin):labelState(motion.state).toUpperCase();
    const family=familyOf(motion),label=family[0].toUpperCase()+family.slice(1);
-   entry.meta.textContent=[engineNames[engineOf(motion)],track==='creature'&&family!=='creature'?label:null,Number.isFinite(motion.duration)?`${motion.duration.toLocaleString('en-US')} s`:null,Number.isFinite(motion.fps)?`${motion.fps} fps`:null].filter(Boolean).join(' · ');
+   entry.meta.textContent=[engineNames[engineOf(motion)],track==='creature'&&family!=='creature'?label:null,Number.isFinite(motion.duration)?`${motion.duration.toLocaleString('en-US')} s`:null,motion.fps>0?`${motion.fps} fps`:'Original timing'].filter(Boolean).join(' · ');
    entry.stage.textContent=motion.error||((activeStates.has(motion.state)||motion.state==='cancelled')?motion.stage||labelState(motion.state):'');entry.stage.hidden=!entry.stage.textContent;
    entry.progress.hidden=!activeStates.has(motion.state);if(Number.isFinite(motion.progress)&&motion.progress>0)entry.progress.value=motion.progress;else entry.progress.removeAttribute('value');
    entry.add.hidden=motion.state!=='done';entry.secondary.textContent=activeStates.has(motion.state)?'Cancel generation':'Use prompt';

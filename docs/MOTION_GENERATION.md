@@ -1,5 +1,15 @@
 # Generated motions and My animations
 
+## Save an embedded clip for reuse
+
+In **Animate → Added**, select **Save to My animations** on an embedded skeletal clip. This works with animated GLBs already imported into Desktop or Server, and with FBX models converted by Desktop's existing Blender importer. The model and its other clips are preserved. The new **Imported** card is independent of the model source and uses no generation credits.
+
+Use **Add to model** on a completed rigged model with the **same rest skeleton**. Mesh and material variants are allowed when joint names, hierarchy and rest transforms match. A different skeleton is refused with a reason; this operation does not retarget across morphologies. Review feet, hands, clothing and proportions after application.
+
+Joint translation, rotation and scale tracks retain their original times and LINEAR, STEP or CUBICSPLINE interpolation. Morph-target and non-joint object tracks are refused. Imported clips keep their original root motion; `in_place=true` is unavailable for these cards. BVH and motion-only FBX/GLB import are not provided. The existing model importer still requires a mesh.
+
+The saved preview, provenance and clip count towards the account's disk quota. Deleting its card leaves clips already added to models intact. Keep the source's attribution and usage terms when bringing your own animation; Studio preserves the clip's embedded extras.
+
 Studio keeps generated motions in **My animations** in the **Humanoids** and **Creatures** workspaces. Generate a motion, inspect its preview, then use **Add to model** to append it to a compatible model. Application retains the collection card and runs without inference.
 
 Use **Delete animation** on a personal motion card to remove it from the library. Clips already added to models remain in **Added**. Wait for an active application to finish, or cancel an active generation before deleting its card.

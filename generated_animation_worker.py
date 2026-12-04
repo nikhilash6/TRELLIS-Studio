@@ -52,7 +52,7 @@ def apply_copy(folder):
     source=folder/'source.glb'
     before=validate_glb(source)
     if any(clip.get('name')==manifest['clip_name'] for clip in before.get('animations',[])):
-        raise ValueError('This generated animation is already attached to the model.')
+        raise ValueError('This saved animation is already attached to the model.')
     report=append_generated_motion(source,folder/'model.glb',motion_path=library/'motion.npz',skeleton=skeleton,
         clip_name=manifest['clip_name'],provenance=manifest['provenance'],target_mapping=mapping,
         in_place=request.get('in_place') is True)
@@ -91,7 +91,10 @@ def apply_update(folder):
     manifest=read(library/'manifest.json')
     if read(library/'status.json',{}).get('state')!='done':raise ValueError('This animation is not ready.')
     in_place=request.get('in_place') is True
-    if manifest.get('rig_signature'):
+    if manifest.get('engine')=='imported':
+        from imported_motions import append_imported_clip
+        append_motion=partial(append_imported_clip,library=library,manifest=manifest,in_place=in_place)
+    elif manifest.get('rig_signature'):
         from generated_creature_motion import append_creature_preview
         append_motion=partial(append_creature_preview,library=library,manifest=manifest,in_place=in_place)
     else:
@@ -107,7 +110,7 @@ def apply_update(folder):
     source=folder/('source.glb' if deferred else 'model.glb')
     before=validate_glb(source)
     if any(clip.get('name')==manifest['clip_name'] for clip in before.get('animations',[])):
-        raise ValueError('This generated animation is already attached to the model.')
+        raise ValueError('This saved animation is already attached to the model.')
     write(folder/'status.json',dict(state='running',stage='Adding the saved motion to the model',progress=20,
                                     operation='animation',result=previous_result))
     with TemporaryDirectory(prefix='.generated-transfer-',dir=folder,ignore_cleanup_errors=True) as temporary:

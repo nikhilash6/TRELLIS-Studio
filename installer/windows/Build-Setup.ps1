@@ -43,6 +43,7 @@ $taskRequired+=@('server_app.py','server_runtime.py','server_store.py','server_s
 $taskRequired+=@('installer/windows/StudioTray.cs','installer/windows/Build-Tray.ps1','installer/windows/Server-Control.ps1',
     'installer/windows/Tray-Control.ps1','installer/windows/Configure-Firewall.ps1','installer/install_caddy.py','installer/caddy-manifest.json','installer/audit_public.py')
 $taskRequired+=@('generated_animations.py','generated_creature_motion.py','generated_bound_preview.py','generated_animation_api.py','generated_animation_runtime.py',
+    'imported_motions.py',
     'generated_animation_runner.py','generated_animation_worker.py','generated_motion.py',
     'unimate_runtime.py','unimate_rig.py','unimate_runner.py',
     'web/personal-animation-library.js','web/personal-animation-previews.js','web/personal-animation.css',
