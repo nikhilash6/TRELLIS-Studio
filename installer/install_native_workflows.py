@@ -156,6 +156,8 @@ def qualify_game_multiview(root, front, left, *, side_angle=90, seed=42, output=
                   output=measured, elapsed_seconds=round(perf_counter() - started, 3), result=result,
                   visual_acceptance=False, experimental=True)
     write_json(root, target / 'qualification-result.json', record)
+    if not game.valid_multiview_qualification(record):
+        raise ValueError('The completed qualification receipt is incomplete or inconsistent; the previous activation is preserved.')
     write_json(root, GAME_RECEIPT, previous | {'pixal3d_multiview': True, 'pixal3d_multiview_qualification': record})
     print(f'Technical qualification completed. Output retained at {model}. Review it visually; the profile remains experimental.', flush=True)
     return record

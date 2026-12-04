@@ -5,7 +5,9 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 import json
 import hashlib
+import math
 import os
+import re
 import subprocess
 
 from native_game_geometry import finish_geometry, runtime_status as finishing_status
@@ -38,6 +40,49 @@ def texture_runtime_status():
 def multiview_recipe_sha256():
     from native_workflow_options import settings
     return hashlib.sha256(json.dumps(settings('game_asset_native'), sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def valid_multiview_qualification(record):
+    """Accept only the complete technical receipt written by the qualifier."""
+    def sha256(value):
+        return isinstance(value, str) and re.fullmatch(r'[0-9a-f]{64}', value) is not None
+
+    def positive_integer(value):
+        return type(value) is int and value > 0
+
+    if (not isinstance(record, dict) or type(record.get('schema')) is not int or record['schema'] != 1
+            or record.get('recipe_sha256') != multiview_recipe_sha256()
+            or record.get('visual_acceptance') is not False or record.get('experimental') is not True):
+        return False
+    elapsed = record.get('elapsed_seconds')
+    if type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0:
+        return False
+    output = record.get('output')
+    if (not isinstance(output, dict) or not sha256(output.get('sha256'))
+            or not positive_integer(output.get('bytes')) or not positive_integer(output.get('triangles'))):
+        return False
+    references = record.get('references')
+    if (not isinstance(references, list) or len(references) != 2
+            or any(not isinstance(item, dict) or item.get('role') != role
+                   or not sha256(item.get('sha256')) or not sha256(item.get('prepared_sha256'))
+                   for item, role in zip(references, ('front', 'left')))):
+        return False
+    result = record.get('result')
+    if (not isinstance(result, dict) or result.get('geometry_backend') != 'pixal3d'
+            or result.get('texture_method') != 'ultratex' or result.get('geometry_resolution') != 1024
+            or result.get('materials_reference') != 'front' or result.get('experimental') is not True
+            or not positive_integer(result.get('decoded_triangles'))):
+        return False
+    finishing, texture, geometry = (result.get(key) for key in ('finishing', 'texture', 'pixal3d_multiview'))
+    if (not isinstance(finishing, dict) or finishing.get('triangles') != output['triangles']
+            or not isinstance(texture, dict) or texture.get('output_sha256') != output['sha256']
+            or texture.get('atlas_size') != 2048 or not isinstance(geometry, dict)
+            or geometry.get('raw_triangles') != result['decoded_triangles']):
+        return False
+    views = geometry.get('views')
+    return (isinstance(views, list) and len(views) == 2
+            and all(isinstance(view, dict) and view.get('role') == role
+                    for view, role in zip(views, ('front', 'left'))))
 
 
 def multiview_components_status():
@@ -75,8 +120,7 @@ def runtime_status(backend='pixal3d', *, view_mode='single'):
         results = {}
     verification_key = 'pixal3d_multiview' if view_mode == 'multi' else backend
     qualification = results.get('pixal3d_multiview_qualification', {}) if isinstance(results, dict) else {}
-    qualified_multi = (isinstance(qualification, dict) and qualification.get('schema') == 1
-                       and qualification.get('recipe_sha256') == multiview_recipe_sha256())
+    qualified_multi = valid_multiview_qualification(qualification)
     if not isinstance(results, dict) or results.get(verification_key) is not True or view_mode == 'multi' and not qualified_multi:
         return {'available': False, 'reason': 'Game Asset multi-view needs a complete local GPU test. From the installation folder run .\\.venv\\Scripts\\python.exe installer\\install_native_workflows.py --qualify-game-multiview FRONT LEFT, replacing FRONT and LEFT with quoted image paths. See the qualification guide.' if view_mode == 'multi'
                 else 'This standalone Game Asset combination is still being compared.',

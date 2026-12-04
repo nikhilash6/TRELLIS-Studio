@@ -25,7 +25,54 @@ from generation_profiles import GAME_MULTIVIEW_PROFILE, PIXAL_MULTIVIEW_PROFILE,
 from native_workflow_options import settings, validate_multiview_options
 
 
+def complete_qualification():
+    return dict(schema=1, recipe_sha256=native.multiview_recipe_sha256(),
+        references=[dict(role=role,sha256='b'*64,prepared_sha256='c'*64) for role in ('front','left')],
+        output=dict(sha256='a'*64,bytes=128,triangles=12000),elapsed_seconds=12.5,
+        visual_acceptance=False,experimental=True,
+        result=dict(geometry_backend='pixal3d',texture_method='ultratex',geometry_resolution=1024,
+                    materials_reference='front',experimental=True,decoded_triangles=1000,
+                    finishing=dict(triangles=12000),texture=dict(output_sha256='a'*64,atlas_size=2048),
+                    pixal3d_multiview=dict(raw_triangles=1000,seed=42,views=[
+                        dict(role='front',file='input.png',azimuth=0),dict(role='left',file='input-left.png',azimuth=90)])))
+
+
 class RecipeTests(unittest.TestCase):
+    def test_incomplete_or_inconsistent_qualification_never_activates_multiview(self):
+        from types import SimpleNamespace
+        ready={'available':True,'reason':''}
+        complete=complete_qualification()
+        minimal={'schema':1,'recipe_sha256':native.multiview_recipe_sha256()}
+        cases=[('minimal',minimal),('missing',{})]
+        for path,value in [
+            (('recipe_sha256',),'0'*64),(('output','sha256'),'invalid'),(('output','sha256'),'d'*64),
+            (('output','bytes'),0),(('output','bytes'),-1),(('output','bytes'),True),(('output','bytes'),'128'),
+            (('output','triangles'),0),(('output','triangles'),-1),(('output','triangles'),True),
+            (('output','triangles'),12001),(('references',),[]),(('references',),complete['references'][:1]),
+            (('references',),complete['references']+[complete['references'][0]]),
+            (('references',0,'sha256'),'invalid'),(('references',1,'prepared_sha256'),'invalid'),
+            (('references',1,'role'),'front'),(('result',),{}),(('result','texture'),{}),
+            (('elapsed_seconds',),float('nan')),
+        ]:
+            record=json.loads(json.dumps(complete))
+            entry=record
+            for key in path[:-1]:entry=entry[key]
+            entry[path[-1]]=value
+            cases.append((str(path)+repr(value),record))
+        for label,record in [('complete',complete),*cases]:
+            stored={'pixal3d':True,'trellis2':True,'pixal3d_multiview':True,'pixal3d_multiview_qualification':record}
+            before=json.dumps(stored,sort_keys=True)
+            receipt=SimpleNamespace(read_text=lambda **kwargs:json.dumps(stored))
+            with (self.subTest(label=label),patch.object(native,'VERIFIED',receipt),
+                  patch.object(native,'texture_runtime_status',return_value=ready),
+                  patch.object(native,'multiview_components_status',return_value=ready),
+                  patch.object(native,'geometry_status',return_value=ready),
+                  patch.object(native,'finishing_status',return_value=ready)):
+                self.assertEqual(native.runtime_status('pixal3d',view_mode='multi')['available'],label=='complete')
+                self.assertTrue(native.runtime_status('pixal3d')['available'])
+                self.assertTrue(native.runtime_status('trellis2')['available'])
+                self.assertEqual(json.dumps(stored,sort_keys=True),before)
+
     def test_qualification_subprocess_cancellation_stops_only_its_own_tree_and_preserves_receipt(self):
         import psutil
         from installer import install_native_workflows as setup
@@ -91,7 +138,9 @@ class RecipeTests(unittest.TestCase):
                 self.assertEqual(request['request']['seed'],73)
                 self.assertEqual([view['azimuth'] for view in request['request']['views']],[0,90])
                 (work/'model.glb').write_bytes(b'complete output fixture')
-                return {'experimental':True,'materials_reference':'front'}
+                result=complete_qualification()['result']
+                result['pixal3d_multiview']['seed']=request['request']['seed']
+                return result
             with (patch.object(setup,'SOURCE',root),patch.object(setup,'select_gpu'),
                   patch.object(native,'multiview_components_status',return_value={'available':True,'reason':''}),
                   patch.object(setup,'_run_qualification_worker',side_effect=RuntimeError('GPU fixture failure'))):
@@ -100,8 +149,15 @@ class RecipeTests(unittest.TestCase):
             self.assertEqual(read(root/setup.GAME_RECEIPT),original)
             with (patch.object(setup,'SOURCE',root),patch.object(setup,'select_gpu'),
                   patch.object(native,'multiview_components_status',return_value={'available':True,'reason':''}),
+                  patch.object(setup,'_run_qualification_worker',return_value={}),
+                  patch.object(setup,'_qualified_output',return_value=complete_qualification()['output'])):
+                with self.assertRaisesRegex(ValueError,'incomplete or inconsistent'):
+                    setup.qualify_game_multiview(root,front,left,seed=73,output='temp/incomplete-qualification')
+            self.assertEqual(read(root/setup.GAME_RECEIPT),original)
+            with (patch.object(setup,'SOURCE',root),patch.object(setup,'select_gpu'),
+                  patch.object(native,'multiview_components_status',return_value={'available':True,'reason':''}),
                   patch.object(setup,'_run_qualification_worker',side_effect=execute),
-                  patch.object(setup,'_qualified_output',return_value={'triangles':12000,'sha256':'a'*64,'bytes':1})):
+                  patch.object(setup,'_qualified_output',return_value=complete_qualification()['output'])):
                 result=setup.qualify_game_multiview(root,front,left,seed=73,output='temp/successful-qualification')
                 with self.assertRaises(FileExistsError):
                     setup.qualify_game_multiview(root,front,left,seed=73,output='temp/successful-qualification')
@@ -193,7 +249,7 @@ class RecipeTests(unittest.TestCase):
                   patch('pixal3d_runtime.runtime_status',return_value={'ready':True,'message':''})):
                 self.assertFalse(native.runtime_status('pixal3d',view_mode='multi')['available'])
                 verification.write_text(json.dumps({'pixal3d':True,'pixal3d_multiview':True,
-                    'pixal3d_multiview_qualification':{'schema':1,'recipe_sha256':native.multiview_recipe_sha256()}}))
+                    'pixal3d_multiview_qualification':complete_qualification()}))
                 result = native.runtime_status('pixal3d',view_mode='multi')
                 self.assertTrue(result['available'] and result['experimental'])
                 self.assertFalse(native.runtime_status('trellis2',view_mode='multi')['available'])
