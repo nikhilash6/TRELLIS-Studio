@@ -556,7 +556,9 @@ memory, potentially slower; same output size. Both modes retain the selected
 seed, views, resolution, steps, guidance, checkpoint precision and 2K atlas size.
 They do not guarantee a VRAM ceiling or bit-identical generated pixels.
 Optional `memory_diagnostics: true` logs the native GPU memory estimate;
-its default is `false`, and it does not change the memory limit or recipe.
+it also adds bounded projection shape and allocator counters to the generation
+log when significant allocation peaks appear. Its default is `false`, and it
+does not change the memory limit, recipe or progress stages.
 References accept PNG/JPEG/WebP, at most 25 MB and 16 megapixels, with at least
 16 pixels per cropped dimension. The job retains its original uploaded reference
 and a separate cropped `input.png`; it does not reuse the parent's old view images

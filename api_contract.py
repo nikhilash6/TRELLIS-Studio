@@ -52,7 +52,7 @@ class ReferenceRetexture(Contract):
     memory_mode: Literal['low_vram','balanced'] = Field(default='low_vram',
         description='Low VRAM uses smaller projection chunks, potentially slower; same output size. Balanced uses the standard chunks.')
     memory_diagnostics: bool = Field(default=False,strict=True,
-        description='Log native GPU memory estimates without changing the generation recipe or memory limit.')
+        description='Log native GPU memory estimates and bounded projection allocator counters without changing the generation recipe or memory limit.')
 
     @model_validator(mode='after')
     def validate_crop(self):

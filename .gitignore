@@ -572,6 +572,7 @@
 !/tests/asset_benchmark.py
 !/tests/generation_geometry.py
 !/tests/native_ultratex_memory.py
+!/tests/native_ultratex_projection_diagnostics.py
 !/tests/import_worker_status.py
 !/tests/native_game_geometry.py
 !/tests/native_pixal_memory.py

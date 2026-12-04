@@ -248,7 +248,9 @@ terms. Server uses the account's disk quota and zero generation credits.
 projection memory, potentially slower; same output size. `balanced` retains
 4096-token chunks. The sampling recipe and precision stay the same; neither mode
 guarantees a VRAM ceiling or bit-identical generated pixels. Set optional
-`memory_diagnostics: true` to log native GPU memory estimates (default `false`).
+`memory_diagnostics: true` to log native GPU memory estimates and bounded
+projection shape/allocator counters at significant peaks (default `false`).
+These records stay in the generation log and do not replace progress stages.
 The mode and effective runtime options are saved with the new reference provenance
 and result.
 
