@@ -11,6 +11,18 @@ from glb_data import accessor,read,static_placement
 OPERATION='reference_retexture'
 MAX_REFERENCE_PIXELS=16_777_216
 ORIGINAL_REFERENCE_FILES=tuple('reference-original'+suffix for suffix in ('.png','.jpg','.jpeg','.webp'))
+MEMORY_CHUNKS={'low_vram':1024,'balanced':4096}
+
+
+def runtime_options(memory_mode='low_vram',memory_diagnostics=False):
+    """Change projection storage only, independently of the parent's recipe."""
+    if type(memory_mode) is not str or memory_mode not in MEMORY_CHUNKS:
+        raise ValueError('Choose Low VRAM or Balanced memory mode.')
+    if type(memory_diagnostics) is not bool:
+        raise ValueError('Memory diagnostics must be on or off.')
+    options={'387':{'token_chunk':MEMORY_CHUNKS[memory_mode]}}
+    if memory_diagnostics:options['387']['adaptive_diagnostics']=True
+    return options
 
 
 def inspect(source):

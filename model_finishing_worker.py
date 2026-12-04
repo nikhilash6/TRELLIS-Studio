@@ -36,7 +36,7 @@ def retain_generation_views(folder, source, provenance, report, operation):
                           camera_model=provenance.get('camera_model'))
 
 
-def refine_multiview_texture(folder, source, target, recipe, progress, method='multiview'):
+def refine_multiview_texture(folder, source, target, recipe, progress, method='multiview',*,runtime_options=None):
     from generation_view_projection import digest
     from gpu_runtime import select_gpu
 
@@ -52,7 +52,8 @@ def refine_multiview_texture(folder, source, target, recipe, progress, method='m
     if method == 'ultratex' and recipe.get('native_ultratex') is True:
         from native_ultratex.existing_mesh import bake_copy
 
-        report = bake_copy(source, reference, target, target.parent, progress)
+        kwargs={} if runtime_options is None else dict(runtime_options=runtime_options)
+        report = bake_copy(source, reference, target, target.parent, progress,**kwargs)
         verified = 'geometry_uv_equal'
     elif method == 'ultratex':
         from ultratex_runtime import refine
@@ -136,11 +137,22 @@ def run(folder):
                 completed = 'Texture projection ready'
             elif operation in ('multiview_texture_refinement',RETEXTURE_OPERATION):
                 method = request.get('texture_method', 'multiview')
-                report = refine_multiview_texture(folder, source, target, request['multiview_reference'], progress, method)
+                kwargs={}
+                if operation == RETEXTURE_OPERATION:
+                    from reference_retexture import runtime_options
+                    provenance=dict(request['reference_retexture'])
+                    mode=provenance.get('memory_mode','low_vram')
+                    diagnostics=provenance.get('memory_diagnostics',False)
+                    options=runtime_options(mode,diagnostics)
+                    if provenance.get('runtime_options',options)!=options:
+                        raise ValueError('Retexture runtime options do not match the selected memory mode.')
+                    provenance.update(memory_mode=mode,memory_diagnostics=diagnostics,runtime_options=options)
+                    kwargs['runtime_options']=options
+                report = refine_multiview_texture(folder, source, target, request['multiview_reference'], progress, method,**kwargs)
                 if operation == RETEXTURE_OPERATION:
                     from reference_retexture import verify_geometry
                     verify_geometry(source,target)
-                    report['reference_retexture']=request['reference_retexture']
+                    report['reference_retexture']=provenance
                 completed = ('Retextured copy ready' if operation == RETEXTURE_OPERATION else
                              'UltraTex 2K ready' if method == 'ultratex' else 'Multiview texture ready')
             elif operation == 'baked_game_copy':

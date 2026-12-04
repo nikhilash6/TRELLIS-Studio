@@ -545,16 +545,25 @@ are rejected before generation.
 Upload a **new** image to this workspace with `POST /uploads`, then request:
 
 ```json
-{"upload_id":"0123456789abcdef0123456789abcdef","crop":[0,0,1,1]}
+{"upload_id":"0123456789abcdef0123456789abcdef","crop":[0,0,1,1],"memory_mode":"low_vram"}
 ```
 
 Send this to `POST /models/{id}/retexture`. The optional crop is normalized
 `[left, top, right, bottom]` after EXIF orientation; its default uses the whole image.
+`memory_mode` defaults to `low_vram` (1024-token projection chunks). Choose
+`balanced` for the standard 4096-token chunks. Low VRAM means lower projection
+memory, potentially slower; same output size. Both modes retain the selected
+seed, views, resolution, steps, guidance, checkpoint precision and 2K atlas size.
+They do not guarantee a VRAM ceiling or bit-identical generated pixels.
+Optional `memory_diagnostics: true` logs the native GPU memory estimate;
+its default is `false`, and it does not change the memory limit or recipe.
 References accept PNG/JPEG/WebP, at most 25 MB and 16 megapixels, with at least
 16 pixels per cropped dimension. The job retains its original uploaded reference
 and a separate cropped `input.png`; it does not reuse the parent's old view images
 or geometry recipe. The selected model is the base, including an already retextured
 copy. Its parent stays unchanged and remains linked in History.
+The selected memory mode and effective runtime options are retained with the new
+reference provenance in settings and the finished result.
 
 Poll the returned `status_url`. Successful output verifies the source positions,
 normals, indices, UV bytes and scene placement, then publishes a separate GLB with

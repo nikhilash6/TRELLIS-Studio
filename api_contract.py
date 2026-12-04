@@ -49,6 +49,10 @@ class ReferenceRetexture(Contract):
     upload_id: Identifier = Field(description='A new image uploaded to this workspace.')
     crop: tuple[Coordinate,Coordinate,Coordinate,Coordinate] = Field(default=(0,0,1,1),
         description='Normalized [left, top, right, bottom] crop after EXIF orientation; defaults to the full image.')
+    memory_mode: Literal['low_vram','balanced'] = Field(default='low_vram',
+        description='Low VRAM uses smaller projection chunks, potentially slower; same output size. Balanced uses the standard chunks.')
+    memory_diagnostics: bool = Field(default=False,strict=True,
+        description='Log native GPU memory estimates without changing the generation recipe or memory limit.')
 
     @model_validator(mode='after')
     def validate_crop(self):

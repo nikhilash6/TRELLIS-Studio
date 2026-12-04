@@ -192,7 +192,7 @@ async def get_retexture_options(model_id:Identifier)->dict[str,Any]:
 
 @tool()
 async def queue_retexture(model_id:Identifier,recipe:ReferenceRetexture)->dict[str,Any]:
-    """Make a linked PBR texture copy from a NEW uploaded reference image. Preserve source geometry, UVs and placement; crop is [left,top,right,bottom] in normalized oriented-image coordinates. Input GLB needs one static indexed UV0 surface and a 1K/2K/4K color atlas; output is 2K. Read get_retexture_options first and poll get_model."""
+    """Make a linked PBR texture copy from a NEW uploaded reference image. Preserve source geometry, UVs and placement; crop is [left,top,right,bottom] in normalized oriented-image coordinates. Input GLB needs one static indexed UV0 surface and a 1K/2K/4K color atlas; output is 2K. memory_mode defaults to low_vram: lower projection memory, potentially slower; same output size. balanced uses standard projection chunks. memory_diagnostics optionally logs GPU estimates. Read get_retexture_options first and poll get_model."""
     return await api('POST',f'/models/{model_id}/retexture',recipe.model_dump(mode='json'))
 
 @tool()

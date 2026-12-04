@@ -2,16 +2,35 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-import contextlib,io,json,struct,sys
+import ast,contextlib,io,json,struct,sys
+from copy import deepcopy
+from hashlib import sha256
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from PIL import Image
 from glb_data import read as read_glb,image,accessor
 from generation_view_projection import digest
 from studio_workspace import read,write
-from reference_retexture import OPERATION,inspect,stage_reference,verify_geometry,crop_box
+from reference_retexture import OPERATION,inspect,stage_reference,verify_geometry,crop_box,runtime_options
 from retexture_worker import append_textures
 from model_finishing_worker import run as run_worker
+
+
+def check_runtime_recipe():
+    """Use the real recipe loader without importing Torch, CUDA or checkpoints."""
+    from native_ultratex.options import EDITABLE_TEXTURE_FIELDS,validate_texture_options
+    root=Path(__file__).resolve().parents[1];path=root/'native_ultratex/run_character05_texture.py'
+    tree=ast.parse(path.read_text(encoding='utf-8'))
+    function=next(node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=='load_texture_recipe')
+    namespace=dict(ROOT=root,sha256=sha256,json=json,EDITABLE_TEXTURE_FIELDS=EDITABLE_TEXTURE_FIELDS,
+                   validate_texture_options=validate_texture_options)
+    exec(compile(ast.Module(body=[function],type_ignores=[]),str(path),'exec'),namespace)
+    load=namespace['load_texture_recipe'];original=load()
+    for mode in ('low_vram','balanced'):
+        for diagnostics in (False,True):
+            expected=deepcopy(original);options=runtime_options(mode,diagnostics)
+            expected['387']['inputs'].update(options['387'])
+            assert load(options)==expected
 
 
 def write_glb(path,document,binary):
@@ -46,17 +65,19 @@ def fake_mask(reference,output):
     output.write_bytes(b'CPU mask fixture');return output
 
 
-def fake_texture(source,reference,mask,output,work,progress=None):
+def fake_texture(source,reference,mask,output,work,progress=None,*,options=None):
     document,binary=read_glb(source)
     assert all(not set(node)&{'scale','translation','rotation','matrix'} for node in document['nodes'])
     append_textures(output,document,binary,Image.new('RGB',(2048,2048),'#22aa66'),Image.new('RGB',(2048,2048),'#007700'))
     return dict(atlas_size=2048,output_sha256=digest(output))
 
 
-def staged_job(folder,source,reference,crop=(0,0,1,1)):
+def staged_job(folder,source,reference,crop=(0,0,1,1),*,memory_mode='low_vram',memory_diagnostics=False):
     import shutil
     folder.mkdir();shutil.copy2(source,folder/'source.glb')
     provenance=stage_reference(reference,folder,crop)
+    provenance.update(memory_mode=memory_mode,memory_diagnostics=memory_diagnostics,
+                      runtime_options=runtime_options(memory_mode,memory_diagnostics))
     settings=dict(name='Retexture fixture',parent_id='a'*32,source_kind=OPERATION,asset_type='imported',texture_size=2048,texture_method='ultratex')
     write(folder/'settings.json',settings)
     write(folder/'finishing-request.json',dict(operation=OPERATION,result={},texture_method='ultratex',reference_retexture=provenance,
@@ -65,6 +86,7 @@ def staged_job(folder,source,reference,crop=(0,0,1,1)):
 
 
 def run():
+    check_runtime_recipe()
     with TemporaryDirectory(prefix='trellis-reference-retexture-') as temporary:
         root=Path(temporary);source=root/'source.glb';fixture(source)
         original=source.read_bytes();assert inspect(source)['supported']
@@ -79,12 +101,15 @@ def run():
         assert provenance['size']==[48,32] and (job/'reference-original.png').read_bytes()==reference_bytes
         with Image.open(job/'input.png') as cropped:assert cropped.size==(48,32) and cropped.getpixel((0,0))==(17,153,204,255)
         with (patch('gpu_runtime.select_gpu'),patch('gpu_runtime.configure_interactive_process'),
-              patch('native_pixal3d.prepare_texture_mask',fake_mask),patch('native_game_profile.texture_mesh',fake_texture)):
+              patch('native_pixal3d.prepare_texture_mask',fake_mask),patch('native_game_profile.texture_mesh',side_effect=fake_texture) as bake):
             run_worker(job)
+        assert bake.call_args.kwargs['options']=={'387':{'token_chunk':1024}}
         assert read(job/'status.json')['state']=='done',read(job/'status.json')
         assert verify_geometry(source,job/'model.glb')
         result=read(job/'result.json');assert result['texture_size']==2048
         assert result[OPERATION]['reference_retexture']['crop']==[0,.25,1,.75]
+        assert result[OPERATION]['reference_retexture']['memory_mode']=='low_vram'
+        assert result[OPERATION]['reference_retexture']['runtime_options']=={'387':{'token_chunk':1024}}
         before,old=read_glb(source);after,new=read_glb(job/'model.glb');assert new.startswith(old)
         primitive=before['meshes'][0]['primitives'][0]
         for index in [*primitive['attributes'].values(),primitive['indices']]:
@@ -95,6 +120,31 @@ def run():
         assert image(after,new,after['textures'][color]['source']).getpixel((0,0))==(34,170,102)
         assert source.read_bytes()==original and reference.read_bytes()==reference_bytes
         assert not (job/'source.glb').exists() and (job/'input.png').exists()
+        balanced=root/'balanced';staged_job(balanced,source,reference,memory_mode='balanced',memory_diagnostics=True)
+        with (patch('gpu_runtime.select_gpu'),patch('gpu_runtime.configure_interactive_process'),
+              patch('native_pixal3d.prepare_texture_mask',fake_mask),patch('native_game_profile.texture_mesh',side_effect=fake_texture) as bake):
+            run_worker(balanced)
+        assert read(balanced/'status.json')['state']=='done',read(balanced/'status.json')
+        assert bake.call_args.kwargs['options']=={'387':{'token_chunk':4096,'adaptive_diagnostics':True}}
+        saved=read(balanced/'result.json')[OPERATION]['reference_retexture']
+        assert saved['memory_mode']=='balanced' and saved['memory_diagnostics']
+        assert saved['runtime_options']==bake.call_args.kwargs['options']
+        assert verify_geometry(source,balanced/'model.glb')
+        # Historical native UltraTex copies still send no options override.
+        from native_ultratex.existing_mesh import bake_copy
+        legacy=root/'legacy';legacy.mkdir()
+        with (patch('native_pixal3d.prepare_texture_mask',fake_mask),
+              patch('native_game_profile.texture_mesh',side_effect=fake_texture) as bake):
+            bake_copy(source,reference,legacy/'model.glb',legacy,lambda *_:None)
+        assert 'options' not in bake.call_args.kwargs
+        assert verify_geometry(source,legacy/'model.glb')
+        # A staged request cannot override unrelated runtime or quality settings.
+        tampered=root/'tampered';staged_job(tampered,source,reference)
+        request=read(tampered/'finishing-request.json')
+        request['reference_retexture']['runtime_options']['358']={'view_resolution':512}
+        write(tampered/'finishing-request.json',request)
+        with patch('gpu_runtime.select_gpu') as select,patch('gpu_runtime.configure_interactive_process'),contextlib.redirect_stderr(io.StringIO()):run_worker(tampered)
+        assert read(tampered/'status.json')['state']=='error' and not (tampered/'model.glb').exists();select.assert_not_called()
         # A changed reference is rejected before inference, without publishing any GLB.
         changed=root/'changed';staged_job(changed,source,reference)
         Image.new('RGBA',(48,64),'white').save(changed/'input.png')
@@ -113,6 +163,12 @@ def run():
             try:crop_box(invalid)
             except ValueError:pass
             else:raise AssertionError('Invalid crop accepted')
+        for invalid in ('unknown',None,{},True):
+            try:runtime_options(invalid)
+            except ValueError:pass
+            else:raise AssertionError('Invalid memory mode accepted')
+        assert runtime_options()=={'387':{'token_chunk':1024}}
+        assert runtime_options('balanced')=={'387':{'token_chunk':4096}}
         assert source.read_bytes()==original
     print('Reference retexture CPU atlas, image/crop provenance, source preservation, geometry/UV bits and corrupt-output checks passed.')
 

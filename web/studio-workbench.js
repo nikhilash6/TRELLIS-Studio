@@ -8,7 +8,7 @@ import {createFinishingBoard} from './finishing-board.js?v=studio-timing';
 import {createTextureProjection,createBakedGameCopy} from './texture-projection.js?v=projection-framing';
 import {createHdMasterFinishing} from './hd-master-finishing.js?v=detail-refinement-native';
 import {createFaceRefinement} from './face-refine.js?v=studio-timing';
-import {createReferenceRetexture} from './reference-retexture.js?v=reference-retexture';
+import {createReferenceRetexture} from './reference-retexture.js?v=reference-retexture-memory';
 import {button,el} from './workbench-ui.js?v=3.4.0';
 export async function createStudioWorkbench(context){
  const {getJob,tools}=context;

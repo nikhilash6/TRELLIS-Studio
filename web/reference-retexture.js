@@ -1,4 +1,4 @@
-import {button,dialog,el,field,input,action} from './workbench-ui.js?v=3.4.0';
+import {button,dialog,el,field,input,select,action} from './workbench-ui.js?v=3.4.0';
 import {cropFromPoints,validCrop} from './reference-crop-geometry.js?v=reference-retexture';
 
 const endpoint=id=>`/api/v1/models/${encodeURIComponent(id)}/retexture`;
@@ -78,6 +78,10 @@ export function createReferenceRetexture({api,getRecords,startJob,compare}){
    const choose=input('file','',{accept:'image/png,image/jpeg,image/webp'});choose.setAttribute('aria-label','New texture reference');
    choose.onchange=()=>void load(s,choose.files?.[0]);
    const chooser=field('New front reference image',choose,'Choose a clear, level view. Unseen sides are generated; inspect their materials and seams.');
+   const memory=select([['low_vram','Low VRAM'],['balanced','Balanced']],'low_vram');memory.setAttribute('aria-label','Memory mode');
+   const memoryField=field('Memory mode',memory,'Lower projection memory, potentially slower; same output size.');
+   const diagnostics=input('checkbox','');
+   const diagnosticsField=el('label','check');diagnosticsField.append(diagnostics,el('span','','Log memory estimates'));
    s.cropArea=el('section','retexture-crop');s.cropArea.hidden=true;
    s.canvas=el('canvas');s.canvas.setAttribute('role','img');s.canvas.setAttribute('aria-label','Reference crop. Drag a rectangle or use the crop fields below.');
    const controls=el('div','retexture-crop-fields');
@@ -95,20 +99,20 @@ export function createReferenceRetexture({api,getRecords,startJob,compare}){
    s.canvas.onpointerdown=event=>{if(event.button!==0||!event.isPrimary)return;origin=point(event);s.canvas.setPointerCapture(event.pointerId);};
    s.canvas.onpointermove=event=>{if(origin&&s.canvas.hasPointerCapture(event.pointerId)){s.crop=cropFromPoints(origin,point(event));draw(s);}};
    s.canvas.onlostpointercapture=()=>{origin=null;};
-   ui.body.insertBefore(chooser,s.variants);ui.body.insertBefore(s.cropArea,s.variants);
+   ui.body.insertBefore(chooser,s.variants);ui.body.insertBefore(memoryField,s.variants);ui.body.insertBefore(diagnosticsField,s.variants);ui.body.insertBefore(s.cropArea,s.variants);
    s.queue=button('Create texture copy','image','primary');s.queue.disabled=true;
    s.queue.onclick=()=>action(ui,s.queue,async()=>{
     if(!s.file||!s.image||!validCrop(s.crop,s.image.naturalWidth,s.image.naturalHeight,16))throw Error('Choose an image and a crop of at least 16 pixels per side.');
-    const file=s.file,crop=[...s.crop];
-    s.pending=true;choose.disabled=true;reset.disabled=true;s.fields.forEach(control=>{control.disabled=true;});
+    const file=s.file,crop=[...s.crop],memory_mode=memory.value,memory_diagnostics=diagnostics.checked;
+    s.pending=true;choose.disabled=true;memory.disabled=true;diagnostics.disabled=true;reset.disabled=true;s.fields.forEach(control=>{control.disabled=true;});
     s.canvas.style.pointerEvents='none';
     try{
      if(!s.upload){const data=new FormData();data.append('file',file);s.upload=await api('/api/v1/uploads',{method:'POST',body:data,signal:s.controller.signal});}
      const result=await api(endpoint(base.id),{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({upload_id:s.upload.id,crop}),signal:s.controller.signal});
+      body:JSON.stringify({upload_id:s.upload.id,crop,memory_mode,memory_diagnostics}),signal:s.controller.signal});
      ui.close();await startJob(result.id);
     }finally{
-     s.pending=false;choose.disabled=false;reset.disabled=false;s.fields.forEach(control=>{control.disabled=false;});
+     s.pending=false;choose.disabled=false;memory.disabled=false;diagnostics.disabled=false;reset.disabled=false;s.fields.forEach(control=>{control.disabled=false;});
      s.canvas.style.pointerEvents='';
     }
    });

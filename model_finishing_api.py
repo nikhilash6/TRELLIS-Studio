@@ -132,7 +132,8 @@ def install(router, app, upload):
 
     async def prepare_copy(folder, record, source, operation, *, options=None, projections=(), generation_views=None,
                            generation_cutout=None, multiview_reference=None, texture_method='multiview', native_ultratex=False,
-                           new_reference=None, reference_crop=None, source_height=None):
+                           new_reference=None, reference_crop=None, source_height=None,
+                           reference_memory_mode='low_vram',reference_memory_diagnostics=False):
         target = app['OUTPUT'] / uuid.uuid4().hex
         label = 'UltraTex 2K' if operation == MULTIVIEW_OPERATION and texture_method == 'ultratex' else OPERATION_LABELS[operation]
         settings = {
@@ -200,8 +201,10 @@ def install(router, app, upload):
                                                        reference_sha256=digest(generation_cutout))
             shutil.copy2(source, target / 'source.glb')
             if operation == RETEXTURE_OPERATION:
-                from reference_retexture import stage_reference
+                from reference_retexture import stage_reference,runtime_options
                 provenance=stage_reference(new_reference,target,reference_crop)
+                provenance.update(memory_mode=reference_memory_mode,memory_diagnostics=reference_memory_diagnostics,
+                    runtime_options=runtime_options(reference_memory_mode,reference_memory_diagnostics))
                 request['reference_retexture']=provenance
                 request['multiview_reference']=dict(reference_file='input.png',source_sha256=digest(source),
                     reference_sha256=provenance['reference_sha256'],native_ultratex=True)
@@ -270,7 +273,9 @@ def install(router, app, upload):
                 'reason':support['reason'] or runtime['reason'],'max_reference_pixels':MAX_REFERENCE_PIXELS,
                 'output_atlas':[2048,2048],'texture_method':'ultratex','local_preview':True,
                 'usage':'Private, non-commercial evaluation; existing UltraTex model terms apply.',
-                'new_reference_required':True}
+                'new_reference_required':True,'default_memory_mode':'low_vram',
+                'memory_modes':[dict(id='low_vram',label='Low VRAM',token_chunk=1024),
+                                dict(id='balanced',label='Balanced',token_chunk=4096)]}
 
     @router.post('/models/{identifier}/retexture',tags=['Models'],status_code=202,response_model=JobAccepted,
                  summary='Generate new PBR materials from an uploaded image on a linked static copy')
@@ -286,6 +291,7 @@ def install(router, app, upload):
             if reference is None:raise HTTPException(400,'Choose an available reference image first.')
             return await prepare_copy(folder,record,source,RETEXTURE_OPERATION,new_reference=reference,
                                       reference_crop=recipe.crop,source_height=support['height_m'],
+                                      reference_memory_mode=recipe.memory_mode,reference_memory_diagnostics=recipe.memory_diagnostics,
                                       texture_method='ultratex',native_ultratex=True)
 
     @router.get('/models/{identifier}/texture-projection', tags=['Models'],

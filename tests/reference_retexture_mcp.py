@@ -35,14 +35,18 @@ async def run():
             result=await client.call_tool('get_retexture_options',{'model_id':MODEL})
             assert not result.is_error and result.structured_content['ready']
             assert MockAPI.calls[-1]['path']==f'/api/v1/models/{MODEL}/retexture'
-            result=await client.call_tool('queue_retexture',{'model_id':MODEL,'recipe':{'upload_id':UPLOAD,'crop':[0,.2,1,.8]}})
+            result=await client.call_tool('queue_retexture',{'model_id':MODEL,'recipe':{'upload_id':UPLOAD,'crop':[0,.2,1,.8],
+                'memory_mode':'balanced','memory_diagnostics':True}})
             assert not result.is_error and result.structured_content['id']==COPY,result
-            assert MockAPI.calls[-1]['body']=={'upload_id':UPLOAD,'crop':[0,.2,1,.8]}
+            assert MockAPI.calls[-1]['body']=={'upload_id':UPLOAD,'crop':[0,.2,1,.8],
+                                             'memory_mode':'balanced','memory_diagnostics':True}
             result=await client.call_tool('queue_retexture',{'model_id':MODEL,'recipe':{'upload_id':UPLOAD}})
             assert not result.is_error and MockAPI.calls[-1]['body']['crop']==[0,0,1,1]
+            assert MockAPI.calls[-1]['body']['memory_mode']=='low_vram' and MockAPI.calls[-1]['body']['memory_diagnostics'] is False
             count=len(MockAPI.calls)
             for recipe in ({'upload_id':UPLOAD,'crop':[0,0,0,1]}, {'upload_id':'../../other'},
-                           {'upload_id':UPLOAD,'old_reference':'input'}, {'upload_id':UPLOAD,'crop':[0,0,2,1]}):
+                           {'upload_id':UPLOAD,'old_reference':'input'}, {'upload_id':UPLOAD,'crop':[0,0,2,1]},
+                           {'upload_id':UPLOAD,'memory_mode':'unknown'}, {'upload_id':UPLOAD,'memory_diagnostics':'yes'}):
                 result=await client.call_tool('queue_retexture',{'model_id':MODEL,'recipe':recipe})
                 assert result.is_error,recipe
             assert len(MockAPI.calls)==count and all(call['authorized'] for call in MockAPI.calls)
