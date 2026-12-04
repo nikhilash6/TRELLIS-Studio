@@ -1,11 +1,15 @@
 import * as THREE from 'three';
-import {button,dialog,el,field,input} from './workbench-ui.js?v=3.4.0';
+import {button as baseButton,dialog,el,field,input} from './workbench-ui.js?v=3.4.0';
 import {createPreparationPreview} from './preparation-preview.js?v=sculpt-workshop';
-import {createSculptGeometryAsync,SCULPT_MAX_VERTICES} from './sculpt-geometry.js?v=sculpt-inflate-fix-1';
-import {createSculptRaycast} from './sculpt-raycast.js?v=sculpt-inflate-fix-1';
-import {createSculptTangents} from './sculpt-tangents.js?v=sculpt-inflate-fix-1';
-import {queueSculptUpload as upload} from './sculpt-upload.js?v=sculpt-inflate-fix-1';
-import {icon} from './card-menu.js?v=3.4.0';
+import {createSculptGeometryAsync,SCULPT_MAX_VERTICES} from './sculpt-geometry.js?v=sculpt-selective-1';
+import {createSculptRaycast} from './sculpt-raycast.js?v=sculpt-selective-1';
+import {createSculptTangents} from './sculpt-tangents.js?v=sculpt-selective-1';
+import {queueSculptUpload as upload} from './sculpt-upload.js?v=sculpt-selective-1';
+import {icon as baseIcon} from './card-menu.js?v=3.4.0';
+
+const icon=name=>{const node=baseIcon(name);node.querySelector('use').setAttribute('href',`/web/icons.svg?v=sculpt-selective-1#${name}`);return node;};
+const button=(name,glyph,...args)=>{const node=baseButton(name,glyph,...args);node.querySelector('use')?.setAttribute('href',`/web/icons.svg?v=sculpt-selective-1#${glyph}`);return node;};
+const maskTool=tool=>tool==='mask'||tool==='erase';
 
 const endpoint=id=>`/api/v1/models/${encodeURIComponent(id)}/sculpt`;
 const modelName=model=>model?.metadata?.display_name||model?.settings?.name||'Model';
@@ -15,6 +19,9 @@ const tools=[
  ['grab','Grab','grab','Drag a local area along the view plane.'],
  ['inflate','Inflate','inflate','Build the surface outward within the brush.'],
  ['deflate','Deflate','deflate','Push the surface inward within the brush.'],
+ ['restore','Restore','brush-restore','Brush edited areas back towards their original shape. Protected areas stay unchanged.'],
+ ['mask','Mask','mask-paint','Paint protection onto the surface. Blue areas resist shape brushes.'],
+ ['erase','Erase','mask-erase','Remove protection from the surface.'],
 ];
 
 export function createSculptWorkshop({api,startJob,onSaved}){
@@ -29,7 +36,7 @@ export function createSculptWorkshop({api,startJob,onSaved}){
  function mayDiscard(s){
   if(s?.pending)return false;
   finishStroke(s);
-  return !s?.editor?.dirty||window.confirm('Discard unsaved sculpt changes? The original model will stay unchanged.');
+  return !s?.editor?.hasUnsavedSessionChanges||window.confirm('Discard this sculpt session? Unsaved edits and masks will be lost. The original model will stay unchanged.');
  }
  function requestClose(){if(!session||mayDiscard(session)){ui.close();return true;}return false;}
  closeButton.onclick=requestClose;
@@ -38,14 +45,17 @@ export function createSculptWorkshop({api,startJob,onSaved}){
  function changed(s){
   if(!s.mesh||!s.editor)return;
   const faces=s.editor.updatedFaces();
-  s.picking?.refit(faces);
-  upload(s.mesh.geometry.getAttribute('position'),s.editor.updatedVertices());
-  const normals=s.editor.computeNormals(),normal=s.mesh.geometry.getAttribute('normal');
-  if(normal?.array===normals)upload(normal,s.editor.updatedNormalVertices());
-  else s.mesh.geometry.setAttribute('normal',new THREE.BufferAttribute(normals,3));
-  if(s.tangents){
-   const attribute=s.mesh.geometry.getAttribute('tangent');
-   upload(attribute,s.tangents.update(normals,attribute.array,faces,s.editor.updatedNormalVertices()));
+  const vertices=s.editor.updatedVertices(),masked=s.editor.maskUpdatedVertices();
+  if(masked.length)upload(s.editGeometry.getAttribute('sculptMask'),masked);
+  if(vertices.length){
+   s.picking?.refit(faces);upload(s.editGeometry.getAttribute('position'),vertices);
+   const normals=s.editor.computeNormals(),normal=s.editGeometry.getAttribute('normal');
+   if(normal?.array===normals)upload(normal,s.editor.updatedNormalVertices());
+   else s.editGeometry.setAttribute('normal',new THREE.BufferAttribute(normals,3));
+   if(s.tangents){
+    const attribute=s.editGeometry.getAttribute('tangent');
+    upload(attribute,s.tangents.update(normals,attribute.array,faces,s.editor.updatedNormalVertices()));
+   }
   }
   refresh(s);
  }
@@ -59,7 +69,9 @@ export function createSculptWorkshop({api,startJob,onSaved}){
   if(s.preview?.canvas.hasPointerCapture(stroke.pointerId))s.preview.canvas.releasePointerCapture(stroke.pointerId);
  }
  function release(s){
+  if(s.mesh&&s.editGeometry)s.mesh.geometry=s.editGeometry;
   finishStroke(s,true);s.controller.abort();if(s.frame)cancelAnimationFrame(s.frame);
+  s.maskOverlay?.removeFromParent();s.maskMaterial?.dispose();s.originalGeometry?.dispose();
   if(s.mesh&&s.originalMaterial)s.mesh.material=s.originalMaterial;
   s.clay?.dispose();s.picking?.dispose();s.editor?.dispose();s.preview?.dispose();
  }
@@ -67,25 +79,43 @@ export function createSculptWorkshop({api,startJob,onSaved}){
 
  function refresh(s){
   if(!current(s))return;
-  const ready=!!s.editor,locked=!ready||s.pending;
+  const ready=!!s.editor,locked=!ready||s.pending||s.comparing;
   closeButton.disabled=!!s.pending;
   s.toolButtons.forEach((control,key)=>{control.disabled=locked;control.setAttribute('aria-pressed',String(key===s.tool));});
-  for(const control of [s.radius,s.strength,s.fit,...s.viewButtons])control.disabled=locked;
+  for(const control of [s.radius,s.strength,s.fit,s.maskVisibility,s.clearMask,s.invertMask,...s.viewButtons])control.disabled=locked;
+  s.clearMask.disabled=locked||!s.editor?.hasMask;
+  s.compare.disabled=!ready||s.pending;
+  s.compare.setAttribute('aria-pressed',String(!!s.comparing));
+  s.compare.lastChild.textContent=s.comparing?'Showing original':'Hold to compare';
+  ui.element.dataset.comparing=String(!!s.comparing);
+  s.maskVisibility.setAttribute('aria-pressed',String(s.showMask));
+  if(s.maskOverlay)s.maskOverlay.visible=!s.comparing&&s.showMask&&!!s.editor?.hasMask;
   s.undo.disabled=locked||!s.editor?.canUndo;s.redo.disabled=locked||!s.editor?.canRedo;
   s.reset.disabled=locked||!s.editor?.dirty;s.save.disabled=locked||!s.editor?.dirty;
   s.save.lastChild.textContent=s.pending?'Saving copy…':'Save sculpted copy';
-  s.changeState.textContent=s.pending?'Saving copy…':s.editor?.dirty?'Unsaved sculpt':'No changes';
+  s.changeState.textContent=s.pending?'Saving copy…':s.comparing?'Original · release to return':s.editor?.dirty?'Unsaved sculpt':s.editor?.hasMask?'Mask only · no shape changes':'No changes';
   s.changeState.dataset.changed=String(!!s.editor?.dirty);
   const active=tools.find(([key])=>key===s.tool);
   s.toolHint.textContent=active[3];
   if(s.activeBrushName.textContent!==active[1]){s.activeBrushIcon.replaceChildren(icon(active[2]));s.activeBrushName.textContent=active[1];}
   if(ready){
    const stats=s.editor.stats(),diagonal=stats.sourceDiagonal;
+   s.maskSummary.textContent=stats.maskedVertices?`${stats.maskedVertices.toLocaleString()} protected vertices`:'No protected areas';
    if(diagonal>0)s.displacement.textContent=`${(100*stats.maxDisplacement/diagonal).toFixed(1)}% / ${(100*stats.displacementLimit/diagonal).toFixed(0)}% of model diagonal`;
    s.historyHint.textContent=stats.historyDropped?'Undo history is limited; the oldest strokes have been dropped.':'Undo: Ctrl/Cmd+Z · Redo: Ctrl/Cmd+Shift+Z';
   }
  }
- function chooseTool(s,tool){finishStroke(s);s.tool=tool;if(s.ring)s.ring.hidden=true;refresh(s);}
+ function chooseTool(s,tool){
+  finishStroke(s);s.tool=tool;s.strength.value=maskTool(tool)?s.maskStrength:s.shapeStrength;s.strength.oninput();
+  s.viewport.dataset.maskTool=String(maskTool(tool));if(s.ring)s.ring.hidden=true;refresh(s);
+ }
+ function comparison(s,reason,enabled){
+  if(!current(s)||!s.editor||s.pending)return;
+  if(enabled){finishStroke(s);s.compareReasons.add(reason);}else s.compareReasons.delete(reason);
+  const showing=s.compareReasons.size>0;if(showing===s.comparing)return;
+  s.comparing=showing;s.mesh.geometry=showing?s.originalGeometry:s.editGeometry;s.ring.hidden=true;
+  s.viewLabel.textContent=(showing?'Original · ':'')+(s.view==='clay'?'Clay':'Textured');refresh(s);
+ }
  function viewMode(s,mode){
   if(!s.mesh)return;
   s.mesh.material=mode==='clay'?s.clay:s.originalMaterial;s.view=mode;
@@ -117,7 +147,7 @@ export function createSculptWorkshop({api,startJob,onSaved}){
   s.ring.hidden=false;
  }
  function applyPoint(s,position){
-  if(!s.stroke||s.pending)return;
+  if(!s.stroke||s.pending||s.comparing)return;
   let hit,sample;
   if(s.tool==='grab'){
    const box=s.preview.canvas.getBoundingClientRect();
@@ -149,8 +179,9 @@ export function createSculptWorkshop({api,startJob,onSaved}){
   controls.mouseButtons.LEFT=THREE.MOUSE.ROTATE;controls.mouseButtons.RIGHT=THREE.MOUSE.ROTATE;
   canvas.tabIndex=0;canvas.setAttribute('aria-label','Sculpt preview. Orbit by default. With a brush selected, drag to sculpt; Alt and drag or right drag to orbit.');
   canvas.addEventListener('pointerdown',event=>{
-   if(!current(s)||s.pending||s.tool==='orbit'||event.button!==0||event.altKey||!event.isPrimary)return;
+   if(!current(s)||s.pending||s.comparing||s.tool==='orbit'||event.button!==0||event.altKey||!event.isPrimary)return;
    const hit=localHit(s,{x:event.clientX,y:event.clientY});if(!hit)return;
+   canvas.focus({preventScroll:true});
    event.preventDefault();event.stopImmediatePropagation();
    try{
     ui.notice.textContent='';
@@ -164,7 +195,7 @@ export function createSculptWorkshop({api,startJob,onSaved}){
    }catch(error){finishStroke(s,true);ui.notice.textContent=error.message||'Try a smaller brush radius.';}
   },{capture:true,signal});
   canvas.addEventListener('pointermove',event=>{
-   if(!current(s)||s.pending)return;
+   if(!current(s)||s.pending||s.comparing)return;
    if(s.tool==='orbit'||(!s.stroke&&(event.altKey||event.buttons&2))){s.ring.hidden=true;return;}
    const position={x:event.clientX,y:event.clientY};
    if(s.stroke){
@@ -184,20 +215,22 @@ export function createSculptWorkshop({api,startJob,onSaved}){
   },{signal});
   for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,event=>{if(s.stroke?.pointerId===event.pointerId)finishStroke(s,true);},{signal});
   canvas.addEventListener('pointerleave',()=>{if(!s.stroke)s.ring.hidden=true;},{signal});
-  window.addEventListener('blur',()=>finishStroke(s,true),{signal});
+  window.addEventListener('blur',()=>{s.compareReasons.clear();comparison(s,'blur',false);finishStroke(s,true);},{signal});
  }
 
  async function open(base){
   if(!base||base.state!=='done')return;
   if(session){if(!mayDiscard(session))return;const previous=session;session=null;release(previous);}
   const s=session={base,controller:new AbortController(),tool:'orbit',view:'clay',pending:false,
-   toolButtons:new Map(),viewButtons:[],ray:new THREE.Raycaster(),frame:0};
+   toolButtons:new Map(),viewButtons:[],ray:new THREE.Raycaster(),frame:0,
+   showMask:true,shapeStrength:20,maskStrength:100,comparing:false,compareReasons:new Set()};
   ui.body.replaceChildren();ui.foot.replaceChildren();ui.show();ui.notice.textContent='Checking this model…';
   const toolbar=el('div','sculpt-toolbar');toolbar.setAttribute('role','toolbar');toolbar.setAttribute('aria-label','Sculpt tools');
   const navigation=el('div','sculpt-tool-group sculpt-navigation'),brushes=el('div','sculpt-tool-group sculpt-brush-tools');
   navigation.setAttribute('role','group');navigation.setAttribute('aria-label','Navigation');
   brushes.setAttribute('role','group');brushes.setAttribute('aria-label','Sculpt brushes');
-  for(const[key,name,glyph,description]of tools){const control=button(name,glyph,'sculpt-tool',()=>chooseTool(s,key));control.dataset.tool=key;control.title=description;s.toolButtons.set(key,control);(key==='orbit'?navigation:brushes).append(control);}
+  const maskTools=el('div','sculpt-mask-tools');maskTools.setAttribute('role','group');maskTools.setAttribute('aria-label','Mask tools');
+  for(const[key,name,glyph,description]of tools){const control=button(name,glyph,'sculpt-tool',()=>chooseTool(s,key));control.dataset.tool=key;control.title=description;s.toolButtons.set(key,control);(maskTool(key)?maskTools:key==='orbit'?navigation:brushes).append(control);}
   toolbar.append(navigation,brushes);
   s.fit=button('Fit view','fit','sculpt-fit',()=>{finishStroke(s);s.preview?.frame();});toolbar.append(s.fit);
   const main=el('div','sculpt-main');s.viewport=el('div','sculpt-viewport');
@@ -212,16 +245,38 @@ export function createSculptWorkshop({api,startJob,onSaved}){
   s.strength=input('range',20,{min:1,max:100,step:1});s.strength.setAttribute('aria-label','Brush strength');
   for(const[name,control]of [['Radius',s.radius],['Strength',s.strength]]){
    const output=el('output'),wrap=field(name,control);wrap.append(output);
-   control.oninput=()=>{finishStroke(s);output.value=`${control.value}%`;control.setAttribute('aria-valuetext',output.value);s.ring.hidden=true;};control.oninput();panel.append(wrap);
+   control.oninput=()=>{finishStroke(s);output.value=`${control.value}%`;control.setAttribute('aria-valuetext',output.value);s.ring.hidden=true;
+    if(control===s.strength){if(maskTool(s.tool))s.maskStrength=Number(control.value);else s.shapeStrength=Number(control.value);}
+   };control.oninput();panel.append(wrap);
   }
-  s.toolHint=el('p','sculpt-hint');panel.append(s.toolHint,el('h3','sculpt-section-label','Surface view'));
+  s.toolHint=el('p','sculpt-hint');panel.append(s.toolHint);
+  const maskPanel=el('section','sculpt-mask-controls');maskPanel.setAttribute('aria-label','Protection mask');
+  maskPanel.append(el('h3','sculpt-section-label','Protection mask'),maskTools);
+  s.maskVisibility=button('Show mask','mask-paint','secondary sculpt-mask-visibility',()=>{s.showMask=!s.showMask;refresh(s);});
+  s.maskVisibility.setAttribute('aria-pressed','true');
+  s.clearMask=button('Clear','mask-clear','secondary',()=>{finishStroke(s);if(s.editor.clearMask())changed(s);});
+  s.invertMask=button('Invert','mask-invert','secondary',()=>{finishStroke(s);if(s.editor.invertMask())changed(s);});
+  const maskActions=el('div','sculpt-mask-actions');maskActions.append(s.clearMask,s.invertMask);
+  s.maskSummary=el('p','sculpt-mask-summary','No protected areas');s.maskSummary.setAttribute('role','status');
+  maskPanel.append(s.maskVisibility,maskActions,s.maskSummary,el('p','sculpt-hint','Blue areas resist shape brushes. The mask stays in this editing session.'));
+  panel.append(maskPanel,el('h3','sculpt-section-label','Surface view'));
   const views=el('div','sculpt-view-switch');views.setAttribute('role','group');views.setAttribute('aria-label','Surface view');
   for(const[mode,name,glyph]of [['clay','Clay','sphere'],['textured','Textured','palette']]){const control=button(name,glyph,'secondary',()=>viewMode(s,mode));control.dataset.view=mode;control.setAttribute('aria-pressed',String(mode===s.view));s.viewButtons.push(control);views.append(control);}panel.append(views);
+  s.compare=button('Hold to compare','compare','secondary sculpt-compare-button');s.compare.title='Hold to see the original shape (C)';s.compare.setAttribute('aria-pressed','false');
+  s.compare.addEventListener('pointerdown',event=>{
+   if(event.button!==0||s.compare.disabled)return;event.preventDefault();comparison(s,'pointer',true);s.compare.setPointerCapture(event.pointerId);
+  },{signal:s.controller.signal});
+  for(const name of ['pointerup','pointercancel','lostpointercapture'])s.compare.addEventListener(name,()=>comparison(s,'pointer',false),{signal:s.controller.signal});
+  s.compare.addEventListener('keydown',event=>{if(['Space','Enter'].includes(event.code)){event.preventDefault();if(!event.repeat)comparison(s,'button-key',true);}},{signal:s.controller.signal});
+  s.compare.addEventListener('keyup',event=>{if(['Space','Enter'].includes(event.code)){event.preventDefault();comparison(s,'button-key',false);}},{signal:s.controller.signal});
+  s.compare.addEventListener('blur',()=>comparison(s,'button-key',false),{signal:s.controller.signal});
+  panel.append(s.compare,el('p','sculpt-hint','Hold C or the compare button to inspect the original shape.'));
   panel.append(el('h3','sculpt-section-label','History'));
   const history=el('div','sculpt-history');
   s.undo=button('Undo','undo','secondary',()=>{finishStroke(s);if(s.editor.undo())changed(s);});
   s.redo=button('Redo','redo','secondary',()=>{finishStroke(s);if(s.editor.redo())changed(s);});history.append(s.undo,s.redo);
   s.reset=button('Reset sculpt','restore','secondary sculpt-reset',()=>{finishStroke(s);if(s.editor.reset())changed(s);});
+  s.reset.title='Return the entire shape to its original state and clear undo history. Keep the current mask.';
   s.historyHint=el('p','sculpt-hint');panel.append(history,s.reset,s.historyHint,el('h3','sculpt-section-label','Model'));
   const modelSummary=el('div','sculpt-model-summary');modelSummary.append(el('strong','sculpt-source-name',modelName(base)));
   s.count=el('p','sculpt-hint');s.limit=el('p','sculpt-hint');modelSummary.append(s.count);
@@ -235,7 +290,7 @@ export function createSculptWorkshop({api,startJob,onSaved}){
   s.save=button('Save sculpted copy','save','primary');
   ui.foot.append(el('small','sculpt-preservation','The original stays unchanged. Check silhouette and texture stretching on the saved copy.'),s.save);
   s.save.onclick=async()=>{
-   if(!s.editor||s.pending||!s.editor.dirty)return;
+   if(!s.editor||s.pending||s.comparing||!s.editor.dirty)return;
    finishStroke(s);s.pending=true;s.preview.controls.enabled=false;refresh(s);ui.notice.textContent='Saving sculpted copy…';
    try{
     const positions=s.editor.exportPositions();
@@ -254,13 +309,16 @@ export function createSculptWorkshop({api,startJob,onSaved}){
   };
   ui.element.addEventListener('keydown',event=>{
    if(!current(s)||!s.editor||s.pending||event.target.matches('input,select,textarea'))return;
+   if(event.code==='KeyC'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();if(!event.repeat)comparison(s,'key',true);return;}
+   if(s.comparing)return;
    if(!(event.ctrlKey||event.metaKey)||!['z','y'].includes(event.key.toLowerCase()))return;
    event.preventDefault();finishStroke(s);
    const redo=event.key.toLowerCase()==='y'||event.shiftKey;
    if(redo?s.editor.redo():s.editor.undo())changed(s);
   },{signal:s.controller.signal});
+  window.addEventListener('keyup',event=>{if(event.code==='KeyC')comparison(s,'key',false);},{signal:s.controller.signal});
   window.addEventListener('beforeunload',event=>{
-   if(current(s)&&(s.pending||s.editor?.dirty)){event.preventDefault();event.returnValue='';}
+   if(current(s)&&(s.pending||s.editor?.hasUnsavedSessionChanges)){event.preventDefault();event.returnValue='';}
   },{signal:s.controller.signal});
   refresh(s);
   try{
@@ -288,7 +346,9 @@ export function createSculptWorkshop({api,startJob,onSaved}){
     historyBytes:33554432,historyStrokes:32,maxBrushVertices:50000,maxDisplacement:support.max_displacement},
     {signal:s.controller.signal});
    if(!current(s)){s.editor.dispose();return;}
-   const geometry=source.clone();geometry.setAttribute('position',new THREE.BufferAttribute(s.editor.positions(),3));s.mesh.geometry=geometry;source.dispose();
+   const geometry=source.clone();s.originalGeometry=source;s.editGeometry=geometry;
+   geometry.setAttribute('position',new THREE.BufferAttribute(s.editor.positions(),3));s.mesh.geometry=geometry;
+   geometry.setAttribute('sculptMask',new THREE.BufferAttribute(s.editor.mask(),1).setUsage(THREE.DynamicDrawUsage));
    geometry.getAttribute('position').setUsage(THREE.DynamicDrawUsage);
    geometry.setAttribute('normal',new THREE.BufferAttribute(s.editor.normals(),3).setUsage(THREE.DynamicDrawUsage));
    // Conservative bounds cover every permitted edit. Exact bounds are rebuilt
@@ -308,6 +368,13 @@ export function createSculptWorkshop({api,startJob,onSaved}){
    }
    if(!current(s)){s.picking.dispose();return;}
    s.originalMaterial=s.mesh.material;s.clay=new THREE.MeshStandardMaterial({color:0x8e999c,roughness:.78,metalness:.03});viewMode(s,'clay');
+   s.maskMaterial=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:THREE.DoubleSide,
+    uniforms:{maskColor:{value:new THREE.Color(0x5ca7ff)}},
+    vertexShader:'attribute float sculptMask; varying float protection; void main(){protection=sculptMask;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+    fragmentShader:'uniform vec3 maskColor; varying float protection; void main(){if(protection<0.005)discard;gl_FragColor=vec4(maskColor,protection*0.58);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
+   });
+   s.maskOverlay=new THREE.Mesh(geometry,s.maskMaterial);s.maskOverlay.renderOrder=2;s.mesh.add(s.maskOverlay);
    s.loading.hidden=true;wirePreview(s);refresh(s);ui.notice.textContent='';
   }catch(error){if(current(s)&&error.name!=='AbortError'){s.loading.hidden=false;s.loading.textContent=error.message||'The sculpt preview could not be opened.';ui.notice.textContent=s.loading.textContent;}}
  }

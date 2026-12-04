@@ -4,7 +4,8 @@ export const SCULPT_MAX_VERTICES = 2200000;
 export const SCULPT_MAX_TRIANGLES = 2200000;
 const MAX_GRID_CELLS = 32768;
 const BUILD_CHUNK = 16384;
-const TOOLS = new Set(['smooth', 'grab', 'inflate', 'deflate']);
+const TOOLS = new Set(['smooth', 'grab', 'inflate', 'deflate', 'mask', 'erase', 'restore']);
+const MASK_TOOLS = new Set(['mask', 'erase']);
 
 function integer(value, low, high, label) {
   if (!Number.isInteger(value) || value < low || value > high) throw new RangeError(`${label} is outside the supported range.`);
@@ -290,6 +291,9 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
 
   const dirtyFlags = new Uint8Array(groupCount);
   const snapshot = new Float32Array(groupCount * 3), stamps = new Uint32Array(groupCount), captured = new Uint32Array(groupCount);
+  const maskValues = new Float32Array(groupCount), maskBuffer = new Float32Array(vertexCount), maskSnapshot = new Float32Array(groupCount);
+  const changedMaskVertices = new Uint32Array(vertexCount);
+  let maskedGroups = 0, maskedVertices = 0, changedMaskVertexCount = 0;
   let dirtyCount = 0, serial = 0, captureCount = 0, stroke = null, disposed = false;
   let undo = [], redo = [], historyUsed = 0, historyDropped = false, lastQueryVisited = 0, gridFallbacks = 0;
   const displacement = new Float64Array(groupCount), displacementHeap = new Uint32Array(groupCount);
@@ -308,7 +312,7 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
   const meaningfulArea = sourceDiagonal ** 2 * 1e-12;
   function alive() { if (disposed) throw new Error('This Sculpt geometry has been disposed.'); }
   function beginMutation() {
-    changedFaceCount = 0; changedVertexCount = 0;
+    changedFaceCount = 0; changedVertexCount = 0; changedMaskVertexCount = 0;
     mutationSerial = (mutationSerial + 1) >>> 0;
     if (!mutationSerial) { faceStamps.fill(0); mutationSerial = 1; }
   }
@@ -416,7 +420,9 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
     const volume = first.reduce((size, value, axis) => size * (last[axis] - value + 1), 1);
     function consider(group) {
       lastQueryVisited++;
-      if (config.protectBoundary && boundary[group] || faceOffsets[group] === faceOffsets[group + 1]) return;
+      const paintingMask = MASK_TOOLS.has(config.tool);
+      if ((!paintingMask && config.protectBoundary && boundary[group]) || faceOffsets[group] === faceOffsets[group + 1]) return;
+      if (!paintingMask && maskValues[group] === 1) return;
       const offset = group * 3;
       const distance = Math.hypot(points[offset] - point[0], points[offset + 1] - point[1], points[offset + 2] - point[2]);
       if (distance >= config.radius) return;
@@ -513,27 +519,85 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
     }
     place(group);
   }
-  function remember(group) {
+  function setMask(group, value) {
+    value = Math.fround(Math.max(0, Math.min(1, value)));
+    const previous = maskValues[group]; if (previous === value) return;
+    if (!previous && value) { maskedGroups++; maskedVertices += sizes[group]; }
+    if (previous && !value) { maskedGroups--; maskedVertices -= sizes[group]; }
+    maskValues[group] = value;
+    for (let vertex = heads[group]; vertex !== -1; vertex = next[vertex]) {
+      maskBuffer[vertex] = value; changedMaskVertices[changedMaskVertexCount++] = vertex;
+    }
+  }
+  function remember(group, mask = false) {
     if (stamps[group] === serial) return;
     stamps[group] = serial; captured[captureCount++] = group;
-    snapshot.set(points.subarray(group * 3, group * 3 + 3), group * 3);
+    if (mask) maskSnapshot[group] = maskValues[group];
+    else snapshot.set(points.subarray(group * 3, group * 3 + 3), group * 3);
   }
   function clearHistory() { undo = []; redo = []; historyUsed = 0; }
   function restore(entry, which) {
-    for (let index = 0; index < entry.ids.length; index++) setPoint(entry.ids[index], entry[which].subarray(index * 3, index * 3 + 3));
+    for (let index = 0; index < entry.ids.length; index++) {
+      if (entry.kind === 'mask') setMask(entry.ids[index], entry[which][index]);
+      else setPoint(entry.ids[index], entry[which].subarray(index * 3, index * 3 + 3));
+    }
+  }
+  function beginCapture() {
+    serial = (serial + 1) >>> 0; if (!serial) { stamps.fill(0); serial = 1; }
+    captureCount = 0;
+  }
+  function finishActiveStroke() {
+    alive(); if (!stroke) return false;
+    const paintingMask = MASK_TOOLS.has(stroke.tool); stroke = null;
+    const changed = [];
+    for (let index = 0; index < captureCount; index++) {
+      const group = captured[index], offset = group * 3;
+      if (paintingMask ? maskValues[group] !== maskSnapshot[group]
+        : [0, 1, 2].some(axis => points[offset + axis] !== snapshot[offset + axis])) changed.push(group);
+    }
+    if (!changed.length) return false;
+    for (const entry of redo) historyUsed -= entry.bytes; redo = [];
+    const width = paintingMask ? 1 : 3, bytes = changed.length * (4 + width * 8);
+    if (!historyStrokes || bytes > historyBytes) { clearHistory(); historyDropped = true; return true; }
+    const entry = {kind: paintingMask ? 'mask' : 'shape', ids: Uint32Array.from(changed),
+      before: new Float32Array(changed.length * width), after: new Float32Array(changed.length * width), bytes};
+    changed.forEach((group, index) => {
+      if (paintingMask) { entry.before[index] = maskSnapshot[group]; entry.after[index] = maskValues[group]; }
+      else { entry.before.set(snapshot.subarray(group * 3, group * 3 + 3), index * 3); entry.after.set(points.subarray(group * 3, group * 3 + 3), index * 3); }
+    });
+    while (undo.length && (undo.length >= historyStrokes || historyUsed + entry.bytes > historyBytes)) historyUsed -= undo.shift().bytes;
+    undo.push(entry); historyUsed += entry.bytes; return true;
+  }
+  function changeWholeMask(invert) {
+    alive(); if (stroke) throw new Error('Finish or cancel the current stroke first.');
+    if (!invert && !maskedGroups) return false;
+    beginCapture(); stroke = {tool: 'mask'}; beginMutation();
+    for (let group = 0; group < groupCount; group++) {
+      const value = invert ? Math.fround(1 - maskValues[group]) : 0;
+      if (value !== maskValues[group]) { remember(group, true); setMask(group, value); }
+    }
+    return finishActiveStroke();
   }
 
   return {
     positions() { alive(); return positions; },
     exportPositions() { alive(); return positions.slice(); },
+    // Copies are intentional: typed-array views cannot be made readonly, and
+    // comparison code must never gain write access to the private source.
+    originalPositions() { alive(); return original.slice(); },
+    originalNormals() { alive(); return originalNormals ? originalNormals.slice() : null; },
     normals() { alive(); return normalBuffer; },
+    mask() { alive(); return maskBuffer; },
+    maskUpdatedVertices() { alive(); return changedMaskVertices.subarray(0, changedMaskVertexCount); },
+    clearMask() { return changeWholeMask(false); },
+    invertMask() { return changeWholeMask(true); },
     updatedFaces() { alive(); return changedFaces.subarray(0, changedFaceCount); },
     updatedVertices() { alive(); return changedVertices.subarray(0, changedVertexCount); },
     updatedNormalVertices() { alive(); return changedNormalVertices.subarray(0, normalVertexCount); },
     computeNormals,
     beginStroke({tool, point, viewDirection, radius, strength = .35, protectBoundary = true, frontFacesOnly = true} = {}) {
       alive(); if (stroke) throw new Error('Finish or cancel the current stroke first.');
-      if (!TOOLS.has(tool)) throw new RangeError('Choose Smooth, Grab, Inflate or Deflate.');
+      if (!TOOLS.has(tool)) throw new RangeError('Choose Smooth, Grab, Inflate, Deflate, Restore, Mask or Erase.');
       if (!Number.isFinite(radius) || radius <= 0 || radius > sourceDiagonal * 2) throw new RangeError('Brush radius must be positive and no larger than twice the source diagonal.');
       if (!Number.isFinite(strength) || strength < 0 || strength > 1) throw new RangeError('Brush strength must be between zero and one.');
       if (typeof protectBoundary !== 'boolean' || typeof frontFacesOnly !== 'boolean') throw new TypeError('Brush protections must be on or off.');
@@ -545,19 +609,30 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
         config.start = new Float32Array(config.selection.ids.length * 3);
         config.selection.ids.forEach((group, index) => config.start.set(points.subarray(group * 3, group * 3 + 3), index * 3));
       }
-      serial = (serial + 1) >>> 0; if (!serial) { stamps.fill(0); serial = 1; }
-      captureCount = 0; stroke = config;
+      beginCapture(); stroke = config;
     },
     stroke({point, viewDirection, displacement = [0, 0, 0]} = {}) {
       alive(); if (!stroke) throw new Error('Begin a stroke before applying a brush.');
       const config = stroke, hit = point === undefined ? config.point : vector(point, 'Brush point');
       const view = viewDirection === undefined ? config.view : direction(viewDirection);
       const movement = config.tool === 'grab' ? vector(displacement, 'Grab displacement') : null;
-      if (!config.strength) return {changed: false, affectedVertices: 0, clampedVertices: 0};
+      if (!config.strength) return {changed: false, affectedVertices: 0, clampedVertices: 0, positionsChanged: false, maskChanged: false};
       const selection = config.tool === 'grab' ? config.selection : select(hit, view, config);
+      if (MASK_TOOLS.has(config.tool)) {
+        const changes = []; let affected = 0;
+        selection.ids.forEach((group, index) => {
+          const amount = config.strength * selection.weights[index] * (config.tool === 'erase' ? -1 : 1);
+          const value = Math.fround(Math.max(0, Math.min(1, maskValues[group] + amount)));
+          if (value !== maskValues[group]) changes.push([group, value]);
+        });
+        beginMutation(); lastSurfaceScale = 1;
+        for (const [group, value] of changes) { remember(group, true); setMask(group, value); affected += sizes[group]; }
+        return {changed: changes.length > 0, affectedVertices: affected, clampedVertices: 0,
+          positionsChanged: false, maskChanged: changes.length > 0, surfaceScale: 1, surfaceLimitedVertices: 0};
+      }
       const changes = []; let affectedVertices = 0, clampedVertices = 0;
       selection.ids.forEach((group, index) => {
-        const offset = group * 3, weight = selection.weights[index];
+        const offset = group * 3, weight = selection.weights[index] * (1 - maskValues[group]);
         let candidate;
         if (config.tool === 'grab') candidate = movement.map((value, axis) => config.start[index * 3 + axis] + value * config.strength * weight);
         else if (config.tool === 'smooth') {
@@ -568,6 +643,8 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
             for (let axis = 0; axis < 3; axis++) average[axis] += points[neighbor + axis] / count;
           }
           candidate = average.map((value, axis) => points[offset + axis] + (value - points[offset + axis]) * .5 * config.strength * weight);
+        } else if (config.tool === 'restore') {
+          candidate = [0, 1, 2].map(axis => points[offset + axis] + (rest[offset + axis] - points[offset + axis]) * config.strength * weight);
         } else {
           const n = normal(group), amount = config.radius * .1 * config.strength * weight * (config.tool === 'deflate' ? -1 : 1);
           candidate = n.map((value, axis) => points[offset + axis] + value * amount);
@@ -614,7 +691,7 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
       if (protectedGroups.size) surfaceLimitedDabs++;
       if (changes.length && !validSurface(proposed)) {
         lastSurfaceScale = 0; beginMutation();
-        return {changed: false, affectedVertices: 0, clampedVertices, surfaceScale: 0, surfaceLimitedVertices};
+        return {changed: false, affectedVertices: 0, clampedVertices, surfaceScale: 0, surfaceLimitedVertices, positionsChanged: false, maskChanged: false};
       }
       let changed = 0; affectedVertices = 0;
       for (const [group, values] of proposed) {
@@ -623,30 +700,19 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
         remember(group); setPoint(group, values); changed++; affectedVertices += sizes[group];
       }
       if (!changed) beginMutation();
-      return {changed: changed > 0, affectedVertices, clampedVertices, surfaceScale: lastSurfaceScale, surfaceLimitedVertices};
+      return {changed: changed > 0, affectedVertices, clampedVertices, surfaceScale: lastSurfaceScale, surfaceLimitedVertices,
+        positionsChanged: changed > 0, maskChanged: false};
     },
-    endStroke() {
-      alive(); if (!stroke) return false;
-      stroke = null;
-      const changed = [];
-      for (let index = 0; index < captureCount; index++) {
-        const group = captured[index], offset = group * 3;
-        if ([0, 1, 2].some(axis => points[offset + axis] !== snapshot[offset + axis])) changed.push(group);
-      }
-      if (!changed.length) return false;
-      for (const entry of redo) historyUsed -= entry.bytes; redo = [];
-      const bytes = changed.length * 28;
-      if (!historyStrokes || bytes > historyBytes) { clearHistory(); historyDropped = true; return true; }
-      const entry = {ids: Uint32Array.from(changed), before: new Float32Array(changed.length * 3), after: new Float32Array(changed.length * 3), bytes};
-      changed.forEach((group, index) => { entry.before.set(snapshot.subarray(group * 3, group * 3 + 3), index * 3); entry.after.set(points.subarray(group * 3, group * 3 + 3), index * 3); });
-      while (undo.length && (undo.length >= historyStrokes || historyUsed + entry.bytes > historyBytes)) historyUsed -= undo.shift().bytes;
-      undo.push(entry); historyUsed += entry.bytes; return true;
-    },
+    endStroke: finishActiveStroke,
     cancelStroke() {
       alive(); if (!stroke) return false;
       beginMutation();
-      const changed = captureCount > 0;
-      for (let index = 0; index < captureCount; index++) { const group = captured[index]; setPoint(group, snapshot.subarray(group * 3, group * 3 + 3)); }
+      const changed = captureCount > 0, paintingMask = MASK_TOOLS.has(stroke.tool);
+      for (let index = 0; index < captureCount; index++) {
+        const group = captured[index];
+        if (paintingMask) setMask(group, maskSnapshot[group]);
+        else setPoint(group, snapshot.subarray(group * 3, group * 3 + 3));
+      }
       stroke = null; captureCount = 0; return changed;
     },
     undo() {
@@ -660,7 +726,8 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
       const entry = redo.pop(); restore(entry, 'after'); undo.push(entry); return true;
     },
     reset() {
-      alive(); const changed = dirtyCount > 0;
+      alive(); if (stroke && MASK_TOOLS.has(stroke.tool)) throw new Error('Finish or cancel the current stroke first.');
+      const changed = dirtyCount > 0;
       stroke = null; captureCount = 0; beginMutation();
       while (heapCount) { const group = displacementHeap[0]; setPoint(group, rest.subarray(group * 3, group * 3 + 3)); }
       clearHistory(); historyDropped = false; return changed;
@@ -668,13 +735,16 @@ function* buildSculptGeometry({positions: input, indices: sourceIndices, normals
     get canUndo() { return !disposed && !stroke && undo.length > 0; },
     get canRedo() { return !disposed && !stroke && redo.length > 0; },
     get dirty() { return !disposed && dirtyCount > 0; },
+    get hasMask() { return !disposed && maskedGroups > 0; },
+    get hasUnsavedSessionChanges() { return !disposed && (dirtyCount > 0 || maskedGroups > 0); },
     stats() {
       alive(); const max = heapCount ? displacement[displacementHeap[0]] : 0;
       return {vertexCount, triangleCount, groupCount, normalGroupCount, sourceDiagonal, maxDisplacement: max, displacementLimit,
         undoCount: undo.length, redoCount: redo.length, historyBytes: historyUsed, historyLimit: historyBytes, historyDropped,
         gridCells: grid.size, lastQueryVisited, gridFallbacks, maximumGridQueryCells: MAX_GRID_CELLS, maxBrushVertices,
         normalFacesUpdated, normalGroupsUpdated, normalVerticesUpdated: normalVertexCount, changedFaces: changedFaceCount,
-        changedVertices: changedVertexCount, groupHashFallbacks, edgeHashFallbacks, lastSurfaceScale, surfaceLimitedDabs};
+        changedVertices: changedVertexCount, groupHashFallbacks, edgeHashFallbacks, lastSurfaceScale, surfaceLimitedDabs,
+        maskedGroups, maskedVertices, maskVerticesUpdated: changedMaskVertexCount};
     },
     dispose() { if (!disposed) { disposed = true; stroke = null; clearHistory(); grid.clear(); keys.fill(undefined); } },
   };

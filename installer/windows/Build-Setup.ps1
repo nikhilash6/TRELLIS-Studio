@@ -94,7 +94,7 @@ $taskRequired+=@('collection_preview.py','collection_preview_renderer.py','web/c
     'web/collection-preview-capture.js','web/collection-preview-render.js')
 $taskRequired+=@('orientation_copy.py')
 $taskRequired+=@('sculpt_api.py','sculpt_geometry.py','web/sculpt-workshop.js','web/sculpt-geometry.js',
-    'web/sculpt-workshop.css','web/sculpt-raycast.js','web/sculpt-tangents.js','web/sculpt-upload.js','docs/SCULPT_WORKSHOP.md')
+    'web/sculpt-workshop.css','web/sculpt-raycast.js','web/sculpt-tangents.js','web/sculpt-upload.js','docs/SCULPT_WORKSHOP.md','docs/SCULPT_REPAIR_PLAN.md')
 $taskRequired+=@('figure_master_repair.py','ultratex_runtime.py','ultratex_worker.py','web/texture-methods.js',
     'installer/install_ultratex.py','installer/ultratex-manifest.json','installer/requirements-ultratex-comfy.txt',
     'installer/requirements-ultratex-gguf.txt','licenses/FLUX.2-klein-base-9B-LICENSE.md','docs/ULTRATEX.md')
