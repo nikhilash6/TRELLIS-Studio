@@ -217,6 +217,8 @@
 !/web/presentation-studio.js
 !/web/print-copy.js
 !/web/profiles.js
+!/web/create-guide.js
+!/tests/create_guide.mjs
 !/web/queue-studio.js
 !/web/studio-panels.css
 !/web/studio-tools.css

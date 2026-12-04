@@ -1,5 +1,9 @@
 # Standalone generation profiles
 
+In **Create**, the optional **Start with a goal** panel suggests an existing built-in profile for a game asset, a detailed model or a character to animate. Selecting a goal previews the suggestion; **Use profile** explicitly applies it to the current form. Saved profiles, history and the startup profile keep their existing controls. The selected recipe's observed times remain in **Generation Settings**, and **Advanced settings & current graph** opens its usual editor. A character still needs a reviewed mesh and a separate rigging step in **Animate**.
+
+**Improve an existing model** opens the same import dialog as the collection, or takes you to models already in your collection. Component readiness and missing-component explanations come from Studio's current catalogue. Native UltraTex recipes link to the existing component notices and distinguish the separate **UltraTex · 2K (local preview)** compatibility option.
+
 Select **High Detail** or **Game Asset** in **Create → Generation profile**. Both profiles organise **Advanced Settings** into Reference, Geometry, Mesh finishing and Texturing. Each stage has its own settings and contextual help. **Reset workflow settings** restores the tested recipe. The batch and retry editors use the same groups.
 
 Create opens with **High Detail** when its local geometry runtime is ready, with **High Detail (Props)** as the fallback. **Use at startup** saves a browser-specific choice.
