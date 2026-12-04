@@ -6,7 +6,7 @@ import shutil
 
 from PIL import Image,ImageOps
 from generation_view_projection import digest
-from glb_data import accessor,read
+from glb_data import accessor,read,static_placement
 
 OPERATION='reference_retexture'
 MAX_REFERENCE_PIXELS=16_777_216
@@ -31,7 +31,9 @@ def inspect(source):
                 or faces.dtype.kind not in 'iu' or not faces.size or faces.size%3 or faces.max()>=len(positions)
                 or faces.min()<0 or np.ptp(positions,axis=0).max()<=0):
             raise ValueError('Use finite indexed triangles and UV0 coordinates inside one texture tile.')
-        return {**support,'output_atlas':[2048,2048],'geometry_preserved':True,'uv_preserved':True}
+        placement=static_placement(document,allow_identity=True)
+        height=round(float(np.ptp(positions[:,1])*(placement[0] if placement else 1)),6)
+        return {**support,'output_atlas':[2048,2048],'geometry_preserved':True,'uv_preserved':True,'height_m':height}
     except (OSError,ValueError,TypeError,KeyError,IndexError) as error:
         return dict(supported=False,reason=str(error) or 'This model has no usable UV0 surface.')
 

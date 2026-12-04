@@ -14,11 +14,15 @@ export function createReferenceRetexture({api,getRecords,startJob,compare}){
  function variants(s){
   if(!current(s))return;
   s.variants.replaceChildren(el('h3','','Texture copies'));
+  if(s.parent){
+   const previous=button('Compare this model with its parent','compare','secondary',()=>{ui.close();compare.open(s.parent,s.base);});
+   previous.disabled=s.parent.state!=='done';s.variants.append(previous);
+  }
   const copies=getRecords().filter(job=>job.settings?.source_kind==='reference_retexture'&&job.settings.parent_id===s.base.id)
    .sort((a,b)=>(b.settings.created||0)-(a.settings.created||0));
   for(const copy of copies){
    const row=el('div','retexture-copy');row.append(el('span','',label(copy)),el('small','',copy.stage||copy.state));
-   const compareButton=button('Compare with original','compare','secondary',()=>{ui.close();compare.open(s.base,copy);});
+   const compareButton=button('Compare with base model','compare','secondary',()=>{ui.close();compare.open(s.base,copy);});
    compareButton.disabled=copy.state!=='done'||copy.media?.available===false;row.append(compareButton);s.variants.append(row);
   }
   if(!copies.length)s.variants.append(el('p','hint','Completed copies appear here for comparison with the original.'));
@@ -53,10 +57,11 @@ export function createReferenceRetexture({api,getRecords,startJob,compare}){
  async function open(selected){
   if(!selected||selected.state!=='done')return;
   if(session)release(session);
-  const base=selected.settings?.source_kind==='reference_retexture'?(getRecords().find(job=>job.id===selected.settings.parent_id)||selected):selected;
-  const s=session={base,controller:new AbortController(),crop:[0,0,1,1],fields:[],imageRequest:0};
+  const base=selected;
+  const parent=selected.settings?.source_kind==='reference_retexture'?getRecords().find(job=>job.id===selected.settings.parent_id):null;
+  const s=session={base,parent,controller:new AbortController(),crop:[0,0,1,1],fields:[],imageRequest:0};
   ui.show();ui.body.replaceChildren();ui.foot.replaceChildren();ui.notice.textContent='Checking this model…';
-  s.variants=el('section','retexture-copies');ui.body.append(el('strong','',label(base)),s.variants);variants(s);
+  s.variants=el('section','retexture-copies');ui.body.append(el('strong','',`Base model: ${label(base)}`),s.variants);variants(s);
   try{
    s.support=await api(endpoint(base.id),{signal:s.controller.signal});if(!current(s))return;
    const support=s.support;

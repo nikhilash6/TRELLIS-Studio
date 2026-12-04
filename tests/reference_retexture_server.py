@@ -54,6 +54,7 @@ def check_copy(folder,parent,original):
     assert (folder/'source.glb').read_bytes()==original['model.glb']
     settings=read(folder/'settings.json');assert settings['asset_type']=='imported' and settings['source_kind']==OPERATION
     assert settings['parent_id']==parent.name and settings['texture_size']==2048
+    assert settings['height_m']==2.25
     for name in ('workflow_id','workflow_input','engine','view_mode','views','workflow_options','reference_edits',
                  'keep_finishing_source','finish_source_id','seed'):
         assert name not in settings,(name,settings)
@@ -130,6 +131,11 @@ def run():
             state.runtime.set_paused(True)
             assert verify_geometry(parent/'model.glb',child/'model.glb')
             assert read(child/'result.json')[OPERATION]['geometry_uv_equal']
+            chained=call(base,'POST',f'/api/v1/models/{child.name}/retexture',202,alice,json=recipe).json()
+            grandchild=workspace.outputs/chained['id']
+            assert read(grandchild/'settings.json')['parent_id']==child.name
+            assert (grandchild/'source.glb').read_bytes()==(child/'model.glb').read_bytes()
+            call(base,'POST',f'/api/v1/jobs/{grandchild.name}/cancel',client=alice)
             assert store.get_user(users['alice']['id'])['credits']==0 and not store.user_ledger(users['alice']['id'])
             for name,value in original.items():assert (parent/name).read_bytes()==value
         # Same JSON route and queued worker dispatch in an independent Desktop workspace.

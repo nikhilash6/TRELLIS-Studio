@@ -553,7 +553,8 @@ Send this to `POST /models/{id}/retexture`. The optional crop is normalized
 References accept PNG/JPEG/WebP, at most 25 MB and 16 megapixels, with at least
 16 pixels per cropped dimension. The job retains its original uploaded reference
 and a separate cropped `input.png`; it does not reuse the parent's old view images
-or geometry recipe. The parent stays unchanged and remains linked in History.
+or geometry recipe. The selected model is the base, including an already retextured
+copy. Its parent stays unchanged and remains linked in History.
 
 Poll the returned `status_url`. Successful output verifies the source positions,
 normals, indices, UV bytes and scene placement, then publishes a separate GLB with

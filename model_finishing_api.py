@@ -132,7 +132,7 @@ def install(router, app, upload):
 
     async def prepare_copy(folder, record, source, operation, *, options=None, projections=(), generation_views=None,
                            generation_cutout=None, multiview_reference=None, texture_method='multiview', native_ultratex=False,
-                           new_reference=None, reference_crop=None):
+                           new_reference=None, reference_crop=None, source_height=None):
         target = app['OUTPUT'] / uuid.uuid4().hex
         label = 'UltraTex 2K' if operation == MULTIVIEW_OPERATION and texture_method == 'ultratex' else OPERATION_LABELS[operation]
         settings = {
@@ -146,7 +146,8 @@ def install(router, app, upload):
             # The old geometry recipe belongs to the parent. This image starts
             # a new material lineage and must not inherit its generation views.
             settings=dict(name=record['settings']['name'],parent_id=folder.name,source_kind=operation,
-                          asset_type='imported',created=time.time(),texture_method='ultratex',texture_size=2048)
+                          asset_type='imported',created=time.time(),texture_method='ultratex',texture_size=2048,
+                          height_m=source_height)
         for key in ('finish_source_id', 'keep_finishing_source', 'bake_normals',
                     'normal_source', 'normal_source_id', 'normal_source_model_sha256',
                     'normal_source_normalization', 'repair_surface', 'hd_reconstruction', 'wtivo_reconstruction',
@@ -169,6 +170,7 @@ def install(router, app, upload):
         if operation == RETEXTURE_OPERATION:
             request['result']={key:value for key,value in request['result'].items()
                                if key in ('triangles','vertices','height_m','dimensions_m')}
+            request['result']['height_m']=source_height
             request['texture_method']='ultratex'
         if operation == MULTIVIEW_OPERATION:
             request['texture_method'] = texture_method
@@ -283,7 +285,8 @@ def install(router, app, upload):
             reference=existing_file(reference.parent,reference.name)
             if reference is None:raise HTTPException(400,'Choose an available reference image first.')
             return await prepare_copy(folder,record,source,RETEXTURE_OPERATION,new_reference=reference,
-                                      reference_crop=recipe.crop,texture_method='ultratex',native_ultratex=True)
+                                      reference_crop=recipe.crop,source_height=support['height_m'],
+                                      texture_method='ultratex',native_ultratex=True)
 
     @router.get('/models/{identifier}/texture-projection', tags=['Models'],
                 summary='Check support for texture projection on a static model')
