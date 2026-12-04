@@ -74,7 +74,7 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
-          names = {'fastapi','starlette','anyio','uvicorn','python-multipart','requests','certifi','charset-normalizer','idna','urllib3','click','h11','annotated-doc'}
+          names = {'fastapi','starlette','anyio','uvicorn','python-multipart','requests','certifi','charset-normalizer','idna','urllib3','click','h11','annotated-doc','opentelemetry-api'}
           pins = [line for line in Path('requirements-windows.txt').read_text().splitlines() if line.split('==')[0] in names]
           assert {line.split('==')[0] for line in pins} == names
           Path('/tmp/trellis-sculpt-http.txt').write_text('\n'.join(pins)+'\n')
