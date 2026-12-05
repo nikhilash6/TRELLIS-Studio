@@ -5,6 +5,8 @@ protection masks, restoration and comparison with the original. This release
 also improves the Create and retexturing controls and makes Collection previews
 recover more reliably after Windows restarts and transient image failures.
 
+![Sculpt workshop with local brushes, a protection mask and original comparison controls](screenshots/sculpt-workshop-3.19.0.png)
+
 ## Shape a separate copy
 
 - Open a completed model and choose **Prepare → Sculpt workshop**. Use **Smooth**,
