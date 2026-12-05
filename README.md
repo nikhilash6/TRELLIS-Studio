@@ -11,7 +11,7 @@
 
 Generate textured characters, props and architecture. Refine materials and geometry, rig humanoids and creatures, then export to Blender, Unity or Unreal Engine. TRELLIS Studio is an independent community application built around **Microsoft TRELLIS.2** and **UniRig**. The Studio code is [MIT licensed](LICENSE).
 
-> **New in 3.18.0.** Start with a goal in Create, recover eligible High Detail jobs from UV or material checkpoints, and reuse embedded clips on the same rest skeleton. Retexture compatible static GLBs from a new image and explore experimental Game Asset Pixal3D multi-view after local qualification. [Full release notes](docs/RELEASE_3.18.0.md)
+> **New in 3.19.0.** Refine compatible static models in the Sculpt workshop, save a separate copy, protect areas with a mask, restore local shapes and compare with the original. Includes HD sculpting, clearer creation and retexturing controls, and more reliable textured/clay collection previews. [Full release notes](docs/RELEASE_3.19.0.md)
 
 ## Get started
 
