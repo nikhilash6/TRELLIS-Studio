@@ -27,7 +27,9 @@ $taskRoots=@('web','installer','runtime','licenses','animations','unity','UniRig
 $taskRootFiles=@('LICENSE','README.md','INSTALLATION.md','SECURITY.md','THIRD_PARTY_NOTICES.md','package.json','package-lock.json')
 $taskDocFiles=@('docs/API.md','docs/MCP.md','docs/DEPENDENCIES.json','docs/WINDOWS_SETUP.md','docs/SERVER.md',
     'docs/MOTION_GENERATION.md','docs/WTIVO.md','docs/HI3D.md','docs/ULTRATEX.md','docs/NATIVE_PROFILES.md',
-    'docs/FACE_REFINEMENT.md',('docs/RELEASE_'+$taskPackage.version+'.md'))
+    'docs/FACE_REFINEMENT.md','docs/SCULPT_WORKSHOP.md','docs/SCULPT_REPAIR_PLAN.md',
+    'docs/screenshots/sculpt-workshop-3.19.0.png',
+    ('docs/RELEASE_'+$taskPackage.version+'.md'))
 $taskFiles=@(git -C $taskRoot -c core.quotePath=false ls-files --cached --others --exclude-standard)
 if ($LASTEXITCODE -ne 0) { throw 'Could not read the TRELLIS Studio public source allowlist.' }
 $taskFiles=@($taskFiles | Sort-Object -Unique | Where-Object {
