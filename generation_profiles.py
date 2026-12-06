@@ -101,7 +101,7 @@ def builtin_profiles():
     # remain per generation, and the original High Detail/startup recipes stay intact.
     options = workflow_settings('high_detail_native', {
         '12': {'background_model': 'birefnet'},
-        '25': {'texture_method': 'ultratex', 'ultratex_size': 4096},
+        '25': {'texture_method': 'ultratex', 'ultratex_size': 4096, 'face_reference': True},
     })
     for stage in options.values():
         stage.pop('seed', None)
@@ -109,8 +109,9 @@ def builtin_profiles():
                          settings=dict(preset='high_detail_native', resolution=1024, triangles=2_000_000,
                                        texture_size=4096, remove_bg=True, advanced={}, texture_method='ultratex',
                                        multiview_texture_refinement=False, workflow_options=options),
-                         description='Character recipe with BiRefNet CPU background removal and UltraTex 4K materials. '
-                                     'Keeps the High Detail geometry stages; review faces, fine geometry and materials.',
+                         description='Character recipe with BiRefNet CPU background removal, UltraTex 4K materials '
+                                     'and guarded reference facial colors. Source lighting may be retained; '
+                                     'unclear or nonfrontal faces keep their generated materials. Review fine geometry and materials.',
                          workflow=workflow_descriptor('high_detail_native')))
     # This preset shares High Detail's finishing recipe and worker; only its
     # initial geometry and reference mode differ from the original profile.

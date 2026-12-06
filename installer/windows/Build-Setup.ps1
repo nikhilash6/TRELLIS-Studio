@@ -74,6 +74,7 @@ $taskRequired+=@('multiview_texture_runtime.py','multiview_texture_views.py','mu
 $taskRequired+=@('web/material-preview.js','web/profile-history.js','web/face-lineage.js','web/workflow-timings.js','generation_timings.py')
 $taskRequired+=@('web/create-guide.js')
 $taskRequired+=@('native_generation_capture.py','generation_support.py','native_ultratex/reference_evidence.py','docs/GENERATION_REFERENCE_DIAGNOSTICS.md')
+$taskRequired+=@('face_reference_texture.py')
 $taskRequired+=@('installer/install_topos.py','installer/requirements-topos.txt','installer/pixal3d-manifest.json',
     'face_refine_api.py','face_refine_engine.py','face_refine_geometry.py','face_refine_transfer.py','face_refine_worker.py',
     'face_projection.py','web/face-refine.js','web/face-relief-preview.js','web/face-crop.js','web/face-refine.css','docs/FACE_REFINEMENT.md')

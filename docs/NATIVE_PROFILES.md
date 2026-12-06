@@ -79,6 +79,20 @@ Inspect hair, crowns and accessories in the saved cutout before judging the fina
 model. The original **High Detail** remains selected at startup. Profile copies,
 object-specific seeds and saved generation recipes keep their existing behavior.
 
+Characters also enables **Texturing → Reference facial colors**. After UltraTex,
+this optional CPU pass matches one clear frontal face in the original image and
+the generated model, then blends local reference colors into the existing atlas.
+It preserves geometry, UVs, placement, alpha and other PBR channels. It can retain
+the reference image's lighting; compare the result under the same viewing light.
+Turn the option off to keep the generated UltraTex colors. Ordinary High Detail
+and older recipes keep it off.
+
+An unavailable local face detector, uncertain or nonfrontal face, unsupported
+surface or failed safety check leaves the generated materials intact and records
+an explicit skipped result. No component is downloaded by this step. It can add
+CPU processing time after the materials pass; the progress text reports the
+current substep. This changes appearance only and does not correct facial shape.
+
 High Detail completes geometry and UV preparation in a separate process that exits before UltraTex starts. This releases its model weights, CUDA context and native allocation pools at the phase boundary. During native UltraTex, only the active VAE encoder or decoder occupies GPU memory; both are offloaded during diffusion. These changes preserve the saved sampling settings, seeds, geometry and material recipe.
 
 High Detail runs in the Studio worker with an optional portable GGUF component and local model weights. The component uses the CUDA backend. The settings mark unavailable backends and inputs ignored by the upstream recipe. **High Detail (Props)** uses the earlier Studio recipe for objects.

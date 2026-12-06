@@ -80,6 +80,11 @@ Warning: first repair produced a thin mesh.
         malformed=dict(settings,geometry_backend=[],height_m=float('nan'),seed=10**1000,
                        workflow_options={'17':{'shape_steps':float('inf'),'max_num_tokens':10**1000}})
         self.assertNotIn('workflow_options',support.settings_context(malformed))
+        for value in (True, False):
+            safe=support.settings_context({'workflow_options':{'25':{'face_reference':value}}})
+            self.assertIs(safe['workflow_options']['25']['face_reference'],value)
+        for value in (1, 'true', [], None):
+            self.assertNotIn('workflow_options',support.settings_context({'workflow_options':{'25':{'face_reference':value}}}))
     def test_preparation_metadata_whitelist_and_bounds(self):
         data=dict(version=1,source_size=[250,400],prepared_size=[512,512],conditioning_size=[1024,1024],
             foreground_bounds=[4,5,220,390],foreground_fraction=.6,padding=25,max_size=2048,

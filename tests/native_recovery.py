@@ -21,6 +21,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(1, str(ROOT / 'tests'))
 import native_high_detail as native
 import native_recovery as recovery
 from native_workflow_options import settings as workflow_settings, summary
@@ -52,13 +53,15 @@ def client_for(app):
         assert not thread.is_alive()
 
 
-def fixture(folder, *, legacy_background=False):
+def fixture(folder, *, legacy_background=False, legacy_face=False):
     folder.mkdir(parents=True, exist_ok=True)
     recipe = workflow_settings('high_detail_native', {'25': {'texture_method': 'ultratex'}})
     if legacy_background:
         # Construct the historical settings BEFORE the authentic checkpoint writer
         # binds them. Never fabricate compatibility by editing a published manifest.
         recipe['12'].pop('background_model', None)
+    if legacy_background or legacy_face:
+        recipe['25'].pop('face_reference', None)
     settings = dict(name='Native recovery fixture', workflow_id='high_detail_native',
                     preset='high_detail_native', workflow_input='workflow-input.png', workflow_options=recipe,
                     height_m=1.8, **summary('high_detail_native', recipe))
@@ -73,14 +76,16 @@ def fixture(folder, *, legacy_background=False):
     return settings, recipe, (vertices, faces, normals)
 
 
-def legacy_fixture(folder, stage):
-    settings, recipe, arrays = fixture(folder, legacy_background=True)
+def legacy_fixture(folder, stage, *, legacy_background=True):
+    settings, recipe, arrays = fixture(folder, legacy_background=legacy_background, legacy_face=True)
     if stage == 'uv_ready':
         donor = folder / 'legacy-uv-donor.glb'
         donor.write_bytes(b'legacy verified UV donor')
         assert recovery.save_donor(folder, donor, recipe, {'triangles': 1})
     manifest, _ = recovery.inspect(folder, settings)
-    assert manifest['stage'] == stage and 'background_model' not in manifest['recipe']['12']
+    assert manifest['stage'] == stage
+    assert ('background_model' not in manifest['recipe']['12']) == legacy_background
+    assert 'face_reference' not in manifest['recipe']['25']
     assert manifest['binding'] == recovery.binding(settings)
     return settings, recipe, arrays
 
@@ -93,6 +98,7 @@ def exercise_legacy_resume(test, folder, settings, recipe, arrays, stage):
     original_recipe = deepcopy(recipe)
     current = workflow_settings('high_detail_native', recipe)
     test.assertEqual(current['12']['background_model'], 'u2net')
+    test.assertIs(current['25']['face_reference'], False)
     calls = dict(uv=0, donor=0, texture=0)
     def unwrap(pipeline, mesh, material):
         calls['uv'] += 1
@@ -145,10 +151,11 @@ class CheckpointTests(unittest.TestCase):
     @unittest.skipUnless(find_spec('trimesh'), 'requires the Studio mesh runtime')
     def test_authentic_legacy_pre_uv_and_uv_ready_checkpoints_resume_twice_without_rebinding(self):
         for stage in ('pre_uv', 'uv_ready'):
-            with self.subTest(stage=stage), TemporaryDirectory() as directory:
-                folder = Path(directory)
-                settings, recipe, arrays = legacy_fixture(folder, stage)
-                exercise_legacy_resume(self, folder, settings, recipe, arrays, stage)
+            for legacy_background in (False, True):
+                with self.subTest(stage=stage, legacy_background=legacy_background), TemporaryDirectory() as directory:
+                    folder = Path(directory)
+                    settings, recipe, arrays = legacy_fixture(folder, stage, legacy_background=legacy_background)
+                    exercise_legacy_resume(self, folder, settings, recipe, arrays, stage)
 
     def test_legacy_recovery_allows_only_the_missing_u2net_default_and_keeps_integrity_checks(self):
         with TemporaryDirectory() as directory:
@@ -164,6 +171,10 @@ class CheckpointTests(unittest.TestCase):
             change = deepcopy(current);change['12']['unexpected'] = True;invalid.append(change)
             change = deepcopy(current);del change['12']['padding'];invalid.append(change)
             change = deepcopy(current);del change['12'];invalid.append(change)
+            for value in (True, None, 0, 'true'):
+                change = deepcopy(current);change['25']['face_reference'] = value;invalid.append(change)
+            change = deepcopy(current);del change['25'];invalid.append(change)
+            change = deepcopy(current);del change['25']['texture_steps'];invalid.append(change)
             for changed in invalid:
                 self.assertFalse(native.same_recovery_recipe(recipe, changed))
             for changed in (settings | {'seed': settings['seed'] + 1}, settings | {'height_m': 2.},

@@ -56,14 +56,54 @@ def check_finishing_reservations():
             expected = 128 * mib + copies * before.st_size
             assert reserve(settings, 'model_finishing_worker.py', folder) == expected
             for workflow in scope['STANDALONE_PROFILES']:
-                inherited = dict(settings, workflow_id=workflow, engine='studio_workflow')
+                inherited = dict(settings, workflow_id=workflow, engine='studio_workflow',
+                                 workflow_options={'25': {'face_reference': True}})
                 actual = reserve(inherited, 'model_finishing_worker.py', folder)
                 assert actual == expected, (workflow, operation, actual, expected)
-                assert inherited == dict(settings, workflow_id=workflow, engine='studio_workflow')
+                assert inherited == dict(settings, workflow_id=workflow, engine='studio_workflow',
+                                         workflow_options={'25': {'face_reference': True}})
         # The same workflow identifiers must still select the historical
         # native-generation budgets when the actual worker is a generator.
         for workflow, budget in (('high_detail_native', 256), ('game_asset_native', 64)):
             assert reserve({'workflow_id': workflow}, 'worker.py', folder) == budget * mib
+        face_settings = {'workflow_id': 'high_detail_native', 'workflow_options': {'25': {'face_reference': True}}}
+        face_budget = reserve(face_settings, 'worker.py', folder)
+        assert face_budget == (256 + 1536) * mib
+        assert reserve(face_settings, 'rig_worker.py', folder) == 256 * mib
+        for flag in (False, None, 1, 'true'):
+            settings = {'workflow_id': 'high_detail_native', 'workflow_options': {'25': {'face_reference': flag}}}
+            assert reserve(settings, 'worker.py', folder) == 256 * mib
+        assert reserve(dict(face_settings, workflow_id='game_asset_native'), 'worker.py', folder) == 64 * mib
+        # This is quota headroom for the new optional stage, not a new cap on
+        # historical core generation. Keep the estimator stdlib-only: inspect
+        # owning literal bounds without importing NumPy/OpenCV/web modules.
+        def literal_bound(file, name):
+            tree = ast.parse((root / file).read_text(encoding='utf-8'))
+            entry = next(node for node in tree.body if isinstance(node, ast.Assign)
+                         and any(isinstance(target, ast.Name) and target.id == name for target in node.targets))
+            return eval(compile(ast.Expression(entry.value), file, 'eval'), {'__builtins__': {}})
+        model_cap = literal_bound('face_reference_texture.py', 'MAX_MODEL_BYTES')
+        source_pixels = literal_bound('face_reference_texture.py', 'MAX_SOURCE_PIXELS')
+        crop_pixels = literal_bound('texture_projection.py', 'MAX_REFERENCE_PIXELS')
+        atlas = literal_bound('texture_projection.py', 'MAX_ATLAS')
+        # Source GLB copy + append-only candidate prefix + RGBA atlas growth,
+        # full reference/crop pixel envelopes and 64 MiB container/render slack.
+        planning_bytes = 2 * model_cap + 4 * atlas**2 + 4 * source_pixels + 4 * crop_pixels + 64 * mib
+        assert face_budget - 256 * mib >= planning_bytes
+        store = Store(folder / 'face-quota.sqlite3')
+        admin = store.bootstrap_admin(profile('FaceAdmin'), PASSWORD)['id']
+        user = store.register(profile('FaceArtist'), PASSWORD)['id']
+        store.update_user(admin, user, dict(status='active', disk_limit_bytes=face_budget - 1))
+        expect_error(lambda: store.reserve_job(user, 'face-over-limit', generation=False,
+                                              reserve_bytes=face_budget), 413)
+        assert store.get_user(user)['storage_reserved_bytes'] == 0
+        store.update_user(admin, user, dict(disk_limit_bytes=face_budget))
+        for terminal in ('done', 'error', 'cancelled'):
+            identifier = 'face-' + terminal
+            store.reserve_job(user, identifier, generation=False, reserve_bytes=face_budget)
+            assert store.get_user(user)['storage_reserved_bytes'] == face_budget
+            store.finish_job(user, identifier, terminal)
+            assert store.get_user(user)['storage_reserved_bytes'] == 0
         after = source.stat()
         assert (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
 

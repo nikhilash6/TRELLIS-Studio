@@ -78,7 +78,7 @@ DEFAULTS = {
     '20': GEOMETRY_SETTINGS | dict(resolution=1024, shape_steps=25, texture_steps=25, downsampling=16),
     '42': QUAD_SETTINGS, '22': REDUCTION_SETTINGS, '23': ORIENTATION_SETTINGS,
     '25': DIFFUSION_SETTINGS | MATERIAL_SETTINGS | dict(
-        texture_method='trellis', ultratex_size=2048, texture_steps=25, resolution=1024,
+        texture_method='trellis', ultratex_size=2048, face_reference=False, texture_steps=25, resolution=1024,
         texture_size=4096, texture_alpha_mode='OPAQUE',
         double_side_material=False, bake_on_vertices=False, use_custom_normals=False,
         mesh_cluster_threshold_cone_half_angle_rad=40, inpainting='telea',
@@ -192,12 +192,35 @@ def requires_birefnet_reference(stages):
 
 
 def same_recovery_recipe(left, right):
-    """Only a missing legacy mask choice means U2Net; never rehydrate other fields."""
+    """Only the two absent opt-in fields have legacy defaults; keep every other field strict."""
     def comparable(recipe):
-        if not isinstance(recipe, dict) or not isinstance(recipe.get('12'), dict):
+        if not isinstance(recipe, dict):
             return recipe
-        return recipe | {'12': {'background_model': 'u2net'} | recipe['12']}
+        result = dict(recipe)
+        for stage, key, default in (('12', 'background_model', 'u2net'), ('25', 'face_reference', False)):
+            if isinstance(recipe.get(stage), dict) and key not in recipe[stage]:
+                result[stage] = {key: default} | recipe[stage]
+        return result
+    for recipe in (left, right):
+        material = recipe.get('25') if isinstance(recipe, dict) else None
+        if isinstance(material, dict) and 'face_reference' in material and type(material['face_reference']) is not bool:
+            return False
     return comparable(left) == comparable(right)
+
+
+def requires_face_reference(stages):
+    """Face colors are an explicit CPU postprocess of the qualified character recipe."""
+    enabled = stages['25'].get('face_reference', False)
+    if type(enabled) is not bool:
+        raise ValueError('Reference facial colors must be on or off.')
+    if not enabled:
+        return False
+    if (stages['44']['geometry_backend'] != TRELLIS_GEOMETRY
+            or stages['25']['texture_method'] != 'ultratex'
+            or stages['25']['texture_alpha_mode'] != 'OPAQUE' or stages['25']['bake_on_vertices']):
+        raise ValueError('Reference facial colors currently require TRELLIS.2 GGUF geometry '
+                         'and opaque UltraTex UV materials.')
+    return True
 
 
 def _prepare_image(path, *, padding, remove_background, max_size, capture_folder=None,
@@ -681,6 +704,68 @@ def _retexture_ultratex(staging, reference, destination, scratch, mask_future, a
     return result
 
 
+def _apply_face_reference(model, reference, scratch, progress, *, cancelled=None):
+    """Adopt a verified color candidate atomically; optional failures keep the generated GLB."""
+    import shutil
+    from generation_view_projection import digest
+    from texture_projection import TextureProjectionCancelled
+
+    def check():
+        if cancelled is not None and cancelled():
+            raise TextureProjectionCancelled('Reference facial colors cancelled.')
+
+    check()
+    try:
+        from face_reference_texture import MAX_MODEL_BYTES, refine_face_reference, verify_color_copy
+
+        if not 0 < model.stat().st_size <= MAX_MODEL_BYTES:
+            return dict(state='skipped', method='reference_face_color_v3', reason_code='model_size',
+                        reason='The generated model exceeds the optional face pass size budget. Original materials kept.',
+                        gpu_used=False)
+        source_hash, reference_hash = digest(model), digest(reference)
+        with TemporaryDirectory(prefix='.face-reference-', dir=scratch) as directory:
+            work = Path(directory)
+            source, saved_reference, candidate = work / 'source.glb', work / ('reference' + reference.suffix.lower()), work / 'candidate.glb'
+            # The postprocessor receives only ordinary private copies. A failed
+            # optional operation cannot overwrite the generated material source.
+            shutil.copyfile(model, source)
+            shutil.copyfile(reference, saved_reference)
+            if digest(source) != source_hash or digest(saved_reference) != reference_hash:
+                raise ValueError('A source changed before the optional face pass.')
+            progress('Preserving reference facial colors on CPU', 97)
+            def notify(label, fraction):
+                percent = round(100 * min(1.0, max(0.0, fraction)))
+                progress(f'Reference facial colors · {label} ({percent}%)', 97)
+
+            report = refine_face_reference(source, saved_reference, candidate, work,
+                                          progress=notify, cancelled=cancelled)
+            check()
+            if digest(model) != source_hash or digest(reference) != reference_hash:
+                raise ValueError('A source changed during the optional face pass.')
+            if report.get('state') != 'applied':
+                return report
+            if (candidate.is_symlink() or not candidate.is_file() or candidate.stat().st_nlink != 1
+                    or report.get('source_sha256') != source_hash or report.get('reference_sha256') != reference_hash
+                    or report.get('source_preserved') is not True or report.get('reference_preserved') is not True
+                    or report.get('output_sha256') != digest(candidate)
+                    or report.get('output_bytes') != candidate.stat().st_size
+                    or digest(model) != source_hash or digest(reference) != reference_hash):
+                raise ValueError('The optional face candidate did not preserve its source binding.')
+            preservation = verify_color_copy(model, candidate)
+            if any(preservation.get(key) is not True for key in
+                   ('geometry_uv_scene_equal', 'other_materials_equal', 'alpha_equal')):
+                raise ValueError('The optional face candidate changed protected model data.')
+            check()
+            os.replace(candidate, model)
+            return report | {'preservation': preservation}
+    except (TextureProjectionCancelled, InterruptedError):
+        raise
+    except Exception as error:
+        return dict(state='skipped', method='reference_face_color_v3', reason_code='optional_pass_failed',
+                    reason='Reference facial colors could not be applied safely. Original materials kept.',
+                    error_type=type(error).__name__, gpu_used=False)
+
+
 def _stop_donor(process):
     # A multi-view donor can still own the Pixal3D geometry child when an
     # early mask error or a failed progress callback interrupts the relay.
@@ -757,7 +842,7 @@ def _run_ultratex_donor(request, receipt):
 
 
 def run_profile(image_path, output_path, job_dir, options=None, progress=None, *, config_path=None,
-                pixal_multiview=None, resume=False):
+                pixal_multiview=None, resume=False, cancelled=None):
     """Generate the native High Detail GLB inside the current job directory."""
     started = perf_counter()
     ref, destination, work = (Path(path).resolve() for path in (image_path, output_path, job_dir))
@@ -773,6 +858,7 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
     material = stages['25']
     use_ultratex = material['texture_method'] == 'ultratex'
     use_birefnet = requires_birefnet_reference(stages)
+    use_face_reference = requires_face_reference(stages)
     if use_birefnet:
         from native_pixal3d import texture_mask_status
         mask_capability = texture_mask_status()
@@ -838,6 +924,9 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
             _configure(runtime, stages['44']['backend'], work)
             result['texture'] = _retexture_ultratex(donor, ref, destination, scratch, mask_future,
                                                    material['ultratex_size'], progress, preview_job=work)
+    if use_face_reference:
+        result['face_reference'] = _apply_face_reference(destination, ref, work, progress, cancelled=cancelled)
+        print('FACE_REFERENCE ' + json.dumps(result['face_reference'], ensure_ascii=True), flush=True)
     from workflow_previews import BASE_COLOR_FILE, baked_color_atlas, save_preview
 
     save_preview(work, BASE_COLOR_FILE, baked_color_atlas, destination)

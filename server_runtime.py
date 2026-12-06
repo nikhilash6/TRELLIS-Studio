@@ -100,7 +100,16 @@ def reserve_bytes(settings, script, folder):
         copies = 3 if settings.get('source_kind') in ('multiview_texture_refinement','reference_retexture') else 2
         return 128 * MIB + copies * source_bytes
     if settings.get('workflow_id') in STANDALONE_PROFILES:
-        return (256 if settings['workflow_id'] == 'high_detail_native' else 64) * MIB
+        if settings['workflow_id'] == 'high_detail_native':
+            options = settings.get('workflow_options')
+            material = options.get('25') if isinstance(options, dict) else None
+            face = script == 'worker.py' and isinstance(material, dict) and material.get('face_reference') is True
+            # Additional quota reservation only: the optional stage admits a
+            # 512 MiB model before copying it, an append-only 4K candidate and
+            # bounded reference/crop images. Keep this 1.5 GiB allowance tied to
+            # those bounds in tests; it does not cap the historical core path.
+            return (256 + (1536 if face else 0)) * MIB
+        return 64 * MIB
     if script == 'rig_worker.py' and (settings.get('creature_phase') or
                                       (settings.get('rig_options') or {}).get('profile') == 'advanced'):
         source_bytes = (folder / 'source.glb').stat().st_size
