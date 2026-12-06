@@ -20,7 +20,8 @@ async function graphFor(settings) {
     return workflowTopology(stages, topology);
   }
   const file = new URL(`../native_workflows/${settings.workflow_id}.json`, import.meta.url);
-  return workflowTopology(JSON.parse(await readFile(file, 'utf8')).stages);
+  const definition = JSON.parse(await readFile(file, 'utf8'));
+  return workflowTopology(definition.stages, definition.topology);
 }
 
 async function assertTracked(settings, reports) {
@@ -91,6 +92,22 @@ test('queued and historical generations have graphs without a live highlight', (
   }
 });
 
+test('Hi3D built-ins, saved copies and historical fixed recipes follow their actual operators', async () => {
+  for (const workflow of ['hi3d_comfy_1024', 'hi3d_comfy_1536']) {
+    for (const profile of [workflow, custom]) {
+      await assertTracked(nativeRecipe(profile, workflow, {workflow_options: {}}), [
+        ['Isolating the reference with BiRefNet', 8, '3'],
+        ['Sampling the TRELLIS.2 shape at 1024', 28, '31'],
+        ['Refining the surface with Hi3D 1024', 47, '46'],
+        ['Unwrapping the complete Hi3D surface', 60, '337'],
+        ['Generating UltraTex color views', 70, '358'],
+        ['Baking the UltraTex atlas', 94, '377'],
+        ['Writing the Studio GLB', 99, '386'],
+      ]);
+    }
+  }
+});
+
 test('derived operations and unsupported workflows are outside generation tracking', () => {
   const settings = {preset: 'high_detail'};
   const sources = ['refinish', 'face_refinement', 'import', 'animation_copy', 'print'];
@@ -98,7 +115,7 @@ test('derived operations and unsupported workflows are outside generation tracki
     ...sources.map(source_kind => ({settings: {...settings, source_kind}})),
     ...['animation', 'rig_refinement'].map(operation => ({settings, operation})),
     {settings: {preset: 'unknown'}},
-    ...['game_asset_comfy', 'high_detail_comfy', 'hi3d_comfy_1024', 'hi3d_comfy_1536']
+    ...['game_asset_comfy', 'high_detail_comfy']
       .map(workflow => ({settings: nativeRecipe(workflow, workflow)})),
   ];
   for (const job of jobs) {

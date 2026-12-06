@@ -1,4 +1,4 @@
-"""Fixed Comfy Hi3D admission, retry, accounting and GLB handoff without inference."""
+"""Editable Hi3D graph recipes, admission, retry and GLB handoff without inference."""
 import ast
 import asyncio
 import copy
@@ -21,8 +21,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tests')]
 from generation_profiles import (CHARACTERS_PROFILE, HI3D_COMFY_PROFILES, STARTUP_PROFILE,
-                                 ProfileStore, builtin_profiles, fixed_workflow_options,
-                                 fixed_workflow_summary)
+                                 ProfileStore, builtin_profiles, hi3d_workflow_settings,
+                                 hi3d_workflow_summary)
 from studio_workspace import read, write
 from _support import isolated_workspace
 
@@ -63,10 +63,12 @@ class ProfileContracts(unittest.TestCase):
                          profile['workflow']['recipe_note']]:
                 self.assertNotIn('comfy', text.casefold())
             self.assertEqual(profile['workflow']['target_faces'], 0)
-            self.assertTrue(profile['workflow']['fixed_recipe'])
-            self.assertFalse(profile['workflow']['custom_profiles'])
+            self.assertFalse(profile['workflow']['fixed_recipe'])
+            self.assertTrue(profile['workflow']['custom_profiles'])
+            self.assertTrue(profile['workflow']['advanced'])
+            self.assertTrue(profile['workflow']['topology']['columns'])
             self.assertEqual(profile['settings']['texture_size'], 2048)
-            self.assertIsNone(profile['settings']['seed'])
+            self.assertEqual(profile['settings']['seed'], int(profile['settings']['workflow_options']['24']['seed']))
             self.assertEqual(profile['experimental'], resolution == 1536)
         with TemporaryDirectory() as directory:
             store = ProfileStore(Path(directory) / 'profiles.json')
@@ -76,15 +78,29 @@ class ProfileContracts(unittest.TestCase):
             self.assertIn(previous, store.list())
             self.assertEqual(store.path.read_bytes(), before)
 
-    def test_fixed_recipe_rejects_all_sampling_overrides(self):
+    def test_named_knobs_are_editable_and_do_not_mutate_baseline_or_saved_recipe(self):
         for key in HI3D_COMFY_PROFILES:
-            self.assertEqual(fixed_workflow_options(key), {})
-            self.assertEqual(fixed_workflow_options(key, {}, saved={}), {})
-            for value in [False, [], 'fixed', {'seed': 42}, {'24': {'steps': 1}}]:
+            baseline = hi3d_workflow_settings(key)
+            edited = hi3d_workflow_settings(key, {'24': {'seed': 123456, 'steps': 13},
+                '42': {'steps': 26}, '374': {'atlas_size': 4096}, '377': {'texture_size': 4096}})
+            self.assertEqual((int(edited['24']['seed']), edited['24']['steps'], edited['42']['steps'],
+                              hi3d_workflow_summary(key, edited)['texture_size']), (123456, 13, 26, 4096))
+            self.assertEqual(hi3d_workflow_settings(key), baseline)
+            self.assertEqual(hi3d_workflow_settings(key, {}, saved={}), baseline)
+            with TemporaryDirectory() as directory:
+                store = ProfileStore(Path(directory) / 'profiles.json')
+                saved = store.save({'name': 'Personal Hi3D graph', 'settings': {
+                    'preset': key, 'workflow_options': edited}})
+                self.assertEqual(store.list()[-1], saved)
+                self.assertEqual(saved['settings']['workflow_options'], edited)
+                retried = hi3d_workflow_settings(key, {'24': {'steps': 14}}, saved=edited)
+                self.assertEqual((retried['24']['steps'], int(retried['24']['seed'])), (14, 123456))
+                self.assertEqual(saved['settings']['workflow_options'], edited)
+            for value in [False, [], 'invalid', {'seed': 42}, {'24': {'unknown': 1}}, {'24': {'steps': 0}}]:
                 with self.subTest(key=key, value=value), self.assertRaises(ValueError):
-                    fixed_workflow_options(key, value)
+                    hi3d_workflow_settings(key, value)
                 with self.assertRaises(ValueError):
-                    fixed_workflow_options(key, saved=value)
+                    hi3d_workflow_settings(key, saved=value)
 
     def test_server_reservation_and_finisher_precedence(self):
         from server_runtime import reserve_bytes, MIB
@@ -155,7 +171,7 @@ class ApiContracts(unittest.TestCase):
              patch('gpu_runtime.forward_gpu_to_wsl'), patch('collection_preview.CollectionPreviews.start'):
             asyncio.run(verify(root / 'server'))
 
-    def test_desktop_and_server_fixed_submission_retry_availability_and_isolation(self):
+    def test_desktop_server_edit_copy_submit_retry_and_old_empty_recipe_isolation(self):
         from builtin_multiview_profile import request
         from server_runtime import PrivateStudio
 
@@ -183,33 +199,79 @@ class ApiContracts(unittest.TestCase):
                 self.assertTrue(profiles[CHARACTERS_PROFILE]['retired'])
                 for key in HI3D_COMFY_PROFILES:
                     self.assertTrue(profiles[key]['workflow']['available'])
-                    payload = dict(upload_id=identifier, profile_id=key, name='Fixed fixture', height_m=1.75)
+                    overrides = {'24': {'seed': 765432, 'steps': 13},
+                                 '374': {'atlas_size': 4096}, '377': {'texture_size': 4096}}
+                    payload = dict(upload_id=identifier, profile_id=key, name='Edited graph fixture', height_m=1.75,
+                                   overrides={'workflow_options': overrides})
                     code, response = await request(module, 'POST', '/api/v1/generations', payload, server=server)
                     self.assertEqual(code, 202, response)
                     folder = module.OUTPUT / response['id']
                     saved = read(folder / 'settings.json')
                     self.assertEqual(saved['workflow_id'], key)
-                    self.assertEqual(saved['workflow_options'], {})
+                    expected = hi3d_workflow_settings(key, overrides)
+                    self.assertEqual(saved['workflow_options'], expected)
                     self.assertEqual(saved['height_m'], 1.75)
-                    self.assertIsNone(saved['seed'])
-                    self.assertEqual((saved['triangles'], saved['texture_size']), (0, 2048))
+                    self.assertEqual(saved['seed'], 765432)
+                    self.assertEqual((saved['triangles'], saved['texture_size']), (0, 4096))
                     before = (folder / 'settings.json').read_bytes()
-                    revised, priority, sources = module.STUDIO.retry_recipe(folder, saved, 0, {'height_m': 2, 'priority': 1})
+                    revised, priority, sources = module.STUDIO.retry_recipe(folder, saved, 0,
+                        {'height_m': 2, 'priority': 1, 'workflow_options': {'42': {'steps': 27}}})
                     self.assertEqual((revised['height_m'], priority), (2, 1))
-                    self.assertEqual(revised['workflow_options'], {})
+                    self.assertEqual(revised['workflow_options']['42']['steps'], 27)
+                    self.assertEqual(int(revised['workflow_options']['24']['seed']), 765432)
                     self.assertTrue(all(source.is_file() for source in sources))
                     self.assertEqual((folder / 'settings.json').read_bytes(), before)
-                    for changes in [{'seed': 42}, {'workflow_options': {'42': {'steps': 1}}}]:
+                    legacy = dict(saved, workflow_options={}, fixed_recipe=True, seed=None, texture_size=2048)
+                    replay, _, _ = module.STUDIO.retry_recipe(folder, legacy, 0, {})
+                    self.assertEqual(replay['workflow_options'], hi3d_workflow_settings(key))
+                    self.assertEqual(legacy['workflow_options'], {})
+                    self.assertFalse(replay['fixed_recipe'])
+                    write(folder / 'status.json', {'state': 'error', 'stage': 'Synthetic failure', 'progress': 0})
+                    code, retried = await request(module, 'POST', '/api/queue/' + response['id'] + '/retry',
+                        {'workflow_options': {'42': {'steps': 29}}}, server=server)
+                    self.assertEqual(code, 202, retried)
+                    retry_folder = module.OUTPUT / retried['id']
+                    retry_settings = read(retry_folder / 'settings.json')
+                    self.assertEqual(retry_settings['retry_of'], response['id'])
+                    self.assertEqual(retry_settings['workflow_options']['42']['steps'], 29)
+                    self.assertEqual(int(retry_settings['workflow_options']['24']['seed']), 765432)
+                    self.assertEqual((retry_folder / saved['workflow_input']).read_bytes(),
+                                     (folder / saved['workflow_input']).read_bytes())
+                    self.assertEqual((folder / 'settings.json').read_bytes(), before)
+                    code, personal = await request(module, 'POST', '/api/profiles', dict(
+                        name='Personal graph '+key, settings={'preset': key, 'workflow_options': overrides}), server=server)
+                    self.assertEqual(code, 201, personal)
+                    self.assertEqual(personal['settings']['workflow_options'], expected)
+                    code, listed = await request(module, 'GET', '/api/v1/profiles', server=server)
+                    self.assertEqual(code, 200)
+                    hydrated = next(p for p in listed['profiles'] if p['id'] == personal['id'])
+                    self.assertEqual(hydrated['settings']['workflow_options'], expected)
+                    self.assertEqual(hydrated['workflow']['texture_size'], 4096)
+                    self.assertIn('4K', hydrated['workflow']['label'])
+                    self.assertTrue(hydrated['workflow']['topology']['columns'])
+                    code, copied = await request(module, 'POST', '/api/v1/generations', dict(
+                        upload_id=identifier, profile_id=personal['id'], overrides={
+                            'workflow_options': {'42': {'steps': 28}}}), server=server)
+                    self.assertEqual(code, 202, copied)
+                    copy_settings = read(module.OUTPUT / copied['id'] / 'settings.json')
+                    self.assertEqual(copy_settings['profile']['id'], personal['id'])
+                    self.assertEqual((int(copy_settings['workflow_options']['24']['seed']),
+                                      copy_settings['workflow_options']['42']['steps']), (765432, 28))
+                    self.assertEqual(copy_settings['texture_size'], 4096)
+                    for changes in [{'seed': 42}, {'workflow_options': {'42': {'unknown': 1}}}]:
                         with self.assertRaises(ValueError):
                             module.STUDIO.retry_recipe(folder, saved, 0, changes)
                     for extra in [dict(seed=42), dict(overrides={'triangles': 1000}),
-                                  dict(overrides={'workflow_options': {'42': {'steps': 1}}}),
+                                  dict(overrides={'workflow_options': {'42': {'unknown': 1}}}),
+                                  dict(overrides={'texture_size': 2048}),
+                                  dict(texture_method='ultratex'),
+                                  dict(overrides={'resolution': HI3D_COMFY_PROFILES[key]['resolution']}),
                                   dict(overrides={'remove_bg': False}), dict(overrides={'resolution': 512})]:
                         before_ids = set(module.OUTPUT.iterdir())
                         code, body = await request(module, 'POST', '/api/v1/generations', {**payload, **extra}, server=server)
                         self.assertEqual(code, 400, body)
                         self.assertEqual(set(module.OUTPUT.iterdir()), before_ids)
-                    capability.update(available=False, reason='Configure the dedicated Hi3D Comfy runtime.')
+                    capability.update(available=False, reason='Configure the dedicated Hi3D runtime.')
                     code, body = await request(module, 'POST', '/api/v1/generations', payload, server=server)
                     self.assertEqual(code, 503, body)
                     self.assertIn('dedicated', body['detail'])
@@ -241,18 +303,20 @@ class WorkerHandoff(unittest.TestCase):
                 folder = Path(directory)
                 source = folder / 'workflow-input.png'
                 source.write_bytes(b'original fixture bytes')
-                settings = dict(name='Fixture', workflow_id=key, workflow_options={}, view_mode='single',
-                                workflow_input=source.name, height_m=2, **fixed_workflow_summary(key))
+                expected = hi3d_workflow_settings(key, {'24': {'seed': 24680}, '42': {'steps': 26}})
+                settings = dict(name='Fixture', workflow_id=key, workflow_options=expected, view_mode='single',
+                                workflow_input=source.name, height_m=2, **hi3d_workflow_summary(key, expected))
                 events = []
                 scope = dict(settings=settings, JOB=folder, Path=Path, TemporaryDirectory=TemporaryDirectory,
                              np=np, os=os, json=json, struct=struct, shutil=shutil, time=time,
                              started=time.time(), status=lambda *a, **k: events.append((a, k)))
                 exec(compile(ast.Module(body=functions, type_ignores=[]), 'worker.py', 'exec'), scope)
                 original = {}
-                def run(profile_id, image, output, job, *, progress):
+                def run(profile_id, image, output, job, *, progress, workflow_options):
                     self.assertEqual((profile_id, image, job), (key, source, folder))
+                    self.assertEqual(workflow_options, expected)
                     original['document'], original['binary'] = textured_glb(output)
-                    return {'engine': 'fixture Comfy', 'fixed_recipe': True}
+                    return {'engine': 'fixture Hi3D', 'workflow_options': workflow_options}
                 with patch.object(comfy_profiles, 'run_profile', side_effect=run) as runner, \
                      patch('native_recovery.clear_completed', side_effect=AssertionError('No native recovery')):
                     scope['generate_standalone_workflow']()
@@ -267,10 +331,49 @@ class WorkerHandoff(unittest.TestCase):
                 self.assertEqual(document['nodes'][-1]['scale'], [2, 2, 2])
                 self.assertEqual(source.read_bytes(), b'original fixture bytes')
                 self.assertEqual(events[-1][0], ('done', 'Model ready', 100))
-                settings['seed'] = 99
+                # The original profiles stored no per-node recipe and used
+                # metadata that is now superseded by the hydrated graph.
+                expected = hi3d_workflow_settings(key)
+                settings.update(workflow_options={}, seed=None, fixed_recipe=True,
+                                geometry_backend='comfy_trellis2_int8_hi3d')
+                legacy_before = copy.deepcopy(settings)
+                with patch.object(comfy_profiles, 'run_profile', side_effect=run) as runner:
+                    scope['generate_standalone_workflow']()
+                runner.assert_called_once()
+                self.assertEqual(settings, legacy_before)
+                self.assertEqual(events[-1][1]['result']['seed'], int(expected['24']['seed']))
+                settings['workflow_options'] = {'24': {'steps': 0}}
                 with patch.object(comfy_profiles, 'run_profile') as runner, self.assertRaises(ValueError):
                     scope['generate_standalone_workflow']()
                 runner.assert_not_called()
+
+
+class FailedCheckpointRetention(unittest.TestCase):
+    def test_server_retains_geometry_and_diagnostics_without_retaining_scratch(self):
+        from server_runtime import ServerRuntime
+        async def verify():
+            with TemporaryDirectory() as directory:
+                root = Path(directory)
+                workspace = SimpleNamespace(outputs=root/'outputs', face_previews=root/'faces',
+                                            generated_animations=root/'animations')
+                folder = workspace.outputs / ('e' * 32)
+                folder.mkdir(parents=True)
+                write(folder/'settings.json', {'workflow_id': 'hi3d_comfy_1536'})
+                names = ['hi3d-geometry.glb', 'hi3d-geometry-receipt.json', 'hi3d-comfy.log',
+                         'hi3d-comfy-prompt.json', 'hi3d-memory-stop.json', 'scratch.bin']
+                for name in names:
+                    (folder/name).write_bytes(b'fixture')
+                with patch('native_recovery.availability', return_value={'available': False}):
+                    await ServerRuntime.trim_failed(SimpleNamespace(), workspace, folder)
+                    self.assertTrue((folder/'hi3d-geometry.glb').is_file())
+                    self.assertTrue((folder/'hi3d-comfy.log').is_file())
+                    self.assertTrue((folder/'hi3d-memory-stop.json').is_file())
+                    self.assertFalse((folder/'scratch.bin').exists())
+                    # A quota cleanup may still reclaim the large checkpoint.
+                    await ServerRuntime.trim_failed(SimpleNamespace(), workspace, folder, preserve_recovery=False)
+                    self.assertFalse((folder/'hi3d-geometry.glb').exists())
+                    self.assertTrue((folder/'hi3d-comfy.log').is_file())
+        asyncio.run(verify())
 
 
 if __name__ == '__main__':

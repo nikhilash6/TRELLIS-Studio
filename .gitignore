@@ -562,6 +562,10 @@
 !/licenses/COMFY_HI3D_THIRD_PARTY_NOTICES.md
 !/comfy_profiles.py
 !/hi3d_comfy.py
+!/hi3d_workflow_options.py
+!/tests/hi3d_workflow_options.py
+!/tests/workflow_hi3d.mjs
+!/web/hi3d-workflow.js
 !/native_process.py
 !/tests/hi3d_comfy.py
 !/tests/native_process.py
@@ -638,6 +642,8 @@
 !/native_ultratex/run_character05_texture.py
 !/native_workflows/
 /native_workflows/*
+!/native_workflows/hi3d_comfy_1024.json
+!/native_workflows/hi3d_comfy_1536.json
 !/native_workflows/game_asset_native.json
 !/native_workflows/high_detail_native.json
 !/native_workflows/CITY96-APACHE-2.0.txt

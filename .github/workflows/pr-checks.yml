@@ -60,6 +60,7 @@ jobs:
           python -B tests/native_high_detail.py
           python -B tests/native_process.py
           python -B tests/hi3d_comfy.py
+          python -B tests/hi3d_workflow_options.py
           python -B tests/native_generation_capture.py
           python -B tests/generation_support.py
           TRELLIS_MULTIVIEW_UNIT_ONLY=1 python -B tests/game_asset_multiview.py
@@ -106,6 +107,7 @@ jobs:
       - name: Check JavaScript syntax and viewer behavior
         run: |
           npm run check
+          node --test tests/workflow_hi3d.mjs
           node --check web/components.js
           node --check web/workflow-graph.js
           node --check web/standard-workflow-graph.js

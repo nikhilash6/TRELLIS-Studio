@@ -92,6 +92,15 @@ class OwnedRunner(unittest.TestCase):
         (self.fake / 'comfy/options.py').write_text('def enable_args_parsing():pass')
         (self.fake / 'comfyui_version.py').write_text("__version__='0.45.4'")
         (self.fake / 'cuda_malloc.py').touch()
+        (self.fake / 'nodes.py').write_text('''
+class Node:
+    RETURN_TYPES=[]
+    @classmethod
+    def INPUT_TYPES(cls):return {}
+class Nodes(dict):
+    def __getitem__(self,key):return Node
+NODE_CLASS_MAPPINGS=Nodes()
+''')
         (self.fake / 'main.py').write_text(FAKE_MAIN)
         runtime = {'python': sys.executable, 'comfy': str(self.fake), 'model_paths': str(self.fake / 'models.yaml')}
         mocked = patch.object(runner, '_runtime', return_value=runtime)
@@ -116,6 +125,14 @@ class OwnedRunner(unittest.TestCase):
         self.assertTrue((self.root / 'hi3d-geometry.glb').is_file())
         self.assertEqual(self.source.read_bytes(), b'valid')
 
+    def test_receipt_reports_the_edited_atlas_and_exact_executed_prompt(self):
+        result = self.run_recipe(workflow_options={'374': {'atlas_size': 4096},
+                                                  '377': {'texture_size': 4096}})
+        self.assertEqual(result['texture_size'], 4096)
+        prompt = json.loads((self.root / 'hi3d-comfy-prompt.json').read_text())
+        self.assertEqual(prompt['377']['inputs']['texture_size'], 4096)
+        self.assertEqual(result['executed_prompt_sha256'], runner._sha(self.root / 'hi3d-comfy-prompt.json'))
+
     def test_failure_or_incomplete_glb_cannot_publish(self):
         for mode in (b'failure', b'invalid'):
             self.source.write_bytes(mode)
@@ -133,6 +150,35 @@ class OwnedRunner(unittest.TestCase):
         self.assertFalse(self.output.exists())
         self.assertEqual(self.source.read_bytes(), b'delay')
         self.assertFalse(list(self.root.glob('hi3d-comfy-*/')))
+
+    def test_six_gib_available_is_allowed_but_three_stops_with_exact_diagnostic(self):
+        from types import SimpleNamespace
+        for available, passes in [(6, True), (3, False)]:
+            self.output.unlink(missing_ok=True)
+            memory = SimpleNamespace(total=32 * 1024**3, available=available * 1024**3)
+            with patch('psutil.virtual_memory', return_value=memory):
+                if passes:
+                    self.assertTrue(self.run_recipe(validate_only=True)['success'])
+                else:
+                    with self.assertRaisesRegex(RuntimeError, r'3.00 GiB.*4.00 GiB'):
+                        self.run_recipe()
+            if not passes:
+                record = json.loads((self.root / 'hi3d-memory-stop.json').read_text())
+                self.assertEqual(record['available_bytes'], 3 * 1024**3)
+
+    def test_complete_geometry_is_retained_before_material_failure(self):
+        work = self.root / 'worker'
+        folder = work / 'output/hi3d'
+        folder.mkdir(parents=True)
+        path = folder / 'refined_1024_00001_.glb'
+        path.write_bytes(b'partial')
+        runner._checkpoint_geometry('hi3d_comfy_1024', work, self.root)
+        self.assertFalse((self.root / 'hi3d-geometry.glb').exists())
+        content = b'{"asset":{"version":"2.0"}} '
+        path.write_bytes(struct.pack('<4sIIII', b'glTF', 2, 20+len(content), len(content), 0x4e4f534a)+content)
+        runner._checkpoint_geometry('hi3d_comfy_1024', work, self.root)
+        self.assertEqual((self.root / 'hi3d-geometry.glb').read_bytes(), path.read_bytes())
+        self.assertTrue((self.root / 'hi3d-geometry-receipt.json').is_file())
 
 
 if __name__ == '__main__':

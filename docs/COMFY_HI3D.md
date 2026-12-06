@@ -4,6 +4,14 @@ This optional component runs the pinned ComfyUI implementation of TRELLIS.2, Hi3
 
 The two recipes are `hi3d_comfy_1024` and `hi3d_comfy_1536`. They use the actual ComfyUI nodes; the higher resolution has a larger memory and processing cost. Availability of a recipe is not a GPU qualification, a guarantee of anatomical fidelity, or evidence that every resolution has completed a full textured generation on the local machine. Source images with small faces, hidden fingers or ambiguous shapes still require review.
 
+## Editing and following a generation
+
+Both profiles provide editable advanced settings and their full operator graph. Seeds, sampling steps, guidance, reference cropping, remeshing, UV layout, texture prompts, views, atlas baking and texture memory settings are validated and sent to the actual nodes. Model/resource paths and the profile's cascade stages remain pinned. Personal copies retain their named settings, and retrying an older job hydrates missing settings from its original defaults. Reset restores the upstream defaults without changing graph connections.
+
+The monitor follows the actual operator IDs and saved values, including historical jobs that stored an empty options dictionary. Complete geometry is checkpointed before UV/material execution and retained with diagnostic logs if a later stage fails, subject to the account's storage quota. This is a geometry checkpoint, not an automatic texture-resume feature.
+
+Windows workers keep up to 24 GiB committed memory, four CPU cores and below-normal priority. The free-RAM stop threshold is 4 GiB on a 32 GiB PC; a stop records the exact available and reserved bytes. The UV packer uses the pinned Numba CPU backend when installed; small packing fixtures validate compatibility, not full HD hardware capacity.
+
 ## Installation status
 
 **Manual optional component. It is not currently offered or provisioned by Windows Setup.** The current local installation can be configured independently, and an installation-wide configuration makes the profiles usable by Studio accounts when the shared runtime is available. This document and the manifest do not install dependencies, download weights, accept model terms or change account permissions.

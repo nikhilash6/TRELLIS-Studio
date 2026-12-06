@@ -1,5 +1,5 @@
 import {icon} from './card-menu.js';
-import {workflowTopology} from './workflow-topology.js?v=standard-profiles';
+import {workflowTopology} from './workflow-topology.js?v=hi3d-editable-1';
 import {createGraphTimers, readableStage} from './workflow-timings.js';
 
 const sections = [
@@ -10,6 +10,18 @@ const sections = [
 ];
 
 export function groupWorkflowStages(stages) {
+  if (stages.some(stage => stage.phase)) {
+    const groups = new Map();
+    for (const stage of stages) {
+      const title = stage.phase || 'Additional settings';
+      if (!groups.has(title)) groups.set(title, {title, type: stage.type || 'geometry', stages: []});
+      groups.get(title).stages.push(stage);
+    }
+    const order = ['Reference', 'Geometry', 'Mesh finishing', 'Texturing', 'Output'];
+    return [...groups.values()].sort((a,b) =>
+      (order.includes(a.title) ? order.indexOf(a.title) : order.length) -
+      (order.includes(b.title) ? order.indexOf(b.title) : order.length));
+  }
   const type = stages.some(stage => stage.id === '316') ? 'game' : 'detail';
   const remaining = new Map(stages.map(stage => [stage.id, stage]));
   const groups = sections.map(section => {

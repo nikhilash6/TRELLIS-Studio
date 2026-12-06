@@ -30,6 +30,7 @@ PINS = {
     'ComfyUI-Memory-Cleaner': '3357282290278c96ffa0da180d43bc5eac5f2286',
 }
 PROFILES = {'hi3d_comfy_1024': 1024, 'hi3d_comfy_1536': 1536}
+MIN_FREE_RAM_GIB = 4
 STAGES = {
     '3': (8, 'Isolating the reference with BiRefNet'),
     '24': (15, 'Sampling the TRELLIS.2 structure'),
@@ -128,9 +129,10 @@ def runtime_status(profile_id, *, config_path=None):
     return {'available': True, 'reason': ''}
 
 
-def prepare_prompt(profile_id, filename):
+def prepare_prompt(profile_id, filename, workflow_options=None):
+    from hi3d_workflow_options import apply
     recipe = _read(recipe_path(profile_id))
-    graph = recipe['prompt']
+    graph = apply(profile_id, recipe['prompt'], workflow_options)
     graph['1']['inputs']['image'] = filename
     return graph
 
@@ -177,8 +179,33 @@ def verify_models(runtime, cancelled=lambda: False):
         os.replace(temporary, cache_path)
 
 
+def _checkpoint_geometry(profile_id, work, job):
+    """Retain the complete decoded mesh before later UV or material failures."""
+    from comfy_profiles import _validate_glb
+    target = job / 'hi3d-geometry.glb'
+    if target.is_file():
+        return
+    source = work / 'output' / 'hi3d' / f'refined_{PROFILES[profile_id]}_00001_.glb'
+    if not source.is_file():
+        return
+    try:
+        _validate_glb(source)
+    except (OSError, ValueError):
+        return  # The upstream exporter may still be writing this file.
+    pending = job / ('.hi3d-geometry-' + uuid4().hex + '.tmp')
+    try:
+        shutil.copyfile(source, pending)
+        _validate_glb(pending)
+        os.replace(pending, target)
+        (job / 'hi3d-geometry-receipt.json').write_text(json.dumps(dict(
+            resolution=PROFILES[profile_id], sha256=_sha(target), bytes=target.stat().st_size,
+            checkpoint='Decoded geometry before UV preparation and materials')), encoding='utf-8')
+    finally:
+        pending.unlink(missing_ok=True)
+
+
 def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
-                config_path=None, cancelled=None, validate_only=False):
+                config_path=None, cancelled=None, validate_only=False, workflow_options=None):
     """Publish a textured copy only after the actual graph has completed."""
     import psutil
     from native_process import owned_process
@@ -206,7 +233,7 @@ def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
         reference = work / 'input' / ('reference' + source.suffix.lower())
         shutil.copyfile(source, reference)
         task = {'runtime': runtime, 'profile_id': profile_id,
-                'prompt': prepare_prompt(profile_id, reference.name), 'validate_only': validate_only}
+                'prompt': prepare_prompt(profile_id, reference.name, workflow_options), 'validate_only': validate_only}
         task_path = work / 'task.json'
         task_path.write_text(json.dumps(task), encoding='utf-8')
         # Retain exact executable parameters and source hash beside this job.
@@ -223,16 +250,24 @@ def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
             with owned_process(command, **options) as owned:
                 process = owned.process
                 while process.poll() is None:
+                    _checkpoint_geometry(profile_id, work, job)
                     if cancelled():
                         raise InterruptedError('Hi3D generation cancelled.')
                     elapsed = monotonic() - started
                     if elapsed > 7200 or elapsed > 180 and not (work / 'ready').is_file():
                         raise TimeoutError('The Hi3D runtime timed out. See the generation log.')
-                    if psutil.virtual_memory().available < min(8 * 1024**3, psutil.virtual_memory().total * .25):
-                        raise RuntimeError('Hi3D stopped to preserve available system memory. Close other tasks before retrying.')
+                    memory = psutil.virtual_memory()
+                    floor = MIN_FREE_RAM_GIB * 1024**3
+                    if memory.available < floor:
+                        record = dict(available_bytes=memory.available, threshold_bytes=floor,
+                                      total_bytes=memory.total, elapsed_seconds=round(elapsed, 3))
+                        (job / 'hi3d-memory-stop.json').write_text(json.dumps(record, indent=2), encoding='utf-8')
+                        raise RuntimeError(f'Hi3D stopped with {memory.available / 1024**3:.2f} GiB RAM available '
+                                           f'(reserved minimum: {floor / 1024**3:.2f} GiB). See the memory diagnostic.')
                     offset, percent = _read_progress(work / 'progress.jsonl', offset, progress, percent)
                     sleep(.5)
                 process.wait(timeout=10)
+                _checkpoint_geometry(profile_id, work, job)
                 if not owned.wait_empty(2):
                     raise RuntimeError('The Hi3D worker left a child process running.')
         result = _read(work / 'result.json') if (work / 'result.json').is_file() else {}
@@ -241,7 +276,10 @@ def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
         receipt = {key: value for key, value in result.items() if key != 'glb'}
         receipt.update(profile=profile_id, recipe_sha256=_sha(recipe_path(profile_id)),
                        source_sha256=_sha(source), total_seconds=round(monotonic() - started, 3),
-                       engine='Hi3D', resolution=PROFILES[profile_id], texture_size=2048)
+                       engine='Hi3D', resolution=PROFILES[profile_id],
+                       texture_size=task['prompt']['377']['inputs']['texture_size'],
+                       executed_prompt_sha256=_sha(job / 'hi3d-comfy-prompt.json'),
+                       reserved_ram_gib=MIN_FREE_RAM_GIB)
         if not validate_only:
             output = (work / 'output' / result['glb']).resolve()
             if not output.is_relative_to(work / 'output') or not output.is_file():
@@ -250,8 +288,8 @@ def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
             # Keep the actual untextured Hi3D output for matched comparisons.
             geometry = work / 'output' / 'hi3d' / f'refined_{PROFILES[profile_id]}_00001_.glb'
             if geometry.is_file():
-                shutil.copyfile(geometry, job / 'hi3d-geometry.glb')
-                receipt['geometry_sha256'] = _sha(geometry)
+                _checkpoint_geometry(profile_id, work, job)
+                receipt['geometry_sha256'] = _read(job / 'hi3d-geometry-receipt.json')['sha256']
             staging = work / 'publish.glb'
             shutil.copyfile(output, staging)
             if cancelled():
@@ -298,10 +336,19 @@ def _child(task_path):
             raise RuntimeError('The Hi3D graph needs its matching nodes and weights. See the generation log.')
         (work / 'ready').touch()
         if task.get('validate_only'):
+            import nodes
+            definitions = {}
+            for name in {node['class_type'] for node in graph.values()}:
+                cls = nodes.NODE_CLASS_MAPPINGS[name]
+                definitions[name] = (cls.GET_NODE_INFO_V1() if hasattr(cls, 'GET_NODE_INFO_V1')
+                                     else {'input': cls.INPUT_TYPES(), 'output': cls.RETURN_TYPES})
+            (task_path.parent.parent / 'hi3d-node-schema.json').write_text(
+                json.dumps(definitions, default=str), encoding='utf-8')
             return {'success': True, 'validated_only': True, 'comfy_version': COMFY_VERSION,
                     'node_count': len(graph), 'outputs': outputs}
         start = monotonic()
-        server.prompt_queue.put((0, identifier, graph, {'client_id': 'trellis-studio-hi3d'}, outputs, {}))
+        server.prompt_queue.put((0, identifier, graph, {'client_id': 'trellis-studio-hi3d'},
+                                 sorted(outputs, key=int), {}))
         while not (history := server.prompt_queue.get_history(prompt_id=identifier).get(identifier)):
             sleep(.25)
         (task_path.parent.parent / 'hi3d-comfy-history.json').write_text(json.dumps(history, default=str), encoding='utf-8')

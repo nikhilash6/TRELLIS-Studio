@@ -18,6 +18,11 @@ relative installed model filenames, output prefixes, and empty viewer widgets
 are runtime/UI bindings, not sampling changes. Existing High Detail recipes are
 separate from these workflows.
 
+These are reset defaults. Named advanced edits are validated against the installed
+node schemas and applied only to scalar inputs; graph connections and resource
+bindings stay unchanged. Jobs retain the executable prompt and its hash so an
+edited recipe can be distinguished from the upstream default.
+
 ## Dense mesh texture append
 
 The final decoded MESH connects directly to the authored UV chain: `UnwrapMesh`

@@ -1,4 +1,5 @@
 import {icon} from './card-menu.js';
+import {isHi3dWorkflow} from './hi3d-workflow.js?v=hi3d-editable-1';
 
 const roles = {
   front: ['Front', 'input.png', 'prepared.png'],
@@ -45,6 +46,7 @@ function sameJobCollectionImage(value, jobId) {
 }
 
 export function generationVisualStages(settings) {
+  if (isHi3dWorkflow(settings.workflow_id || settings.preset)) return ['1', '386'];
   const stages = ['reference', 'export'];
   if (settings.workflow_id === 'high_detail_native') {
     stages.push('17', '14', '23', '25', 'hd-ultratex');
@@ -59,6 +61,8 @@ export function generationVisualStages(settings) {
 
 export function generationVisuals(job) {
   const {settings} = job;
+  const hi3d = isHi3dWorkflow(settings.workflow_id || settings.preset);
+  const referenceNode = hi3d ? '1' : 'reference', outputNode = hi3d ? '386' : 'export';
   const file = name => '/api/jobs/' + encodeURIComponent(job.id) + '/files/' + encodeURIComponent(name);
   const views = Array.isArray(settings.views) && settings.views.length
     ? settings.views.filter(view => view && Object.hasOwn(roles, view.role))
@@ -79,7 +83,7 @@ export function generationVisuals(job) {
           file(!pixal && settings.reference_edits ? 'conditioning.png' : roles[view.role][2]))),
       });
     }
-    result.reference = reference;
+    result[referenceNode] = reference;
   }
 
   const previews = Array.isArray(job.workflow_previews) ? job.workflow_previews : [];
@@ -105,7 +109,7 @@ export function generationVisuals(job) {
       '% of largest. This may be intentional for flat objects; inspect the side view.';
   }
   if (job.state === 'done' && job.media?.available !== false) {
-    const output = result.export ??= {groups: []};
+    const output = result[outputNode] ??= {groups: []};
     output.openModel = true;
     const textured = sameJobCollectionImage(job.collection_preview?.textured_url, job.id);
     const clay = sameJobCollectionImage(job.collection_preview?.clay_url, job.id);

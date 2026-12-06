@@ -1,6 +1,6 @@
 import {button, dialog, el, field, input, select, action} from './workbench-ui.js?v=3.4.0';
 import {faceSource, refinedFaceLabel} from './face-lineage.js';
-import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=studio-timing';
+import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=hi3d-editable-1';
 import {nativeMultiviewProfile, requiresMultiview} from './multiview-inputs.js?v=native-pixal-multiview';
 import {textureMethodAvailability,textureMethodChoices,textureMethodHelp,textureMethodOf,textureMethodRestriction} from './texture-methods.js?v=figure-master-ultratex';
 
@@ -151,13 +151,8 @@ export function createQueueStudio({api, refresh, canViewGraph, viewJobGraph, get
     if (workflow) {
       const container = el('div');
       const settings = profile.settings;
-      if(workflow.fixed_recipe){
-        recipe.body.replaceChildren(el('strong','',profile.name),el('p','hint',workflow.recipe_note));
-        recipe.foot.replaceChildren(button('Done','check','primary',()=>recipe.close()));
-        recipe.show();
-        return;
-      }
-      const editor = createWorkflowFields(container, workflow.advanced, row.workflow_options ?? settings.workflow_options);
+      const editor = createWorkflowFields(container, workflow.advanced, row.workflow_options ?? settings.workflow_options,
+        {topology: workflow.topology});
       const summary = {...workflow, label: profile.name, resolution: settings.resolution,
         target_faces: settings.triangles, texture_size: settings.texture_size};
       const title = workflowSummary(summary, settings.texture_method);
@@ -398,9 +393,10 @@ export function createQueueStudio({api, refresh, canViewGraph, viewJobGraph, get
         el('p', 'hint', recorded ? workflowSummary(recorded, saved.texture_method ?? profile.settings.texture_method) : saved.profile?.name),
         el('p', 'hint', details), field('Height · m', height), field('Priority', priority));
       const container = el('div');
-      const editor = workflow && !workflow.fixed_recipe && createWorkflowFields(container, workflow.advanced, saved.workflow_options);
+      const editor = workflow && createWorkflowFields(container, workflow.advanced, saved.workflow_options,
+        {topology: workflow.topology});
       if (editor) retry.body.append(container);
-      retryActions(item, () => height.reportValidity() && (workflow?.fixed_recipe || editor?.validate())
+      retryActions(item, () => height.reportValidity() && editor?.validate()
         ? {height_m: height.valueAsNumber, priority: Number(priority.value), workflow_options: editor ? editor.read() : {}} : null,
       !unavailable);
       try {

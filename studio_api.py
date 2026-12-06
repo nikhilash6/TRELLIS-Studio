@@ -17,7 +17,7 @@ from generation_options import (DENSE_MASTER, DENSE_MASTER_TRIANGLES, GENERATION
                                 validate_hi3d_overrides, validate_post_refinement_texturing,
                                 resolve_texture_method, validate_texture_method)
 from generation_profiles import (STANDALONE_PROFILES, COMFY_INPUT_FILES, HI3D_COMFY_PROFILES,
-                                 fixed_workflow_options, fixed_workflow_summary)
+                                 hi3d_workflow_settings, hi3d_workflow_summary)
 from native_workflow_options import settings as workflow_settings, summary as workflow_summary
 from pixal3d_runtime import validate_views
 from reference_preparation import PREPARED_VIEWS
@@ -587,8 +587,8 @@ class StudioServices:
             mode = 'multi' if multiview else 'single'
             if workflow_id in HI3D_COMFY_PROFILES:
                 if multiview:
-                    raise ValueError('This fixed Hi3D workflow uses one reference image.')
-                options = fixed_workflow_options(workflow_id, changes.get('workflow_options'),
+                    raise ValueError('This Hi3D workflow uses one reference image.')
+                options = hi3d_workflow_settings(workflow_id, changes.get('workflow_options'),
                                                  saved=saved.get('workflow_options'))
             else:
                 options = workflow_settings(workflow_id, changes.get('workflow_options'), saved=saved.get('workflow_options'),
@@ -600,7 +600,7 @@ class StudioServices:
             revised = dict(saved, created=time.time(), parent_id=folder.name, retry_of=folder.name,
                            height_m=height, workflow_options=options)
             revised.pop('native_resume', None)
-            revised.update(fixed_workflow_summary(workflow_id) if workflow_id in HI3D_COMFY_PROFILES else
+            revised.update(hi3d_workflow_summary(workflow_id, options) if workflow_id in HI3D_COMFY_PROFILES else
                            workflow_summary(workflow_id, options, view_mode=mode))
             if multiview:
                 revised.update(seed=saved['seed'], resolution=saved['geometry_resolution'], geometry_resolution=saved['geometry_resolution'])

@@ -1,0 +1,40 @@
+export const hi3dWorkflows = ['hi3d_comfy_1024', 'hi3d_comfy_1536'];
+export const isHi3dWorkflow = id => hi3dWorkflows.includes(id);
+
+const stages = [
+  ['Isolating the reference with BiRefNet', '3'],
+  ['Sampling the TRELLIS.2 structure', '24'],
+  ['Sampling the TRELLIS.2 shape at 512', '29'],
+  ['Sampling the TRELLIS.2 shape at 1024', '31'],
+  ['Reconstructing the surface', '34'],
+  ['Refining the surface with Hi3D 512', '42'],
+  ['Refining the surface with Hi3D 1024', '46'],
+  ['Refining the surface with Hi3D 1536', '50'],
+  ['Unwrapping the complete Hi3D surface', '337'],
+  ['Generating UltraTex color views', '358'],
+  ['Generating UltraTex material views', '364'],
+  ['Baking the UltraTex atlas', '377'],
+];
+
+export function hi3dRunningNode(label) {
+  if (/^(Writing the Studio GLB|Finalizing model)/.test(label)) return '386';
+  return stages.find(([text]) => label === text || label.startsWith(text + ' ·'))?.[1] ?? null;
+}
+
+export function hi3dBudget(workflow, values = {}) {
+  return {resolution: workflow.resolution, triangles: 0,
+    texture_size: values['377']?.texture_size ?? workflow.texture_size};
+}
+
+export function applyHi3dProfileMessages(profile, purposes, status) {
+  if (!isHi3dWorkflow(profile.settings?.preset)) return false;
+  for (const purpose of purposes) {
+    if (!purpose) continue;
+    purpose.textContent = '';
+    purpose.hidden = true;
+  }
+  status.textContent = profile.workflow?.available === true ? '' :
+    profile.workflow?.reason || 'Required components are unavailable.';
+  status.hidden = !status.textContent;
+  return true;
+}

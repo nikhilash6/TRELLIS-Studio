@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "component_id": "comfy-hi3d",
-  "name": "Hi3D ComfyUI high detail",
+  "name": "Hi3D high detail",
   "provisioning": "manual",
   "setup_supported": false,
   "installer_entrypoint": null,
@@ -19,11 +19,62 @@
   },
   "dependencies": {
     "path": "installer/requirements-comfy-hi3d.txt",
-    "sha256": "1685c094d2792e51b87e1cacb62b85562c08a088399f28308168edd65768784e",
+    "sha256": "ca9dc5b722930a890b83b6a90e89aff2500532c2f7b0b9dbfa09931b7493e549",
     "kind": "installed_version_lock",
-    "packages": 94,
+    "packages": 96,
     "wheel_hashes_complete": false,
-    "clean_install_qualified": false
+    "clean_install_qualified": false,
+    "cpu_packer": {
+      "backend": "ComfyUI native optional Numba CPU path",
+      "pins": {
+        "numba": "0.67.0",
+        "llvmlite": "0.49.0"
+      },
+      "wheel_artifacts": [
+        {
+          "name": "numba",
+          "version": "0.67.0",
+          "url": "https://files.pythonhosted.org/packages/26/4d/23dab7f4233be0fc34f54a169ed85238467cd24d8adf2498e5c12ea19dc7/numba-0.67.0-cp311-cp311-win_amd64.whl",
+          "sha256": "cfba1ac34f0363fb1a250a10e97240780d11e05227892f7286b26fbfd0ad58ce"
+        },
+        {
+          "name": "llvmlite",
+          "version": "0.49.0",
+          "url": "https://files.pythonhosted.org/packages/7d/49/47cd23e05d52d117b6119871ec299adedc9d8d332a2296964d9b2adc06d9/llvmlite-0.49.0-cp311-cp311-win_amd64.whl",
+          "sha256": "6a5b06c1b5fc4ae4c9b169b065f42b719448ef1f873687ef224ef69969b75ec3"
+        }
+      ],
+      "license_notices": [
+        {
+          "venv_relative_path": "Lib/site-packages/numba-0.67.0.dist-info/licenses/LICENSE",
+          "bytes": 1310,
+          "sha256": "5f7ae5e48a0a107a9d86a9ef6c18dcce68e55959855d39380050deaea366631c"
+        },
+        {
+          "venv_relative_path": "Lib/site-packages/numba-0.67.0.dist-info/licenses/LICENSES.third-party",
+          "bytes": 26891,
+          "sha256": "e5ea3f50f1c1aa518a86903b85dfd40c4765589998eb683b9382d111d91bb9ee"
+        },
+        {
+          "venv_relative_path": "Lib/site-packages/llvmlite-0.49.0.dist-info/LICENSE",
+          "bytes": 1309,
+          "sha256": "7d6aa93e52a7ae9a995ff6a40c0ea5628311cdf1bd8dcd29c8ce9181f4af3a81"
+        },
+        {
+          "venv_relative_path": "Lib/site-packages/llvmlite-0.49.0.dist-info/LICENSE.thirdparty",
+          "bytes": 12786,
+          "sha256": "7b564c7af9ab446d245ba66adc8cda2f61d1d162f842899557499e80b715993a"
+        }
+      ],
+      "qualification": {
+        "scope": "Three tiny CPU chart fixtures against actual Torch CPU fallback",
+        "actual_numba_selected": true,
+        "all_fixture_faces_covered": true,
+        "overlapping_chart_interior_pixels": 0,
+        "cuda_initialized": false,
+        "hd_full_mesh_uv_fit_verified": false
+      }
+    }
   },
   "sources": [
     {

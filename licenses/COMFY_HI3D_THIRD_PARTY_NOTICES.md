@@ -12,6 +12,8 @@ This inventory identifies the optional external runtime. It does not relicense t
 
 The Python dependency versions are listed separately in [requirements-comfy-hi3d.txt](../installer/requirements-comfy-hi3d.txt). Their own licences continue to apply. This version inventory is not a replacement for the complete dependency notices needed by a future redistributable installer.
 
+The optional CPU atlas packer uses Numba 0.67.0 and llvmlite 0.49.0. Preserve the licence and bundled third-party notices shipped in those distributions (`numba-0.67.0.dist-info/licenses/LICENSE`, `LICENSES.third-party`, and `llvmlite-0.49.0.dist-info/LICENSE`, `LICENSE.thirdparty`). llvmlite's third-party notice includes the Apache License 2.0 with LLVM Exceptions. Their exact wheel and notice hashes are recorded in the component manifest. Small CPU fixture validation does not establish that a complete HD UV workload fits available memory.
+
 ## Existing model licence documents
 
 These documents are already present in Studio and are referenced rather than duplicated:

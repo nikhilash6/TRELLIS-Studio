@@ -225,12 +225,12 @@ def _validate_glb(path):
 
 
 def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
-                config_path=None, cancelled=None):
+                config_path=None, cancelled=None, workflow_options=None):
     """Run one pinned profile and atomically publish its verified GLB."""
     if profile_id in {'hi3d_comfy_1024', 'hi3d_comfy_1536'}:
         from hi3d_comfy import run_profile as hi3d_run
         return hi3d_run(profile_id, image_path, output_path, job_dir, progress,
-                        config_path=config_path, cancelled=cancelled)
+                        config_path=config_path, cancelled=cancelled, workflow_options=workflow_options)
     runtime = _runtime(profile_id, config_path)
     if profile_id == 'high_detail_comfy':
         background = Path(runtime['environment']['U2NET_HOME']) / 'u2net.onnx'

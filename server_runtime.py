@@ -453,6 +453,11 @@ class ServerRuntime:
             preserved = {'manifest.json', 'settings.json', 'status.json', 'generation.log', 'server-work.json'}
         elif folder.parent == workspace.outputs:
             preserved = set(REFERENCE_FILES)
+            if read(folder / 'settings.json', {}).get('workflow_id') in HI3D_COMFY_PROFILES:
+                preserved.update({'hi3d-comfy.log', 'hi3d-comfy-prompt.json', 'hi3d-comfy-history.json',
+                                  'hi3d-comfy-receipt.json', 'hi3d-memory-stop.json'})
+                if preserve_recovery:
+                    preserved.update({'hi3d-geometry.glb', 'hi3d-geometry-receipt.json'})
             if preserve_recovery:
                 from native_recovery import DIRECTORY, availability, compact
                 if (await asyncio.to_thread(availability, folder, read(folder / 'settings.json', {})))['available']:
