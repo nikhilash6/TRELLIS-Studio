@@ -651,6 +651,8 @@
 !/tests/sculpt_upload.mjs
 
 !/native_generation_capture.py
+!/face_reference_texture.py
+!/tests/face_reference_texture.py
 !/generation_support.py
 !/tests/native_generation_capture.py
 !/tests/native_reference_mask.py

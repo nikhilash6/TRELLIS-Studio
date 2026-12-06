@@ -69,6 +69,7 @@ jobs:
           python -B tests/native_pixal_memory.py
           python -B tests/native_ultratex_memory.py
           python -B tests/native_texture_reference.py
+          python -B tests/face_reference_texture.py
           python -B tests/collection_preview_cache.py
           python -B tests/collection_preview_renderer.py
           python -B tests/sculpt_geometry.py

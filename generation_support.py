@@ -146,7 +146,7 @@ NUMERIC_OPTIONS = {
 }
 BOOLEAN_OPTIONS = {'low_vram', 'keep_models_loaded', 'generate_texture_slat', 'use_tiled_decoder',
     'sparse_structure_postprocessing', 'fill_holes', 'keep_only_shell', 'remove_floaters',
-    'remove_inner_faces', 'remove_background', 'bake_on_vertices', 'double_side_material'}
+    'remove_inner_faces', 'remove_background', 'bake_on_vertices', 'double_side_material', 'face_reference'}
 ENUM_OPTIONS = {
     'background_model': {'u2net', 'birefnet'},
     'geometry_backend': {'trellis2_gguf', 'pixal3d'}, 'modelname': {'TRELLIS.2-4B'},

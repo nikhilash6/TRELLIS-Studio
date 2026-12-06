@@ -1,5 +1,6 @@
 """TRELLIS Server account and accounting regressions against a disposable database."""
 from concurrent.futures import ThreadPoolExecutor
+import ast
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -27,7 +28,88 @@ def profile(name):
     return dict(first_name=name, last_name='Test', email=name + '@example.test')
 
 
+def check_finishing_reservations():
+    # Execute the actual estimator without importing the web runtime in stdlib CI.
+    root = Path(__file__).resolve().parents[1]
+    source = ast.parse((root / 'server_runtime.py').read_text(encoding='utf-8'))
+    estimator = next(node for node in source.body if isinstance(node, ast.FunctionDef)
+                     and node.name == 'reserve_bytes')
+    profiles = ast.parse((root / 'generation_profiles.py').read_text(encoding='utf-8'))
+    profiles = next(node for node in profiles.body if isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == 'STANDALONE_PROFILES'
+                            for target in node.targets))
+    mib = 1024**2
+    scope = {'MIB': mib, 'RIG_REFINEMENT_WORKER': 'rig_refinement_worker.py'}
+    exec(compile(ast.Module(body=[profiles, estimator], type_ignores=[]), 'server_runtime.py', 'exec'), scope)
+    reserve = scope['reserve_bytes']
+    with TemporaryDirectory(prefix='trellis-finishing-reservation-') as directory:
+        folder = Path(directory)
+        source = folder / 'source.glb'
+        # Only stat() is needed: reserve a representative logical size, not a
+        # dense mesh allocation or a large in-memory binary fixture.
+        with source.open('wb') as stream:
+            stream.truncate(100 * mib)
+        before = source.stat()
+        for operation, copies in (('texture_projection', 2), ('multiview_texture_refinement', 3),
+                                  ('reference_retexture', 3)):
+            settings = dict(source_kind=operation, texture_size=4096, asset_type='imported')
+            expected = 128 * mib + copies * before.st_size
+            assert reserve(settings, 'model_finishing_worker.py', folder) == expected
+            for workflow in scope['STANDALONE_PROFILES']:
+                inherited = dict(settings, workflow_id=workflow, engine='studio_workflow',
+                                 workflow_options={'25': {'face_reference': True}})
+                actual = reserve(inherited, 'model_finishing_worker.py', folder)
+                assert actual == expected, (workflow, operation, actual, expected)
+                assert inherited == dict(settings, workflow_id=workflow, engine='studio_workflow',
+                                         workflow_options={'25': {'face_reference': True}})
+        # The same workflow identifiers must still select the historical
+        # native-generation budgets when the actual worker is a generator.
+        for workflow, budget in (('high_detail_native', 256), ('game_asset_native', 64)):
+            assert reserve({'workflow_id': workflow}, 'worker.py', folder) == budget * mib
+        face_settings = {'workflow_id': 'high_detail_native', 'workflow_options': {'25': {'face_reference': True}}}
+        face_budget = reserve(face_settings, 'worker.py', folder)
+        assert face_budget == (256 + 1536) * mib
+        assert reserve(face_settings, 'rig_worker.py', folder) == 256 * mib
+        for flag in (False, None, 1, 'true'):
+            settings = {'workflow_id': 'high_detail_native', 'workflow_options': {'25': {'face_reference': flag}}}
+            assert reserve(settings, 'worker.py', folder) == 256 * mib
+        assert reserve(dict(face_settings, workflow_id='game_asset_native'), 'worker.py', folder) == 64 * mib
+        # This is quota headroom for the new optional stage, not a new cap on
+        # historical core generation. Keep the estimator stdlib-only: inspect
+        # owning literal bounds without importing NumPy/OpenCV/web modules.
+        def literal_bound(file, name):
+            tree = ast.parse((root / file).read_text(encoding='utf-8'))
+            entry = next(node for node in tree.body if isinstance(node, ast.Assign)
+                         and any(isinstance(target, ast.Name) and target.id == name for target in node.targets))
+            return eval(compile(ast.Expression(entry.value), file, 'eval'), {'__builtins__': {}})
+        model_cap = literal_bound('face_reference_texture.py', 'MAX_MODEL_BYTES')
+        source_pixels = literal_bound('face_reference_texture.py', 'MAX_SOURCE_PIXELS')
+        crop_pixels = literal_bound('texture_projection.py', 'MAX_REFERENCE_PIXELS')
+        atlas = literal_bound('texture_projection.py', 'MAX_ATLAS')
+        # Source GLB copy + append-only candidate prefix + RGBA atlas growth,
+        # full reference/crop pixel envelopes and 64 MiB container/render slack.
+        planning_bytes = 2 * model_cap + 4 * atlas**2 + 4 * source_pixels + 4 * crop_pixels + 64 * mib
+        assert face_budget - 256 * mib >= planning_bytes
+        store = Store(folder / 'face-quota.sqlite3')
+        admin = store.bootstrap_admin(profile('FaceAdmin'), PASSWORD)['id']
+        user = store.register(profile('FaceArtist'), PASSWORD)['id']
+        store.update_user(admin, user, dict(status='active', disk_limit_bytes=face_budget - 1))
+        expect_error(lambda: store.reserve_job(user, 'face-over-limit', generation=False,
+                                              reserve_bytes=face_budget), 413)
+        assert store.get_user(user)['storage_reserved_bytes'] == 0
+        store.update_user(admin, user, dict(disk_limit_bytes=face_budget))
+        for terminal in ('done', 'error', 'cancelled'):
+            identifier = 'face-' + terminal
+            store.reserve_job(user, identifier, generation=False, reserve_bytes=face_budget)
+            assert store.get_user(user)['storage_reserved_bytes'] == face_budget
+            store.finish_job(user, identifier, terminal)
+            assert store.get_user(user)['storage_reserved_bytes'] == 0
+        after = source.stat()
+        assert (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+
+
 def run():
+    check_finishing_reservations()
     with TemporaryDirectory(prefix='trellis-server-store-') as directory:
         path = Path(directory) / 'studio.sqlite3'
         store = Store(path)

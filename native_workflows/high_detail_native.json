@@ -1101,6 +1101,13 @@
           ]
         },
         {
+          "name": "face_reference",
+          "label": "Reference facial colors",
+          "kind": "boolean",
+          "default": false,
+          "hint": "Optional CPU face-color projection after UltraTex. Requires TRELLIS.2 GGUF, opaque UltraTex UV materials and the optional local YuNet detector. May retain source lighting; unavailable, unclear, ambiguous or nonfrontal faces are skipped and keep the generated materials."
+        },
+        {
           "name": "seed",
           "label": "Seed",
           "kind": "integer",
