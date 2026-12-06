@@ -72,6 +72,13 @@ Use **Save a copy** to name your own **Game Asset** or **High Detail** recipe. I
 
 With **UltraTex**, High Detail prepares its foreground mask on the CPU while the geometry pipeline runs. For opaque meshes that need UVs, Studio unwraps the finished surface and sends its UVs and normals directly to UltraTex. UltraTex generates the final colour, roughness and metallic maps at the selected atlas size.
 
+**High Detail · Characters** is a built-in single-image character recipe with
+BiRefNet foreground isolation and UltraTex 4K materials. It keeps High Detail's
+geometry settings and requires the installed BiRefNet and UltraTex components.
+Inspect hair, crowns and accessories in the saved cutout before judging the final
+model. The original **High Detail** remains selected at startup. Profile copies,
+object-specific seeds and saved generation recipes keep their existing behavior.
+
 High Detail completes geometry and UV preparation in a separate process that exits before UltraTex starts. This releases its model weights, CUDA context and native allocation pools at the phase boundary. During native UltraTex, only the active VAE encoder or decoder occupies GPU memory; both are offloaded during diffusion. These changes preserve the saved sampling settings, seeds, geometry and material recipe.
 
 High Detail runs in the Studio worker with an optional portable GGUF component and local model weights. The component uses the CUDA backend. The settings mark unavailable backends and inputs ignored by the upstream recipe. **High Detail (Props)** uses the earlier Studio recipe for objects.

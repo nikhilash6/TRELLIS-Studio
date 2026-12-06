@@ -1,5 +1,6 @@
 """TRELLIS Server account and accounting regressions against a disposable database."""
 from concurrent.futures import ThreadPoolExecutor
+import ast
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -27,7 +28,48 @@ def profile(name):
     return dict(first_name=name, last_name='Test', email=name + '@example.test')
 
 
+def check_finishing_reservations():
+    # Execute the actual estimator without importing the web runtime in stdlib CI.
+    root = Path(__file__).resolve().parents[1]
+    source = ast.parse((root / 'server_runtime.py').read_text(encoding='utf-8'))
+    estimator = next(node for node in source.body if isinstance(node, ast.FunctionDef)
+                     and node.name == 'reserve_bytes')
+    profiles = ast.parse((root / 'generation_profiles.py').read_text(encoding='utf-8'))
+    profiles = next(node for node in profiles.body if isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == 'STANDALONE_PROFILES'
+                            for target in node.targets))
+    mib = 1024**2
+    scope = {'MIB': mib, 'RIG_REFINEMENT_WORKER': 'rig_refinement_worker.py'}
+    exec(compile(ast.Module(body=[profiles, estimator], type_ignores=[]), 'server_runtime.py', 'exec'), scope)
+    reserve = scope['reserve_bytes']
+    with TemporaryDirectory(prefix='trellis-finishing-reservation-') as directory:
+        folder = Path(directory)
+        source = folder / 'source.glb'
+        # Only stat() is needed: reserve a representative logical size, not a
+        # dense mesh allocation or a large in-memory binary fixture.
+        with source.open('wb') as stream:
+            stream.truncate(100 * mib)
+        before = source.stat()
+        for operation, copies in (('texture_projection', 2), ('multiview_texture_refinement', 3),
+                                  ('reference_retexture', 3)):
+            settings = dict(source_kind=operation, texture_size=4096, asset_type='imported')
+            expected = 128 * mib + copies * before.st_size
+            assert reserve(settings, 'model_finishing_worker.py', folder) == expected
+            for workflow in scope['STANDALONE_PROFILES']:
+                inherited = dict(settings, workflow_id=workflow, engine='studio_workflow')
+                actual = reserve(inherited, 'model_finishing_worker.py', folder)
+                assert actual == expected, (workflow, operation, actual, expected)
+                assert inherited == dict(settings, workflow_id=workflow, engine='studio_workflow')
+        # The same workflow identifiers must still select the historical
+        # native-generation budgets when the actual worker is a generator.
+        for workflow, budget in (('high_detail_native', 256), ('game_asset_native', 64)):
+            assert reserve({'workflow_id': workflow}, 'worker.py', folder) == budget * mib
+        after = source.stat()
+        assert (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+
+
 def run():
+    check_finishing_reservations()
     with TemporaryDirectory(prefix='trellis-server-store-') as directory:
         path = Path(directory) / 'studio.sqlite3'
         store = Store(path)

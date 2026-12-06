@@ -93,16 +93,18 @@ def reserve_bytes(settings, script, folder):
         if settings.get('source_kind') == 'face_refinement':
             return 16 * MIB + read(folder/'face-request.json')['source_bytes']
         return 48 * MIB
+    if script == 'model_finishing_worker.py':
+        # Derived copies can retain their parent's native workflow identifier.
+        # Reserve for the running finisher, rather than its historical generator.
+        source_bytes = (folder / 'source.glb').stat().st_size
+        copies = 3 if settings.get('source_kind') in ('multiview_texture_refinement','reference_retexture') else 2
+        return 128 * MIB + copies * source_bytes
     if settings.get('workflow_id') in STANDALONE_PROFILES:
         return (256 if settings['workflow_id'] == 'high_detail_native' else 64) * MIB
     if script == 'rig_worker.py' and (settings.get('creature_phase') or
                                       (settings.get('rig_options') or {}).get('profile') == 'advanced'):
         source_bytes = (folder / 'source.glb').stat().st_size
         return 128 * MIB + 4 * source_bytes
-    if script == 'model_finishing_worker.py':
-        source_bytes = (folder / 'source.glb').stat().st_size
-        copies = 3 if settings.get('source_kind') in ('multiview_texture_refinement','reference_retexture') else 2
-        return 128 * MIB + copies * source_bytes
     if script=='generated_animation_worker.py' and settings.get('generated_animation_action')=='apply':
         return 32*MIB+3*(folder/'source.glb').stat().st_size+tree_bytes(folder/'LODs')
     if script=='generated_animation_worker.py' and settings.get('generated_animation_engine')=='unimate':

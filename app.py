@@ -24,7 +24,7 @@ from generation_options import (normalize_options, options_for_job, schema as ge
 from asset_taxonomy import ASSET_TYPES, SYSTEM_TYPES, schema as taxonomy_schema
 from generation_profiles import (COMFY_INPUT_FILES, COMFY_PROFILES, STANDALONE_PROFILES, WORKFLOW_PROFILES,
                                  DETAIL_STUDY, DENSE_MASTER_DESCRIPTION, PROPS_PROFILE, STARTUP_PROFILE, PIXAL_MULTIVIEW_PROFILE,
-                                 NATIVE_MULTIVIEW_PROFILES, ProfileStore,
+                                 CHARACTERS_PROFILE, NATIVE_MULTIVIEW_PROFILES, ProfileStore,
                                  builtin_profiles, workflow_descriptor)
 from native_workflow_options import geometry_backend as workflow_geometry, settings as workflow_settings, summary as workflow_summary
 from gpu_runtime import forward_gpu_to_wsl, guided_install, select_gpu
@@ -1006,6 +1006,19 @@ def profile_response(profile, descriptions, availability):
         if key not in availability:
             availability[key] = workflow_capability(*key[:3], view_mode=mode)
         workflow.update(availability[key])
+        if preset == 'high_detail_native':
+            from native_high_detail import requires_birefnet_reference
+            if requires_birefnet_reference(options):
+                from native_pixal3d import texture_mask_status
+                mask_capability = texture_mask_status()
+                if not mask_capability['available']:
+                    workflow.update(mask_capability)
+        if profile['id'] == CHARACTERS_PROFILE:
+            from copy import deepcopy
+            workflow['advanced'] = deepcopy(workflow['advanced'])
+            for stage in workflow['advanced']:
+                for field in stage['fields']:
+                    field['default'] = options[stage['id']][field['name']]
         if settings.get('multiview_only'):
             settings['geometry_resolution'] = settings['resolution'] = workflow['resolution'] = 1024
             workflow['multiview_only'] = True
@@ -1129,7 +1142,7 @@ def new_workflow_options(profile_id, overrides, *, saved=None, view_mode='single
 
 
 async def save_profile(request, identifier=None):
-    if identifier in GENERATION_PRESETS or identifier in WORKFLOW_PROFILES or identifier == DETAIL_STUDY or identifier in NATIVE_MULTIVIEW_PROFILES:
+    if identifier in GENERATION_PRESETS or identifier in WORKFLOW_PROFILES or identifier in (DETAIL_STUDY, CHARACTERS_PROFILE) or identifier in NATIVE_MULTIVIEW_PROFILES:
         raise HTTPException(403, 'This built-in profile is protected. Save a custom copy instead.')
     async with LOCK:
         try:
@@ -1149,7 +1162,7 @@ async def update_profile(identifier: str, request: Request):
 
 @app.delete('/api/profiles/{identifier}')
 async def delete_profile(identifier: str):
-    if identifier in GENERATION_PRESETS or identifier in WORKFLOW_PROFILES or identifier == DETAIL_STUDY or identifier in NATIVE_MULTIVIEW_PROFILES:
+    if identifier in GENERATION_PRESETS or identifier in WORKFLOW_PROFILES or identifier in (DETAIL_STUDY, CHARACTERS_PROFILE) or identifier in NATIVE_MULTIVIEW_PROFILES:
         raise HTTPException(403, 'This built-in profile is protected.')
     async with LOCK:
         try:
@@ -1879,7 +1892,7 @@ async def generate(image: UploadFile = File(...), name: str = Form('Object'), pr
     if WORKSPACE_CONFIG:
         queue_only = True
     profile = None
-    if profile_id.startswith('user_') or profile_id in NATIVE_MULTIVIEW_PROFILES:
+    if profile_id.startswith('user_') or profile_id in NATIVE_MULTIVIEW_PROFILES or profile_id == CHARACTERS_PROFILE:
         try: profile = next((p for p in PROFILES.list() if p['id'] == profile_id), None)
         except ValueError as error: raise HTTPException(422, str(error)) from error
         if profile is None: raise HTTPException(400, 'Profile not found; reload profiles.')

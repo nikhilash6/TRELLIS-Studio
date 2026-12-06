@@ -14,6 +14,7 @@ DENSE_MASTER_DESCRIPTION = ('Keeps the complete decoded geometry and materials b
 DETAIL_STUDY = 'detail_study'
 PROPS_PROFILE = 'high_detail'
 STARTUP_PROFILE = 'high_detail_native'
+CHARACTERS_PROFILE = 'high_detail_characters'
 PIXAL_MULTIVIEW_PROFILE = 'high_detail_pixal3d_multiview'
 GAME_MULTIVIEW_PROFILE = 'game_asset_pixal3d_multiview'
 NATIVE_MULTIVIEW_PROFILES = {PIXAL_MULTIVIEW_PROFILE: 'high_detail_native', GAME_MULTIVIEW_PROFILE: 'game_asset_native'}
@@ -96,6 +97,21 @@ def builtin_profiles():
                         texture_method=recipe['texture_method'], multiview_texture_refinement=False)
         profiles.append(dict(id=key, name=recipe['name'], builtin=True, settings=settings,
                              description=recipe['description'], workflow=workflow_descriptor(key)))
+    # A character recipe shares the existing High Detail worker. Object seeds
+    # remain per generation, and the original High Detail/startup recipes stay intact.
+    options = workflow_settings('high_detail_native', {
+        '12': {'background_model': 'birefnet'},
+        '25': {'texture_method': 'ultratex', 'ultratex_size': 4096},
+    })
+    for stage in options.values():
+        stage.pop('seed', None)
+    profiles.append(dict(id=CHARACTERS_PROFILE, name='High Detail · Characters', builtin=True,
+                         settings=dict(preset='high_detail_native', resolution=1024, triangles=2_000_000,
+                                       texture_size=4096, remove_bg=True, advanced={}, texture_method='ultratex',
+                                       multiview_texture_refinement=False, workflow_options=options),
+                         description='Character recipe with BiRefNet CPU background removal and UltraTex 4K materials. '
+                                     'Keeps the High Detail geometry stages; review faces, fine geometry and materials.',
+                         workflow=workflow_descriptor('high_detail_native')))
     # This preset shares High Detail's finishing recipe and worker; only its
     # initial geometry and reference mode differ from the original profile.
     options = workflow_settings('high_detail_native', {

@@ -1,4 +1,6 @@
 """CPU-only optional High Detail mask selection and legacy recovery contracts."""
+import ast
+import asyncio
 import copy
 from contextlib import contextmanager, nullcontext
 import hashlib
@@ -25,6 +27,142 @@ from studio_api import StudioServices as StudioAPI
 
 def recipe(**reference):
     return workflow_settings('high_detail_native', {'12':reference,'25':{'texture_method':'ultratex'}})
+
+
+class CharacterProfileTests(unittest.TestCase):
+    def test_builtin_is_the_complete_seedless_character_recipe_without_changing_defaults(self):
+        from generation_profiles import (CHARACTERS_PROFILE, NATIVE_MULTIVIEW_PROFILES, STARTUP_PROFILE,
+                                         STANDALONE_PROFILES, ProfileStore, builtin_profiles)
+        from generation_options import DEFAULT_PROFILE
+        profiles={profile['id']:profile for profile in builtin_profiles()}
+        profile=profiles[CHARACTERS_PROFILE]
+        self.assertEqual(profile['name'],'High Detail · Characters')
+        self.assertTrue(profile['builtin'])
+        self.assertEqual(profile['settings']['preset'],'high_detail_native')
+        self.assertNotIn(CHARACTERS_PROFILE,STANDALONE_PROFILES)
+        self.assertNotIn(CHARACTERS_PROFILE,NATIVE_MULTIVIEW_PROFILES)
+        self.assertNotIn('multiview_only',profile['settings'])
+        expected=workflow_settings('high_detail_native',{'12':{'background_model':'birefnet'},
+                                                        '25':{'texture_method':'ultratex','ultratex_size':4096}})
+        for stage in expected.values():stage.pop('seed',None)
+        self.assertEqual(profile['settings']['workflow_options'],expected)
+        baseline=workflow_settings('high_detail_native')
+        hydrated=workflow_settings('high_detail_native',expected)
+        differences={(stage,key) for stage,values in hydrated.items() for key,value in values.items()
+                     if value!=baseline[stage][key]}
+        self.assertEqual(differences,{('12','background_model'),('25','texture_method'),('25','ultratex_size')})
+        self.assertEqual((STARTUP_PROFILE,DEFAULT_PROFILE),('high_detail_native','game_d'))
+        self.assertNotIn('workflow_options',profiles[STARTUP_PROFILE]['settings'])
+        self.assertEqual(baseline['12']['background_model'],'u2net')
+        with TemporaryDirectory() as directory:
+            store=ProfileStore(Path(directory)/'profiles.json')
+            private=store.save(dict(name='Preserved private recipe',settings={'preset':'high_detail_native','workflow_options':{}}))
+            before=store.path.read_bytes()
+            self.assertIn(profile,store.list())
+            self.assertEqual(store.path.read_bytes(),before)
+            saved=store.save(dict(name='Editable character copy',settings={'preset':'high_detail_native',
+                                                                          'workflow_options':expected}))
+            self.assertFalse(saved['builtin'])
+            self.assertEqual(saved['settings']['workflow_options'],expected)
+            self.assertEqual(next(p for p in ProfileStore(store.path).list() if p['id']==private['id']),private)
+
+    def test_character_job_uses_the_existing_high_detail_worker_and_exact_options(self):
+        from generation_profiles import CHARACTERS_PROFILE,builtin_profiles
+        profile=next(p for p in builtin_profiles() if p['id']==CHARACTERS_PROFILE)
+        source=ast.parse((ROOT/'worker.py').read_text(encoding='utf-8'))
+        function=next(node for node in source.body if isinstance(node,ast.FunctionDef)
+                      and node.name=='generate_standalone_workflow')
+        class EngineBoundaryReached(Exception):pass
+        with TemporaryDirectory() as directory:
+            folder=Path(directory);image=folder/'workflow-input.png';image.write_bytes(b'original fixture')
+            options=workflow_settings('high_detail_native',profile['settings']['workflow_options'])
+            settings=dict(workflow_id=profile['settings']['preset'],workflow_options=options,view_mode='single',
+                          workflow_input=image.name,profile={'id':profile['id'],'name':profile['name']})
+            scope=dict(settings=settings,JOB=folder,Path=Path,TemporaryDirectory=TemporaryDirectory,status=Mock())
+            exec(compile(ast.Module(body=[function],type_ignores=[]),'worker.py','exec'),scope)
+            with patch.object(native,'run_profile',side_effect=EngineBoundaryReached) as engine, \
+                 self.assertRaises(EngineBoundaryReached):
+                scope['generate_standalone_workflow']()
+            self.assertEqual(engine.call_args.args[0],image)
+            self.assertEqual(engine.call_args.args[2],folder)
+            self.assertEqual(engine.call_args.args[3],options)
+            self.assertEqual(image.read_bytes(),b'original fixture')
+
+    def test_desktop_server_catalogue_gates_copy_and_json_submission_preserve_history(self):
+        from _support import isolated_workspace
+        from builtin_multiview_profile import request
+        from generation_profiles import CHARACTERS_PROFILE
+        from server_runtime import PrivateStudio
+
+        async def verify(module,server):
+            module.STUDIO.workspace.queue['paused']=True
+            old=module.PROFILES.save(dict(name='Preserved private character recipe',
+                                         settings={'preset':'high_detail_native','workflow_options':{}}))
+            store_before=module.PROFILES.path.read_bytes()
+            historical=module.OUTPUT/('8'*32);historical.mkdir()
+            old_recipe=recipe();old_recipe['12'].pop('background_model')
+            write(historical/'settings.json',dict(name='Historical fixture',workflow_id='high_detail_native',
+                workflow_options=old_recipe,profile={'id':old['id'],'name':old['name']}))
+            history_before=(historical/'settings.json').read_bytes()
+            upload_id='7'*32;upload=module.STUDIO.workspace.root/'uploads'/upload_id;upload.mkdir(parents=True)
+            Image.new('RGB',(32,48),'gray').save(upload/'input.png')
+            write(upload/'upload.json',dict(kind='image',file='input.png',name='fixture.png'))
+            payload=dict(upload_id=upload_id,profile_id=CHARACTERS_PROFILE,name='Character fixture',height_m=1.75)
+            with patch.object(native,'runtime_status',return_value={'available':True,'reason':''}), \
+                 patch.object(module,'launch_worker',side_effect=AssertionError('No inference')):
+                for mask_ready,texture_ready,reason in [(False,True,'Install the BiRefNet CPU component.'),
+                                                        (True,False,'Install the UltraTex component.'),(True,True,'')]:
+                    with patch('native_pixal3d.texture_mask_status',return_value={
+                            'available':mask_ready,'reason':'' if mask_ready else reason}), \
+                         patch.object(native,'ultratex_status',return_value={
+                            'available':texture_ready,'reason':'' if texture_ready else reason}):
+                        code,catalogue=await request(module,'GET','/api/v1/profiles',server=server)
+                        self.assertEqual(code,200)
+                        profiles={p['id']:p for p in catalogue['profiles']};profile=profiles[CHARACTERS_PROFILE]
+                        self.assertEqual((catalogue['default_profile'],catalogue['startup_profile']),('game_d','high_detail_native'))
+                        self.assertEqual(profile['workflow']['available'],mask_ready and texture_ready)
+                        self.assertEqual(profile['settings']['texture_size'],4096)
+                        for stage_id,field_name,value in [('12','background_model','birefnet'),('25','texture_method','ultratex'),
+                                                           ('25','ultratex_size',4096)]:
+                            stage=next(s for s in profile['workflow']['advanced'] if s['id']==stage_id)
+                            self.assertEqual(next(f for f in stage['fields'] if f['name']==field_name)['default'],value)
+                        # The cached descriptor for the original preset must not
+                        # inherit this alias's mask or 4K defaults.
+                        stage=next(s for s in profiles['high_detail_native']['workflow']['advanced'] if s['id']=='12')
+                        self.assertEqual(next(f for f in stage['fields'] if f['name']=='background_model')['default'],'u2net')
+                        if not mask_ready or not texture_ready:
+                            self.assertIn(reason,profile['workflow']['reason'])
+                            before=set(module.OUTPUT.iterdir())
+                            self.assertEqual((await request(module,'POST','/api/v1/generations',payload,server=server))[0],503)
+                            self.assertEqual(set(module.OUTPUT.iterdir()),before)
+                        else:
+                            code,result=await request(module,'POST','/api/v1/generations',payload,server=server)
+                            self.assertEqual(code,202,result)
+                            saved=read(module.OUTPUT/result['id']/'settings.json')
+                            self.assertEqual(saved['profile'],{'id':CHARACTERS_PROFILE,'name':'High Detail · Characters'})
+                            self.assertEqual((saved['workflow_id'],saved['preset'],saved['engine'],saved['view_mode']),
+                                             ('high_detail_native','high_detail_native','studio_workflow','single'))
+                            self.assertEqual(saved['workflow_options'],workflow_settings('high_detail_native',profile['settings']['workflow_options']))
+                            self.assertEqual(saved['texture_size'],4096)
+                            copy_payload=dict(name='Editable character fixture',settings={'preset':'high_detail_native',
+                                'workflow_options':profile['settings']['workflow_options']})
+                            self.assertEqual((await request(module,'PUT','/api/profiles/'+CHARACTERS_PROFILE,copy_payload,server=server))[0],403)
+                            self.assertEqual((await request(module,'DELETE','/api/profiles/'+CHARACTERS_PROFILE,server=server))[0],403)
+                            self.assertEqual(module.PROFILES.path.read_bytes(),store_before)
+                            code,copied=await request(module,'POST','/api/profiles',copy_payload,server=server)
+                            self.assertEqual(code,201,copied)
+                            self.assertFalse(copied['builtin'])
+                            self.assertEqual(copied['settings']['workflow_options'],profile['settings']['workflow_options'])
+                self.assertEqual(next(p for p in module.PROFILES.list() if p['id']==old['id']),old)
+                self.assertEqual((historical/'settings.json').read_bytes(),history_before)
+
+        with isolated_workspace('builtin-characters') as root, patch('gpu_runtime.select_gpu'), \
+             patch('gpu_runtime.forward_gpu_to_wsl'), patch('collection_preview.CollectionPreviews.start'):
+            import app
+            asyncio.run(verify(app,False))
+            private=PrivateStudio(root/'private-server','a'*32)
+            try:asyncio.run(verify(private.studio,True))
+            finally:sys.modules.pop(private.module_name,None)
 
 
 class ReferenceMaskTests(unittest.TestCase):
