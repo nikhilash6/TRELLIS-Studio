@@ -16,7 +16,7 @@ if (-not $WorkshopOnly -and -not $RigOnly -and -not $VerifyOnly -and -not $Accep
     Write-Host 'TRELLIS Studio code: MIT. Model dependencies retain their own terms.'
     Write-Host 'DINOv3 is governed by licenses\DINOv3-LICENSE.md, including use restrictions.'
     Write-Host 'Read: https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md'
-    if ((Read-Host 'After reading it, type ACCEPT to accept the DINOv3 license, or anything else to exit') -cne 'ACCEPT') { Write-Host 'No installation performed.';exit 1 }
+    if (([string](Read-Host 'After reading it, type ACCEPT to accept the DINOv3 license, or anything else to exit')).Trim().ToUpperInvariant() -cne 'ACCEPT') { Write-Host 'No installation performed.';exit 1 }
     $AcceptDinoV3License=$true
 }
 $taskUv=Join-Path $taskRoot '.tools\uv\uv.exe'
@@ -35,6 +35,11 @@ else {
     if ($LASTEXITCODE -ne 0) { throw 'Python 3.11 provisioning failed.' }
     $taskPython=(& $taskUv python find 3.11).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'Python 3.11 was not found.' }
+}
+if ($AcceptDinoV3License -and -not $VerifyOnly) {
+    # This flag comes only from an explicit CLI choice or the visible agreement prompt.
+    & $taskPython -I -B (Join-Path $taskRoot 'component_install_state.py') --root $taskRoot --accept-license dinov3
+    if ($LASTEXITCODE -ne 0) { throw 'The DINOv3 acceptance could not be recorded against the packaged agreement.' }
 }
 $taskArguments=@((Join-Path $taskRoot 'installer\setup.py'),'--uv',$taskUv,'--wsl-distribution',$WslDistribution)
 if ($AcceptDinoV3License) { $taskArguments+='--accept-dinov3-license' }

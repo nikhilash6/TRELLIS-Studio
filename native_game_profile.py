@@ -122,12 +122,18 @@ def runtime_status(backend='pixal3d', *, view_mode='single'):
     verification_key = 'pixal3d_multiview' if view_mode == 'multi' else backend
     qualification = results.get('pixal3d_multiview_qualification', {}) if isinstance(results, dict) else {}
     qualified_multi = valid_multiview_qualification(qualification)
-    if not isinstance(results, dict) or results.get(verification_key) is not True or view_mode == 'multi' and not qualified_multi:
-        return {'available': False, 'reason': 'Game Asset multi-view needs a complete local GPU test. From the installation folder run .\\.venv\\Scripts\\python.exe installer\\install_native_workflows.py --qualify-game-multiview FRONT LEFT, replacing FRONT and LEFT with quoted image paths. See the qualification guide.' if view_mode == 'multi'
-                else 'This standalone Game Asset combination is still being compared.',
-                **({'experimental': True} if view_mode == 'multi' else {})}
-    return {'available': True, 'reason': 'Experimental Game Asset multi-view workflow. Review geometry, normals and materials before keeping the result.' if view_mode == 'multi' else '',
-            **({'experimental': True} if view_mode == 'multi' else {})}
+    qualified = (isinstance(results, dict) and results.get(verification_key) is True
+                 and (view_mode != 'multi' or qualified_multi))
+    from native_experimental import opt_in_status
+    choice = opt_in_status(ROOT, backend=backend, view_mode=view_mode)
+    enabled = choice['experimental_enabled']
+    return {'available': qualified or enabled, 'prerequisites_ready': True, 'qualified': qualified,
+            'experimental': not qualified or view_mode == 'multi', 'opt_in_required': not qualified and not enabled,
+            'reason': ('' if qualified and view_mode != 'multi' else
+                       'Experimental workflow. Review geometry, normals and materials before keeping the result.'
+                       if qualified or enabled else
+                       'Components are ready. Run a local GPU qualification or explicitly enable this experimental workflow in Components.'),
+            **choice}
 
 
 def texture_mesh(source, image, mask, output, work, progress=None, *, options=None, preview_job=None):

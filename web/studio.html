@@ -17,6 +17,8 @@
 <link rel="stylesheet" href="/web/studio-shell.css?v=local-goal-polish">
 <link rel="stylesheet" href="/web/reference-retexture.css?v=local-retexture-polish">
 <link rel="stylesheet" href="/web/sculpt-workshop.css?v=sculpt-selective-1">
+<link rel="stylesheet" href="/web/components.css?v=1">
+<script type="module" src="/web/components.js?v=1"></script>
 </head><body>
 <header class="topbar">
   <div class="studio-brand-group">
@@ -36,7 +38,7 @@
     <button type="button" data-workflow-tab="terrainTab" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="/web/icons.svg#terrain"/></svg>Terrain</button>
     <button type="button" data-workflow-tab="rigTab" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="/web/icons.svg#motion"/></svg>Animation</button>
   </nav>
-  <div class="top-status"><span class="online-dot"></span><span id="runtime">Connecting to the engine…</span><a class="developer-link" href="/developers" title="API & MCP documentation" aria-label="API and MCP documentation"><svg class="ui-icon" aria-hidden="true"><use href="/web/icons.svg#details"/></svg></a><button id="shutdown" class="quiet" type="button" title="Stop the local server">Stop</button></div>
+  <div class="top-status"><span class="online-dot"></span><span id="runtime">Connecting to the engine…</span><button id="openComponents" class="components-opener" type="button" aria-label="Open components"><svg class="ui-icon" aria-hidden="true"><use href="/web/icons.svg#layers"/></svg><span>Components</span></button><a class="developer-link" href="/developers" title="API & MCP documentation" aria-label="API and MCP documentation"><svg class="ui-icon" aria-hidden="true"><use href="/web/icons.svg#details"/></svg></a><button id="shutdown" class="quiet" type="button" title="Stop the local server">Stop</button></div>
 </header>
 <div id="versionNotice" class="version-notice" role="status" hidden><span id="versionNoticeText"></span> <a id="reloadStudio" href="/" hidden>Reload Studio</a></div>
 <div class="app-shell">

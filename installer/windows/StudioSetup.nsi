@@ -136,8 +136,17 @@ Page custom ShowUniMateOptions SaveUniMateOptions
 Page custom ShowShortcutOptions SaveShortcutOptions
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "$(UninstallKeepData)"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
+!define MUI_FINISHPAGE_TITLE "$(UninstallKeptTitle)"
+!define MUI_FINISHPAGE_TEXT "$(UninstallKeptDetails)"
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_TEXT "$(OpenRetainedFolder)"
+!define MUI_FINISHPAGE_RUN_FUNCTION un.OpenRetainedFolder
+!define MUI_FINISHPAGE_RUN_NOTCHECKED
+!define MUI_FINISHPAGE_NOREBOOTSUPPORT
+!insertmacro MUI_UNPAGE_FINISH
 !insertmacro MUI_LANGUAGE "English"
 
 LangString LaunchLabel ${LANG_ENGLISH} "Open TRELLIS from its tray icon"
@@ -147,9 +156,13 @@ LangString DifferentUninstall ${LANG_ENGLISH} "This folder is not a recognized $
 LangString StudioRunning ${LANG_ENGLISH} "This copy of TRELLIS or its installer is still running. Stop Desktop / Server, then quit its tray icon before continuing. No process was stopped."
 LangString MarkerFailed ${LANG_ENGLISH} "Setup could not prepare the installation folder: $INSTDIR. Check that the folder is writable and run Setup again."
 LangString PayloadFailed ${LANG_ENGLISH} "Setup could not copy all application files to $INSTDIR. Close any program using those files and run Setup again."
-LangString CloseForUninstall ${LANG_ENGLISH} "This copy of TRELLIS Studio is running in the background. Stop it and continue uninstalling? Your library will be kept."
+LangString CloseForUninstall ${LANG_ENGLISH} "This copy of TRELLIS Studio is running in the background. Stop its idle API and verified local HTTP MCP bridge, then uninstall program files? Models, environments, caches, library and configuration will be kept."
 LangString BusyUninstall ${LANG_ENGLISH} "Studio is running a generation or export. Let it finish before uninstalling."
-LangString CannotCloseForUninstall ${LANG_ENGLISH} "Stop TRELLIS Studio or TRELLIS Server from the Start menu and close any MCP client or component installer, then try again."
+LangString CannotCloseForUninstall ${LANG_ENGLISH} "Studio could not safely stop every connection. Stop Studio or Server from the Start menu, and disconnect or close external MCP clients and component installers before retrying.$\r$\n$\r$\n$1"
+LangString UninstallKeepData ${LANG_ENGLISH} "Remove packaged program files and shortcuts only. Models, Python environments, caches, library, profiles and configuration will remain in this folder for reuse. No downloaded data will be deleted."
+LangString UninstallKeptTitle ${LANG_ENGLISH} "Program removed; data kept"
+LangString UninstallKeptDetails ${LANG_ENGLISH} "Packaged program files and shortcuts have been removed.$\r$\n$\r$\nModels, Python environments, caches, library, profiles and configuration were kept for reuse.$\r$\n$\r$\nRetained folder:$\r$\n$INSTDIR$\r$\n$\r$\nTo retire it permanently, back up anything you need and remove only the folder you intend to delete. External data locations were not changed."
+LangString OpenRetainedFolder ${LANG_ENGLISH} "Open the retained data folder"
 LangString InstallModeTitle ${LANG_ENGLISH} "Choose how to use TRELLIS"
 LangString InstallModeSubtitle ${LANG_ENGLISH} "Choose the edition before selecting the components."
 LangString DesktopModeChoice ${LANG_ENGLISH} "TRELLIS Desktop (single user)"
@@ -1317,6 +1330,12 @@ Function un.onInit
     ClearErrors
 FunctionEnd
 
+Function un.OpenRetainedFolder
+  IfFileExists "$INSTDIR\*.*" 0 done
+  ExecShell "open" "$INSTDIR"
+  done:
+FunctionEnd
+
 Section "Uninstall"
   !insertmacro ReadStudioState "-Action ProbeUninstall"
   ${If} $0 == "10"
@@ -1340,6 +1359,7 @@ Section "Uninstall"
   !include "${UNINSTALL_FILES}"
   Delete "$INSTDIR\Uninstall.exe"
   ; Keep the owner marker with the retained library for a later reinstall.
+  DetailPrint "Program files removed. Downloaded components and personal data were kept in: $INSTDIR"
   ReadRegStr $0 HKCU "${SETUP_KEY}" "InstallDir"
   ${If} $0 == "$INSTDIR"
     DeleteRegKey HKCU "${ARP}"

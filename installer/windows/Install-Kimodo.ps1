@@ -68,7 +68,7 @@ function Invoke-KimodoInstallation {
     Write-Host 'Requires WSL2 Linux x64, Python 3.10 or newer, and a CPU with AVX2, FMA and F16C.'
     Write-Host 'NVIDIA Open Model License: https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/'
     Write-Host 'Meta Llama 3 Community License (Q8 text encoder): https://huggingface.co/LocalAI-io/Llama-3-Kimodo-GGML/blob/f583f3ee2b093f6d9ec524463b4152622abf11a6/LICENSE-META-LLAMA-3.txt'
-    if (-not $AcceptLicenses -and (Read-Host 'After reading both model licenses, type ACCEPT to accept them, or anything else to exit') -cne 'ACCEPT') {
+    if (-not $AcceptLicenses -and ([string](Read-Host 'After reading both model licenses, type ACCEPT to accept them, or anything else to exit')).Trim().ToUpperInvariant() -cne 'ACCEPT') {
         throw 'Kimodo model licenses were not accepted. No Kimodo installation was performed.'
     }
     $taskDistribution=Resolve-KimodoDistribution $taskRoot $Distribution

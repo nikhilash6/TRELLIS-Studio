@@ -11,6 +11,10 @@ import time
 import urllib.request
 import uuid
 import zipfile
+try:
+    from installer.download_progress import DownloadProgress, active_download
+except ModuleNotFoundError:
+    from download_progress import DownloadProgress, active_download
 
 
 def sha256(path):
@@ -96,8 +100,10 @@ def _fetch_once(entry, cache, reuse=None, opener=urllib.request.urlopen):
     cache = Path(cache)
     cache.mkdir(parents=True, exist_ok=True)
     target = child(cache, entry['sha256'] + '-' + entry['filename'])
+    progress = active_download.get()
     with lock(target.with_suffix(target.suffix + '.lock')):
         if verified(target, entry):
+            if progress: progress.received = target.stat().st_size
             print('Verified cache: ' + entry['filename'], flush=True)
             return target
         if target.exists():
@@ -137,7 +143,7 @@ def _fetch_once(entry, cache, reuse=None, opener=urllib.request.urlopen):
                 if length and int(length) != entry['bytes'] - start:
                     raise RuntimeError('The download size differs from the pinned manifest.')
                 total = start
-                last = 0.0
+                if progress: progress.start(start, entry['bytes'], resumed=start > 0)
                 with partial.open('ab' if start else 'wb') as stream:
                     while True:
                         block = response.read(8 * 1024**2)
@@ -147,9 +153,10 @@ def _fetch_once(entry, cache, reuse=None, opener=urllib.request.urlopen):
                         if total > entry['bytes']:
                             raise RuntimeError('The download exceeded its pinned size.')
                         stream.write(block)
-                        if time.monotonic() - last > 10:
-                            print(f'Downloading {entry["filename"]}: {total / 1024**2:.0f}/{entry["bytes"] / 1024**2:.0f} MiB', flush=True)
-                            last = time.monotonic()
+                        if progress: progress.update(total)
+        if progress:
+            progress.received = partial.stat().st_size if partial.is_file() else 0
+            progress.emit('verifying', force=True)
         if not verified(partial, entry):
             if partial.exists() and partial.stat().st_size == entry['bytes']:
                 partial.rename(partial.with_name(partial.name + '.invalid-' + uuid.uuid4().hex))
@@ -158,14 +165,33 @@ def _fetch_once(entry, cache, reuse=None, opener=urllib.request.urlopen):
         return target
 
 
-def fetch(entry, cache, reuse=None, opener=urllib.request.urlopen):
+def fetch(entry, cache, reuse=None, opener=urllib.request.urlopen, *, progress_root=None):
+    # The helper is also run from WSL; __file__ points at the same installed source tree.
+    root = Path(__file__).resolve().parents[1] if progress_root is None else Path(progress_root)
+    progress = DownloadProgress(root, entry['filename'], entry['bytes'], max_attempts=3)
+    token = active_download.set(progress)
+    try:
+        with progress.monitor():
+            result = _fetch_retries(entry, cache, reuse, opener, progress)
+        progress.emit('ready', force=True)
+        return result
+    except BaseException:
+        progress.emit('failed', force=True)
+        raise
+    finally:
+        active_download.reset(token)
+
+
+def _fetch_retries(entry, cache, reuse, opener, progress):
     import urllib.error
     for attempt in range(3):
         try:
+            progress.attempt = attempt + 1
             return _fetch_once(entry, cache, reuse, opener)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
             if attempt == 2:
                 raise RuntimeError('Download interrupted after three attempts; retry to resume: ' + entry['filename']) from error
+            progress.emit('retrying', force=True)
             time.sleep(2 * (attempt + 1))
             print('Connection interrupted; resuming ' + entry['filename'], flush=True)
 

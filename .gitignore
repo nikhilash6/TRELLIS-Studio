@@ -661,3 +661,17 @@
 !/native_ultratex/reference_evidence.py
 !/tests/native_texture_reference.py
 !/docs/GENERATION_REFERENCE_DIAGNOSTICS.md
+
+# Installation state, explicit model terms and experimental choices.
+!/component_install_state.py
+!/component_manager.py
+!/native_experimental.py
+!/installer/download_progress.py
+!/web/components.js
+!/web/components.css
+!/docs/INSTALLATION_COMPONENTS.md
+!/tests/installation_feedback.py
+!/tests/component_manager.py
+!/tests/component_install_state.py
+!/tests/component_install_state.ps1
+!/tests/windows_uninstall.ps1

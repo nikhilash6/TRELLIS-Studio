@@ -16,10 +16,14 @@ function Get-SetupPreflight {
 '@
     . (Join-Path $folder 'Install-Components.ps1')
     $script:gpuReady=$true
+    $script:toposInstalled=$false
     $script:toposCommands=@()
     function Invoke-GuidedSetupCommand([string]$Executable,[string[]]$Arguments) {
         if ($Arguments -match 'install_topos\.py$') {
             $script:toposCommands+=,[pscustomobject]@{Verify='--verify-only' -in $Arguments; Exe=$Executable}
+            if ('--verify-only' -in $Arguments) {
+                if (-not $script:toposInstalled) { throw 'Fixture TOPOS is not installed yet.' }
+            } else { $script:toposInstalled=$true }
         }
     }
     $licenses=New-Item -ItemType Directory -Path (Join-Path $folder 'licenses')
@@ -32,21 +36,21 @@ function Get-SetupPreflight {
     $state=Read-GuidedSetupJson $receiptPath
     if ($result -ne 0 -or ($state.requested -join ',') -ne 'trellis,topos' -or
         $state.components.topos.status -ne 'ready' -or -not (Get-SetupInstallPlan $folder).Topos -or
-        $script:toposCommands.Count -ne 1 -or $script:toposCommands[0].Verify -or
+        $script:toposCommands.Count -ne 2 -or -not $script:toposCommands[0].Verify -or $script:toposCommands[1].Verify -or
         $script:toposCommands[0].Exe -ne (Join-Path $folder '.venv\Scripts\python.exe')) {
         throw 'Selecting TOPOS must install it after TRELLIS and restore the saved selection.'
     }
     $result=Invoke-GuidedSetup -InstallRoot $folder -Retry
-    if ($result -ne 0 -or $script:toposCommands.Count -ne 2 -or -not $script:toposCommands[1].Verify) {
+    if ($result -ne 0 -or $script:toposCommands.Count -ne 3 -or -not $script:toposCommands[2].Verify) {
         throw 'Repair must verify the existing TOPOS installation offline.'
     }
     $script:gpuReady=$false
     $result=Invoke-GuidedSetup -InstallRoot $folder -Retry
     if ($result -ne 3 -or (Read-GuidedSetupJson $receiptPath).components.topos.status -ne 'deferred' -or
-        $script:toposCommands.Count -ne 2) { throw 'A missing CUDA GPU must defer the download.' }
+        $script:toposCommands.Count -ne 3) { throw 'A missing CUDA GPU must defer the download.' }
     $script:gpuReady=$true
     $result=Invoke-GuidedSetup -InstallRoot $folder -RequestedComponents 'trellis' -SkipTopos
-    if ($result -ne 0 -or (Get-SetupInstallPlan $folder).Topos -or $script:toposCommands.Count -ne 2) {
+    if ($result -ne 0 -or (Get-SetupInstallPlan $folder).Topos -or $script:toposCommands.Count -ne 3) {
         throw 'Deselecting TOPOS must clear the saved request.'
     }
     Write-Host 'PASS: TOPOS selection, dependencies, verification, deferred download and deselection.'
