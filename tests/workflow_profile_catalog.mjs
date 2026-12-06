@@ -98,7 +98,8 @@ test('derived operations and unsupported workflows are outside generation tracki
     ...sources.map(source_kind => ({settings: {...settings, source_kind}})),
     ...['animation', 'rig_refinement'].map(operation => ({settings, operation})),
     {settings: {preset: 'unknown'}},
-    ...['game_asset_comfy', 'high_detail_comfy'].map(workflow => ({settings: nativeRecipe(workflow, workflow)})),
+    ...['game_asset_comfy', 'high_detail_comfy', 'hi3d_comfy_1024', 'hi3d_comfy_1536']
+      .map(workflow => ({settings: nativeRecipe(workflow, workflow)})),
   ];
   for (const job of jobs) {
     const running = {...job, state: 'running', stage: 'Finalizing model', progress: 99};

@@ -134,6 +134,9 @@ def _runtime(profile_id, config_path):
 
 def runtime_status(profile_id, *, config_path=None):
     """Report whether this optional profile has been configured locally."""
+    if profile_id in {'hi3d_comfy_1024', 'hi3d_comfy_1536'}:
+        from hi3d_comfy import runtime_status as hi3d_status
+        return hi3d_status(profile_id, config_path=config_path)
     try:
         _runtime(profile_id, config_path)
         if not (RECIPES / PROFILES[profile_id]['recipe']).is_file():
@@ -224,6 +227,10 @@ def _validate_glb(path):
 def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
                 config_path=None, cancelled=None):
     """Run one pinned profile and atomically publish its verified GLB."""
+    if profile_id in {'hi3d_comfy_1024', 'hi3d_comfy_1536'}:
+        from hi3d_comfy import run_profile as hi3d_run
+        return hi3d_run(profile_id, image_path, output_path, job_dir, progress,
+                        config_path=config_path, cancelled=cancelled)
     runtime = _runtime(profile_id, config_path)
     if profile_id == 'high_detail_comfy':
         background = Path(runtime['environment']['U2NET_HOME']) / 'u2net.onnx'

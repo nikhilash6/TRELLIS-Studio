@@ -1,5 +1,5 @@
 import {faceSource, refinedFaceLabel} from './face-lineage.js';
-import {createStudioWorkbench} from './studio-workbench.js?v=sculpt-selective-1';
+import {createStudioWorkbench} from './studio-workbench.js?v=hi3d-fixed-profiles';
 import {createViewerLighting,createViewerStage} from './viewer-lighting.js?v=visual-refresh-2';
 import {createMaterialPreview} from './material-preview.js?v=studio-timing';
 import {createHologramViewer} from './hologram-viewer.js?v=visual-refresh-2';
@@ -22,7 +22,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createAdvancedControls } from './advanced-controls.js?v=workflow-visuals';
-import { createProfileControls } from './profiles.js?v=guided-create';
+import { createProfileControls } from './profiles.js?v=hi3d-fixed-profiles';
 import {createCreateGuide} from './create-guide.js?v=local-goal-polish';
 import { textureMethodAvailability, textureMethodChoices } from './texture-methods.js?v=figure-master-ultratex';
 import {createCardMenu,updateCardStatus,icon} from './card-menu.js?v=texture-variant';

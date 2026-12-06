@@ -69,6 +69,13 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
   function showWorkflowFields(profile, values={}) {
     removeStandardGraph();
     workflowFields?.closeGraph();
+    if(profile.workflow.fixed_recipe){
+      const note=document.createElement('p');note.className='hint';
+      note.textContent=profile.workflow.recipe_note||'Fixed workflow. Seeds and sampling follow the original graph.';
+      workflowBox.replaceChildren(note);
+      workflowFields={read:()=>({}),validate:()=>true,closeGraph(){},setReferencePreviews(){}};
+      return;
+    }
     workflowFields=createWorkflowFields(workflowBox,profile.workflow.advanced,values,
       {workspace:$('workspace'),profileName:profile.name});
   }
@@ -194,14 +201,16 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     $('resetAdvanced').textContent=workflow?'Reset workflow settings':'Reset profile settings';
     $('seed').disabled=!!workflow&&!multi;
     $('seed').required=multi;
+    $('seed').closest('label').hidden=workflow?.fixed_recipe===true;
     if(!workflow)return;
     $('monoTrianglesField').hidden=true;
     const values=workflowFields?.read();
     const method=values?.['25']?.texture_method || selected.settings.texture_method;
     const texture=method==='ultratex'?'UltraTex':'TRELLIS.2 PBR';
     const status=$('generationProfileStatus');
-    const experimentalNotice=workflow.experimental&&workflow.qualified===false
-      ? 'Not qualified locally. '+(workflow.experimental_warning||'Review geometry and materials before keeping the result.') : '';
+    const experimentalNotice=workflow.experimental&&(workflow.fixed_recipe||workflow.qualified===false)
+      ? (workflow.fixed_recipe ? 'Experimental: higher memory use. Review the result.' :
+        'Not qualified locally. '+(workflow.experimental_warning||'Review geometry and materials before keeping the result.')) : '';
     const message=[workflow.available===true ? selected.description : workflow.reason,experimentalNotice].filter(Boolean).join(' ');
     status.classList.toggle('generation-method-notice',workflow.available!==true);
     if(status.textContent!==message)status.textContent=message;
@@ -659,6 +668,11 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     },
     appendWorkflow(form){
       if(!workflowFields?.validate())return false;
+      if(selected?.workflow?.fixed_recipe){
+        for(const field of ['seed','triangles','resolution','texture_size','advanced_settings','reference_edits',
+          'master_finishing','repair_surface','hd_reconstruction','reproject_face','retexture_after_refinement',
+          'multiview_texture_refinement','keep_finishing_source'])form.delete(field);
+      }
       form.set('workflow_options',JSON.stringify(workflowFields.read()));
       workflowFields.closeGraph();
       return true;

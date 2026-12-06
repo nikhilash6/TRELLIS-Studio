@@ -22,10 +22,11 @@ from generation_options import (normalize_options, options_for_job, schema as ge
                                 validate_create_master_finishing, resolve_texture_method, validate_texture_method,
                                 validate_post_refinement_texturing)
 from asset_taxonomy import ASSET_TYPES, SYSTEM_TYPES, schema as taxonomy_schema
-from generation_profiles import (COMFY_INPUT_FILES, COMFY_PROFILES, STANDALONE_PROFILES, WORKFLOW_PROFILES,
+from generation_profiles import (COMFY_INPUT_FILES, COMFY_PROFILES, HI3D_COMFY_PROFILES, STANDALONE_PROFILES, WORKFLOW_PROFILES,
                                  DETAIL_STUDY, DENSE_MASTER_DESCRIPTION, PROPS_PROFILE, STARTUP_PROFILE, PIXAL_MULTIVIEW_PROFILE,
                                  CHARACTERS_PROFILE, NATIVE_MULTIVIEW_PROFILES, ProfileStore,
-                                 builtin_profiles, workflow_descriptor)
+                                 builtin_profiles, workflow_descriptor, fixed_workflow_options,
+                                 fixed_workflow_summary, fixed_workflow_descriptor)
 from native_workflow_options import geometry_backend as workflow_geometry, settings as workflow_settings, summary as workflow_summary
 from gpu_runtime import forward_gpu_to_wsl, guided_install, select_gpu
 from studio_import import FORMATS, MAX_BYTES, find_blender, validate_glb, copy_version
@@ -1041,6 +1042,10 @@ def profiles_list():
 def profile_response(profile, descriptions, availability):
     settings = profile['settings']
     preset = settings['preset']
+    if preset in HI3D_COMFY_PROFILES:
+        if preset not in availability:
+            availability[preset] = workflow_capability(preset)
+        return {**profile, 'workflow': {**fixed_workflow_descriptor(preset), **availability[preset]}}
     if preset not in STANDALONE_PROFILES:
         return profile
     mode = 'multi' if settings.get('multiview_only') else 'single'
@@ -1118,6 +1123,11 @@ def profile_response(profile, descriptions, availability):
 
 
 def workflow_capability(profile_id, backend=None, texture_method=None, *, view_mode='single'):
+    if profile_id in HI3D_COMFY_PROFILES:
+        if view_mode != 'single':
+            return dict(available=False, reason='This fixed Hi3D workflow uses one reference image.')
+        from hi3d_comfy import runtime_status
+        return runtime_status(profile_id)
     if profile_id == 'high_detail_native':
         from native_high_detail import TRELLIS_GEOMETRY, runtime_status, ultratex_status
         if view_mode == 'multi':
@@ -1159,6 +1169,15 @@ def workflow_advanced_capabilities(profile_id, stages):
 
 
 def require_workflow_options(profile_id, options, *, view_mode='single'):
+    if profile_id in HI3D_COMFY_PROFILES:
+        try:
+            fixed_workflow_options(profile_id, options)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        capability = workflow_capability(profile_id, view_mode=view_mode)
+        if not capability['available']:
+            raise HTTPException(503, capability['reason'])
+        return
     if profile_id == 'high_detail_native':
         from native_high_detail import requires_birefnet_reference
         if requires_birefnet_reference(options):
@@ -1189,6 +1208,10 @@ def require_workflow_options(profile_id, options, *, view_mode='single'):
 
 def new_workflow_options(profile_id, overrides, *, saved=None, view_mode='single'):
     """Use local defaults for new submissions and saved settings for named recipes."""
+    if profile_id in HI3D_COMFY_PROFILES:
+        if view_mode != 'single':
+            raise ValueError('This fixed Hi3D workflow uses one reference image.')
+        return fixed_workflow_options(profile_id, overrides, saved=saved)
     options = workflow_settings(profile_id, overrides, saved=saved, view_mode=view_mode)
     if profile_id == 'high_detail_native' and saved is None:
         material = options['25']
@@ -1877,7 +1900,7 @@ async def generate_workflow(image, workflow_id, *, options, name, height_m, asse
     source, content, extension = await read_generation_image(image, restrict_formats=True, preserve_original=True)
     if source.getchannel('A').getextrema()[1] == 0:
         raise HTTPException(400, 'Image is fully transparent.')
-    profile = profile or {'id': workflow_id, 'name': STANDALONE_PROFILES[workflow_id]['name']}
+    profile = profile or {'id': workflow_id, 'name': WORKFLOW_PROFILES[workflow_id]['name']}
     safe_name = re.sub(r'[^A-Za-z0-9_-]+', '-', name.strip()).strip('-')[:50] or 'Object'
     filename = 'workflow-input' + extension
     settings = dict(name=safe_name, preset=workflow_id, workflow_id=workflow_id, workflow_input=filename,
@@ -1885,7 +1908,8 @@ async def generate_workflow(image, workflow_id, *, options, name, height_m, asse
                     pipeline_type=workflow_id, height_m=height_m, asset_type=asset_type,
                     workflow_options=options,
                     settings_version=4, created=time.time(),
-                    **workflow_summary(workflow_id, options, view_mode='multi' if extra_views else 'single'))
+                    **(fixed_workflow_summary(workflow_id) if workflow_id in HI3D_COMFY_PROFILES else
+                       workflow_summary(workflow_id, options, view_mode='multi' if extra_views else 'single')))
     sources = {'front': source}
     frames = {}
     if extra_views:
@@ -1959,9 +1983,9 @@ async def generate(image: UploadFile = File(...), name: str = Form('Object'), pr
     if custom_workflow:
         workflow_id = profile['settings']['preset']
     if workflow_id:
-        if workflow_id in COMFY_PROFILES:
+        if workflow_id in COMFY_PROFILES and workflow_id not in HI3D_COMFY_PROFILES:
             raise HTTPException(409, 'Choose a current generation profile in Studio.')
-        recipe = STANDALONE_PROFILES[workflow_id]
+        recipe = WORKFLOW_PROFILES[workflow_id]
         selected_id = profile_id if custom_workflow else workflow_id
         if (preset not in (DEFAULT_PROFILE, workflow_id) or profile_id not in ('', selected_id)
                 or engine != 'trellis2' or seed not in (None, recipe['seed']) or not remove_bg
@@ -1970,7 +1994,9 @@ async def generate(image: UploadFile = File(...), name: str = Form('Object'), pr
                 or advanced_settings not in ('', '{}') or reference_edits not in ('', '{}') or master_finishing
                 or any((reproject_face, retexture_after_refinement, multiview_texture_refinement,
                         keep_finishing_source, repair_surface, hd_reconstruction))):
-            raise HTTPException(400, 'Use the advanced settings for the selected generation profile.')
+            raise HTTPException(400, 'This Hi3D profile uses a fixed graph; omit seed and sampling overrides.'
+                                if workflow_id in HI3D_COMFY_PROFILES else
+                                'Use the advanced settings for the selected generation profile.')
         try:
             if len(workflow_options) > 24000:
                 raise ValueError('Workflow settings are too large.')

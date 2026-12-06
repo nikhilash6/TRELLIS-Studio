@@ -557,9 +557,25 @@
 !/tests/creature_rig_detection.py
 
 # Optional native ComfyUI workflow profiles. Runtimes and weights stay local.
+!/installer/comfy-hi3d-manifest.json
+!/installer/requirements-comfy-hi3d.txt
+!/licenses/COMFY_HI3D_THIRD_PARTY_NOTICES.md
 !/comfy_profiles.py
+!/hi3d_comfy.py
+!/native_process.py
+!/tests/hi3d_comfy.py
+!/tests/native_process.py
+!/docs/COMFY_HI3D.md
+!/docs/COMFY_HI3D_PROVENANCE.md
+!/tests/hi3d_comfy_profiles.py
+!/comfy_workflows/hi3d-ultratex-1024.json
+!/comfy_workflows/hi3d-ultratex-1536.json
 !/comfy_workflows/
 /comfy_workflows/*
+!/comfy_workflows/hi3d-ultratex-1024.json
+!/comfy_workflows/hi3d-ultratex-1536.json
+!/comfy_workflows/hi3d-ultratex-1024-ui.json
+!/comfy_workflows/hi3d-ultratex-1536-ui.json
 !/comfy_workflows/game-asset-character-05.json
 !/comfy_workflows/high-detail-gguf.json
 !/comfy_workflows/PIXELARTISTRY-MIT-LICENSE.txt

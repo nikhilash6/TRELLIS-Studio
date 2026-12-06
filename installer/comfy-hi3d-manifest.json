@@ -1,0 +1,387 @@
+{
+  "schema": 1,
+  "component_id": "comfy-hi3d",
+  "name": "Hi3D ComfyUI high detail",
+  "provisioning": "manual",
+  "setup_supported": false,
+  "installer_entrypoint": null,
+  "scope": "Separate pinned ComfyUI subprocess: TRELLIS.2 coarse, Hi3D refinement and UltraTex on the complete HD surface; no low-poly reduction",
+  "runtime": {
+    "platform": "win_amd64",
+    "python": "CPython 3.11",
+    "comfy_version": "0.45.4",
+    "torch": "2.11.0+cu130",
+    "torchvision": "0.26.0+cu130",
+    "torchaudio": "2.11.0+cu130",
+    "triton_windows": "3.6.0.post26",
+    "config_path": "config/comfy-hi3d-runtime.json",
+    "separate_environment_required": true
+  },
+  "dependencies": {
+    "path": "installer/requirements-comfy-hi3d.txt",
+    "sha256": "1685c094d2792e51b87e1cacb62b85562c08a088399f28308168edd65768784e",
+    "kind": "installed_version_lock",
+    "packages": 94,
+    "wheel_hashes_complete": false,
+    "clean_install_qualified": false
+  },
+  "sources": [
+    {
+      "id": "comfy",
+      "repository": "https://github.com/Comfy-Org/ComfyUI",
+      "revision": "2aa4d535a76e4b6acf6a94f263bc482430c396dd",
+      "git_tree": "b4d180f2ee81ffb261aa87d42599ef019b018e27",
+      "license": "GNU GPL v3 (see pinned LICENSE)",
+      "required_nodes": [],
+      "reviewed_metadata": [
+        {
+          "path": "LICENSE",
+          "bytes": 35823,
+          "sha256": "230184f60bae2feaf244f10a8bac053c8ff33a183bcc365b4d8b876d2b7f4809",
+          "url": "https://raw.githubusercontent.com/Comfy-Org/ComfyUI/2aa4d535a76e4b6acf6a94f263bc482430c396dd/LICENSE"
+        },
+        {
+          "path": "requirements.txt",
+          "bytes": 565,
+          "sha256": "2860e0c28210331e1187af4b2d5851a176cabece62c1de255e5fa3ce0d9b1699",
+          "url": "https://raw.githubusercontent.com/Comfy-Org/ComfyUI/2aa4d535a76e4b6acf6a94f263bc482430c396dd/requirements.txt"
+        },
+        {
+          "path": "pyproject.toml",
+          "bytes": 2092,
+          "sha256": "3229aa7cfa63da6a7562886d73b48f8d30685634d2d5d8f6fa84036380dd5a6f",
+          "url": "https://raw.githubusercontent.com/Comfy-Org/ComfyUI/2aa4d535a76e4b6acf6a94f263bc482430c396dd/pyproject.toml"
+        }
+      ],
+      "provisioning": "Exact git revision; source archive digest not yet locked for Setup"
+    },
+    {
+      "id": "Aero-Ex-ComfyUI-Hi3D",
+      "repository": "https://github.com/Aero-Ex/ComfyUI-Hi3D",
+      "revision": "227d18f4fb8938e73ef5f4675a3656aa8d337f76",
+      "git_tree": "811c52a4e495852e151dbe1821a397df369a98ef",
+      "license": "Hi3D Open License Agreement Version 1.0",
+      "required_nodes": [
+        "Hi3DCheckpointLoader",
+        "Hi3DConditioning",
+        "Hi3DRefineStage",
+        "Hi3DSampler",
+        "VAEDecodeHi3D"
+      ],
+      "reviewed_metadata": [
+        {
+          "path": "LICENSE",
+          "bytes": 27693,
+          "sha256": "d296a58508ecf9535345a58876f56ba522226820977a449f9709bc22651d0f4f",
+          "url": "https://raw.githubusercontent.com/Aero-Ex/ComfyUI-Hi3D/227d18f4fb8938e73ef5f4675a3656aa8d337f76/LICENSE"
+        },
+        {
+          "path": "NOTICE",
+          "bytes": 2206,
+          "sha256": "26bf6aaf7fab1af8832aa700142cc6ef5f54ee60f6248bf973433828d5f1ae9b",
+          "url": "https://raw.githubusercontent.com/Aero-Ex/ComfyUI-Hi3D/227d18f4fb8938e73ef5f4675a3656aa8d337f76/NOTICE"
+        },
+        {
+          "path": "THIRD_PARTY_LICENSES.md",
+          "bytes": 24818,
+          "sha256": "7c5850d37ce97c9fbbe908fd54f6de115fcfa21a36713ba26d8b8496d6f00079",
+          "url": "https://raw.githubusercontent.com/Aero-Ex/ComfyUI-Hi3D/227d18f4fb8938e73ef5f4675a3656aa8d337f76/THIRD_PARTY_LICENSES.md"
+        },
+        {
+          "path": "pyproject.toml",
+          "bytes": 339,
+          "sha256": "7e8b8a86f7929a8ba35f3fe5da178c88204575d19ee449e1f067d1d46668af12",
+          "url": "https://raw.githubusercontent.com/Aero-Ex/ComfyUI-Hi3D/227d18f4fb8938e73ef5f4675a3656aa8d337f76/pyproject.toml"
+        }
+      ],
+      "provisioning": "Exact git revision; source archive digest not yet locked for Setup"
+    },
+    {
+      "id": "comfyui_ultratex_modular",
+      "repository": "https://github.com/Mstafa-awad/UltraTex-ComfyUI-nodes",
+      "revision": "4dea3ff0c61e0ec0aa82808ffe2299f14089db92",
+      "git_tree": "52f6b0e675486283026ea9fb928b5480ac4d0cdd",
+      "license": "GPL-3.0-only",
+      "required_nodes": [
+        "UTXApplyMaterials",
+        "UTXCacheCleaner",
+        "UTXConfigureRuntime",
+        "UTXCreate3DFile",
+        "UTXFastSurfaceTextureBaker",
+        "UTXFileToMesh",
+        "UTXGenerateTextureViewsV23",
+        "UTXPrepareTextureV25",
+        "UTXTextEncode",
+        "UTXUnwrapMeshUVV25"
+      ],
+      "reviewed_metadata": [
+        {
+          "path": "LICENSE",
+          "bytes": 35823,
+          "sha256": "230184f60bae2feaf244f10a8bac053c8ff33a183bcc365b4d8b876d2b7f4809",
+          "url": "https://raw.githubusercontent.com/Mstafa-awad/UltraTex-ComfyUI-nodes/4dea3ff0c61e0ec0aa82808ffe2299f14089db92/LICENSE"
+        },
+        {
+          "path": "requirements.txt",
+          "bytes": 377,
+          "sha256": "e5e24871577e61ccdcf5afd1936b5f582242e3f78e95b9d0b43fb35043e050e4",
+          "url": "https://raw.githubusercontent.com/Mstafa-awad/UltraTex-ComfyUI-nodes/4dea3ff0c61e0ec0aa82808ffe2299f14089db92/requirements.txt"
+        },
+        {
+          "path": "pyproject.toml",
+          "bytes": 483,
+          "sha256": "4a614c4095a3b0b292158baafc7a5d8b1855c76b88895dadf8f1ffc88321b242",
+          "url": "https://raw.githubusercontent.com/Mstafa-awad/UltraTex-ComfyUI-nodes/4dea3ff0c61e0ec0aa82808ffe2299f14089db92/pyproject.toml"
+        }
+      ],
+      "provisioning": "Exact git revision; source archive digest not yet locked for Setup"
+    },
+    {
+      "id": "ComfyUI-GGUF",
+      "repository": "https://github.com/city96/ComfyUI-GGUF",
+      "revision": "4dfc025e4be06ba9c210bd1189546f7af67f445d",
+      "git_tree": "14e4bb47eba4b0a5250792e38d5c6e4ef1b640f0",
+      "license": "Apache-2.0",
+      "required_nodes": [
+        "UnetLoaderGGUF",
+        "CLIPLoaderGGUF"
+      ],
+      "reviewed_metadata": [
+        {
+          "path": "LICENSE",
+          "bytes": 11558,
+          "sha256": "1eb85fc97224598dad1852b5d6483bbcf0aa8608790dcc657a5a2a761ae9c8c6",
+          "url": "https://raw.githubusercontent.com/city96/ComfyUI-GGUF/4dfc025e4be06ba9c210bd1189546f7af67f445d/LICENSE"
+        },
+        {
+          "path": "requirements.txt",
+          "bytes": 71,
+          "sha256": "7f044de2d008cd7a4db54c27efc206327517bca4eb3e0f0835cf769b98d9de6c",
+          "url": "https://raw.githubusercontent.com/city96/ComfyUI-GGUF/4dfc025e4be06ba9c210bd1189546f7af67f445d/requirements.txt"
+        },
+        {
+          "path": "pyproject.toml",
+          "bytes": 419,
+          "sha256": "05df17550e375d558e28f099f8ebf7b833835a97d47bf1a071b49a37a7a5b3fa",
+          "url": "https://raw.githubusercontent.com/city96/ComfyUI-GGUF/4dfc025e4be06ba9c210bd1189546f7af67f445d/pyproject.toml"
+        }
+      ],
+      "provisioning": "Exact git revision; source archive digest not yet locked for Setup"
+    },
+    {
+      "id": "ComfyUI-Memory-Cleaner",
+      "repository": "https://github.com/Mstafa-awad/ComfyUI-Memory-Cleaner",
+      "revision": "3357282290278c96ffa0da180d43bc5eac5f2286",
+      "git_tree": "bd0365022d3bf619d682d99ba865752335992573",
+      "license": "GNU GPL v3 (see pinned LICENSE)",
+      "required_nodes": [
+        "MemoryCleaner"
+      ],
+      "reviewed_metadata": [
+        {
+          "path": "LICENSE",
+          "bytes": 31055,
+          "sha256": "2612cc1da99229d0c5fd09e0797ddb11e0bf8c27ef9a1857442a6c14ceadf61e",
+          "url": "https://raw.githubusercontent.com/Mstafa-awad/ComfyUI-Memory-Cleaner/3357282290278c96ffa0da180d43bc5eac5f2286/LICENSE"
+        }
+      ],
+      "provisioning": "Exact git revision; source archive digest not yet locked for Setup"
+    }
+  ],
+  "models": [
+    {
+      "path": "models/native-pixal3d/clip_vision/dino_v3_L_naf_fp32.safetensors",
+      "bytes": 1215214176,
+      "sha256": "4ad2ec4e0879a5b5b04cd97325cc37da954a7b6edca5170b86510f17f2b2290f",
+      "reuse_existing": true,
+      "source_manifest": "installer/native-game-geometry-manifest.json",
+      "source_group": "weights",
+      "source_path": "clip_vision/dino_v3_L_naf_fp32.safetensors"
+    },
+    {
+      "path": "models/native-pixal3d/vae/trellis_2_shape_vae_bf16.safetensors",
+      "bytes": 1095844024,
+      "sha256": "de0cb4949a76c59ee5c091a995a69bcc8c51d5aeda939f0c641a50d2a72341f4",
+      "reuse_existing": true,
+      "source_manifest": "installer/native-game-geometry-manifest.json",
+      "source_group": "weights",
+      "source_path": "vae/trellis_2_shape_vae_bf16.safetensors"
+    },
+    {
+      "path": "models/native-pixal3d/diffusion_models/pixal3d_int8_convrot.safetensors",
+      "bytes": 5584555824,
+      "sha256": "4621eac3b715484f79303c7152af641fe0b2b14f4d0e3d394fd6922d00f955ec",
+      "reuse_existing": true,
+      "source_manifest": "installer/native-game-geometry-manifest.json",
+      "source_group": "weights",
+      "source_path": "diffusion_models/pixal3d_int8_convrot.safetensors"
+    },
+    {
+      "path": "models/native-pixal3d/geometry_estimation/moge_2_vitl_normal_fp16.safetensors",
+      "bytes": 661859924,
+      "sha256": "cb1a692d03235671e959e81360d7b4d9f44aefadb1f852d6ca6aa17799d5e31f",
+      "reuse_existing": true,
+      "source_manifest": "installer/native-game-geometry-manifest.json",
+      "source_group": "weights",
+      "source_path": "geometry_estimation/moge_2_vitl_normal_fp16.safetensors"
+    },
+    {
+      "path": "models/native-pixal3d/background_removal/birefnet.safetensors",
+      "bytes": 444473596,
+      "sha256": "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154",
+      "reuse_existing": true,
+      "source_manifest": "installer/native-game-geometry-manifest.json",
+      "source_group": "weights",
+      "source_path": "background_removal/birefnet.safetensors"
+    },
+    {
+      "path": "models/native-pixal3d/diffusion_models/trellis_2_int8_convrot.safetensors",
+      "bytes": 5253048192,
+      "sha256": "d01952ad137213f6a868f86b6b877026276f84af5eec23069217475a0bad3a31",
+      "reuse_existing": true,
+      "source_manifest": "installer/native-game-geometry-manifest.json",
+      "source_group": "weights",
+      "source_path": "diffusion_models/trellis_2_int8_convrot.safetensors"
+    },
+    {
+      "path": "models/hi3d/dinov2-large/model.safetensors",
+      "bytes": 1217522888,
+      "sha256": "399fba97a95f22c36834418bc69373364a99af3a1153da1c0fb31db567c92e23",
+      "reuse_existing": true,
+      "source_manifest": "installer/hi3d-manifest.json",
+      "source_group": "weights",
+      "source_path": "dinov2-large/model.safetensors"
+    },
+    {
+      "path": "models/hi3d/clip-vit-large-patch14/model.safetensors",
+      "bytes": 1710540580,
+      "sha256": "a2bf730a0c7debf160f7a6b50b3aaf3703e7e88ac73de7a314903141db026dcb",
+      "reuse_existing": true,
+      "source_manifest": "installer/hi3d-manifest.json",
+      "source_group": "weights",
+      "source_path": "clip-vit-large-patch14/model.safetensors"
+    },
+    {
+      "path": "models/hi3d-comfy/checkpoints/hi3d_v1_int8.safetensors",
+      "bytes": 4320712680,
+      "sha256": "b9eb785f7adf47208223a9262a593df6a1645f790a7c452a5e1f79440498af89",
+      "reuse_existing": true,
+      "url": "https://huggingface.co/Aero-Ex/ComfyUI-Hi3D/resolve/10e577aabc5c3c748f56b1fcc91178f581039312/checkpoints/hi3d_v1_int8.safetensors",
+      "revision": "10e577aabc5c3c748f56b1fcc91178f581039312",
+      "license": "Hi3D Open License Agreement Version 1.0"
+    },
+    {
+      "path": "models/native-game-texture/diffusion_models/flux-2-klein-base-9b-Q4_0.gguf",
+      "bytes": 5616228640,
+      "sha256": "02d4c2b55b5a6d4aca65eafd0f0eabe8c1e3837391042b6879be04eb99c7e116",
+      "reuse_existing": true,
+      "source_manifest": "installer/native-ultratex-manifest.json",
+      "source_group": "models",
+      "source_path": "diffusion_models/flux-2-klein-base-9b-Q4_0.gguf",
+      "license": "FLUX Non-Commercial License v2.1"
+    },
+    {
+      "path": "models/native-game-texture/vae/flux2-vae.safetensors",
+      "bytes": 336213556,
+      "sha256": "d64f3a68e1cc4f9f4e29b6e0da38a0204fe9a49f2d4053f0ec1fa1ca02f9c4b5",
+      "reuse_existing": true,
+      "source_manifest": "installer/native-ultratex-manifest.json",
+      "source_group": "models",
+      "source_path": "vae/flux2-vae.safetensors",
+      "license": "FLUX Non-Commercial License v2.1"
+    },
+    {
+      "path": "models/native-game-texture/loras/ultratex_flux2.safetensors",
+      "bytes": 478172752,
+      "sha256": "3b1915177a81bc2ab43f501355bf39113df0128e6cbc6fedf8b8621d5e06a01c",
+      "reuse_existing": true,
+      "source_manifest": "installer/native-ultratex-manifest.json",
+      "source_group": "models",
+      "source_path": "loras/ultratex_flux2.safetensors",
+      "license": "MIT (publisher model card)"
+    },
+    {
+      "path": "models/native-game-texture/loras/ultratex_flux2_mr.safetensors",
+      "bytes": 478172752,
+      "sha256": "13e94f5a30a789b1e3e76d8c96cbba5f52fb2f68411e56377f382e145da23fc1",
+      "reuse_existing": true,
+      "source_manifest": "installer/native-ultratex-manifest.json",
+      "source_group": "models",
+      "source_path": "loras/ultratex_flux2_mr.safetensors",
+      "license": "MIT (publisher model card)"
+    },
+    {
+      "path": "models/native-game-texture/ultratex/ultratex_flux2_decoder.pt",
+      "bytes": 99261764,
+      "sha256": "981dc4c52481687c6da4e6211617615a2b2bcc33456e1953ee6c5478aa00025b",
+      "reuse_existing": true,
+      "source_manifest": "installer/native-ultratex-manifest.json",
+      "source_group": "models",
+      "source_path": "ultratex/ultratex_flux2_decoder.pt",
+      "license": "MIT (publisher model card)"
+    },
+    {
+      "path": "models/native-game-texture/text_encoders/Qwen3-8B-Q4_K_M.gguf",
+      "bytes": 5027784512,
+      "sha256": "120307ba529eb2439d6c430d94104dabd578497bc7bfe7e322b5d9933b449bd4",
+      "reuse_existing": true,
+      "source_manifest": "installer/native-ultratex-manifest.json",
+      "source_group": "models",
+      "source_path": "text_encoders/Qwen3-8B-Q4_K_M.gguf",
+      "license": "Apache-2.0"
+    }
+  ],
+  "model_terms": [
+    {
+      "id": "hi3d",
+      "path": "licenses/Hi3D-1.0-LICENSE.md",
+      "sha256": "e7914ddbb068110d9f9e1e1283dd4bc23ec2a5223909b7fd2a2ca9a152d853fe",
+      "bytes": 27470,
+      "consent_inferred": false
+    },
+    {
+      "id": "dinov3",
+      "path": "licenses/DINOv3-LICENSE.md",
+      "sha256": "25d122eb8f5b880fd23c736fb6ea8018ee45c12237e00b8a86d14c653904999e",
+      "bytes": 7503,
+      "consent_inferred": false
+    },
+    {
+      "id": "flux",
+      "path": "licenses/FLUX.2-klein-base-9B-LICENSE.md",
+      "sha256": "468d9f4332c0c895e9132c035982a40a12750092603a2e910913cb49aa887d3b",
+      "bytes": 18158,
+      "consent_inferred": false
+    }
+  ],
+  "third_party_notices": "licenses/COMFY_HI3D_THIRD_PARTY_NOTICES.md",
+  "recipes": [
+    {
+      "profile_id": "hi3d_comfy_1024",
+      "path": "comfy_workflows/hi3d-ultratex-1024.json",
+      "sha256": "0dfaf4f82fd26a3f2433bfdb7211e14549410db74ad4b2c21b9a7191beb4403a",
+      "resolution": 1024,
+      "qualified_by_manifest": false
+    },
+    {
+      "profile_id": "hi3d_comfy_1536",
+      "path": "comfy_workflows/hi3d-ultratex-1536.json",
+      "sha256": "8f6769c767f6d94df2012367677981a1b7af3bb1cc9a9fb1b1ba8fd3c95c2864",
+      "resolution": 1536,
+      "qualified_by_manifest": false
+    }
+  ],
+  "policy": {
+    "no_implicit_downloads": true,
+    "no_consent_inferred": true,
+    "no_native_fallback": true,
+    "no_qa_runtime_paths": true,
+    "no_filesystem_aliases": true
+  },
+  "setup_remaining": [
+    "Dedicated install/repair/resume entrypoint with explicit terms review",
+    "Archive and wheel artifact hashes for unattended provisioning",
+    "Absent-dependency and clean isolated installation qualification",
+    "Component selection, status, payload and release integration"
+  ]
+}

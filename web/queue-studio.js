@@ -151,6 +151,12 @@ export function createQueueStudio({api, refresh, canViewGraph, viewJobGraph, get
     if (workflow) {
       const container = el('div');
       const settings = profile.settings;
+      if(workflow.fixed_recipe){
+        recipe.body.replaceChildren(el('strong','',profile.name),el('p','hint',workflow.recipe_note));
+        recipe.foot.replaceChildren(button('Done','check','primary',()=>recipe.close()));
+        recipe.show();
+        return;
+      }
       const editor = createWorkflowFields(container, workflow.advanced, row.workflow_options ?? settings.workflow_options);
       const summary = {...workflow, label: profile.name, resolution: settings.resolution,
         target_faces: settings.triangles, texture_size: settings.texture_size};
@@ -392,10 +398,10 @@ export function createQueueStudio({api, refresh, canViewGraph, viewJobGraph, get
         el('p', 'hint', recorded ? workflowSummary(recorded, saved.texture_method ?? profile.settings.texture_method) : saved.profile?.name),
         el('p', 'hint', details), field('Height · m', height), field('Priority', priority));
       const container = el('div');
-      const editor = workflow && createWorkflowFields(container, workflow.advanced, saved.workflow_options);
+      const editor = workflow && !workflow.fixed_recipe && createWorkflowFields(container, workflow.advanced, saved.workflow_options);
       if (editor) retry.body.append(container);
-      retryActions(item, () => height.reportValidity() && editor?.validate()
-        ? {height_m: height.valueAsNumber, priority: Number(priority.value), workflow_options: editor.read()} : null,
+      retryActions(item, () => height.reportValidity() && (workflow?.fixed_recipe || editor?.validate())
+        ? {height_m: height.valueAsNumber, priority: Number(priority.value), workflow_options: editor ? editor.read() : {}} : null,
       !unavailable);
       try {
         const recovery = await api('/api/queue/' + item.id + '/recovery');

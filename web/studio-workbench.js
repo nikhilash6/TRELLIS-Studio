@@ -1,4 +1,4 @@
-import {createQueueStudio} from './queue-studio.js?v=native-pixal-multiview';
+import {createQueueStudio} from './queue-studio.js?v=hi3d-fixed-profiles';
 import {createWorkspaceLibrary} from './workspace-library.js?v=3.4.0';
 import {createVersionHistory} from './version-history.js?v=studio-timing';
 import {canOrientModel,createModelWorkbench} from './model-workbench.js?v=server-motion-workshop';

@@ -16,7 +16,8 @@ from generation_options import (DENSE_MASTER, DENSE_MASTER_TRIANGLES, GENERATION
                                 hi3d_refinement_options, options_for_job, validate_hd_reconstruction,
                                 validate_hi3d_overrides, validate_post_refinement_texturing,
                                 resolve_texture_method, validate_texture_method)
-from generation_profiles import STANDALONE_PROFILES, COMFY_INPUT_FILES
+from generation_profiles import (STANDALONE_PROFILES, COMFY_INPUT_FILES, HI3D_COMFY_PROFILES,
+                                 fixed_workflow_options, fixed_workflow_summary)
 from native_workflow_options import settings as workflow_settings, summary as workflow_summary
 from pixal3d_runtime import validate_views
 from reference_preparation import PREPARED_VIEWS
@@ -560,7 +561,7 @@ class StudioServices:
         if not isinstance(changes, dict) or set(changes) - RETRY_FIELDS:
             raise ValueError('Choose only editable queue settings.')
         if workflow_id := saved.get('workflow_id'):
-            if workflow_id not in STANDALONE_PROFILES:
+            if workflow_id not in STANDALONE_PROFILES and workflow_id not in HI3D_COMFY_PROFILES:
                 raise HTTPException(409, 'Choose a current generation profile to run a new job.')
             if set(changes) - {'height_m', 'priority', 'workflow_options'}:
                 raise ValueError('Use the workflow advanced settings to adjust this recipe.')
@@ -584,8 +585,14 @@ class StudioServices:
                 raise HTTPException(409, 'Restore the original workflow images before retrying.' if multiview
                                     else 'Restore the original workflow image before retrying.')
             mode = 'multi' if multiview else 'single'
-            options = workflow_settings(workflow_id, changes.get('workflow_options'), saved=saved.get('workflow_options'),
-                                        view_mode=mode)
+            if workflow_id in HI3D_COMFY_PROFILES:
+                if multiview:
+                    raise ValueError('This fixed Hi3D workflow uses one reference image.')
+                options = fixed_workflow_options(workflow_id, changes.get('workflow_options'),
+                                                 saved=saved.get('workflow_options'))
+            else:
+                options = workflow_settings(workflow_id, changes.get('workflow_options'), saved=saved.get('workflow_options'),
+                                            view_mode=mode)
             if multiview:
                 self.g['require_workflow_options'](workflow_id, options, view_mode='multi')
             else:
@@ -593,7 +600,8 @@ class StudioServices:
             revised = dict(saved, created=time.time(), parent_id=folder.name, retry_of=folder.name,
                            height_m=height, workflow_options=options)
             revised.pop('native_resume', None)
-            revised.update(workflow_summary(workflow_id, options, view_mode=mode))
+            revised.update(fixed_workflow_summary(workflow_id) if workflow_id in HI3D_COMFY_PROFILES else
+                           workflow_summary(workflow_id, options, view_mode=mode))
             if multiview:
                 revised.update(seed=saved['seed'], resolution=saved['geometry_resolution'], geometry_resolution=saved['geometry_resolution'])
             return revised, priority, sources
@@ -985,7 +993,7 @@ class StudioServices:
                     profile=profiles.get(spec.get('profile_id','game_d'))
                     if not profile:raise HTTPException(400,'Profile not found.')
                     s = profile['settings']
-                    standalone = s['preset'] in STANDALONE_PROFILES
+                    standalone = s['preset'] in STANDALONE_PROFILES or s['preset'] in HI3D_COMFY_PROFILES
                     base = (dict(seed=None, remove_bg=True, triangles=0, texture_size=0,
                                  resolution=None, advanced_settings={}, texture_method=None) if standalone else
                             dict(seed=42, remove_bg=s['remove_bg'], triangles=s['triangles'],

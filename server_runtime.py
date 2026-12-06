@@ -18,7 +18,7 @@ from starlette.responses import Response
 from animation_edits import publish_operation, recover as recover_animation
 from collection_preview import CollectionPreviews, save_preview
 from generation_options import GENERATION_PRESETS
-from generation_profiles import COMFY_INPUT_FILES, STANDALONE_PROFILES
+from generation_profiles import COMFY_INPUT_FILES, STANDALONE_PROFILES, HI3D_COMFY_PROFILES
 from generation_timings import stopped_generation
 from pixal3d_runtime import VIEW_FILES
 from rig_refinement_api import KIND as RIG_REFINEMENT, RECIPE as RIG_REFINEMENT_RECIPE, SCRIPT as RIG_REFINEMENT_WORKER
@@ -99,6 +99,10 @@ def reserve_bytes(settings, script, folder):
         source_bytes = (folder / 'source.glb').stat().st_size
         copies = 3 if settings.get('source_kind') in ('multiview_texture_refinement','reference_retexture') else 2
         return 128 * MIB + copies * source_bytes
+    if settings.get('workflow_id') in HI3D_COMFY_PROFILES:
+        # Full-resolution geometry, UV donor and textured output can coexist.
+        # This is an accounting reservation, not an allocated disk cache.
+        return 4096 * MIB
     if settings.get('workflow_id') in STANDALONE_PROFILES:
         if settings['workflow_id'] == 'high_detail_native':
             options = settings.get('workflow_options')
@@ -419,7 +423,9 @@ class ServerRuntime:
                     folder = workspace.job_folder(job_id)
                     script, _, settings = workspace.job_spec(folder)
                     generation = (script in ('worker.py', 'pixal3d_worker.py') and settings.get('source_kind') != 'refinish'
-                                  and (settings.get('preset') in GENERATION_PRESETS or settings.get('workflow_id') in STANDALONE_PROFILES))
+                                  and (settings.get('preset') in GENERATION_PRESETS
+                                       or settings.get('workflow_id') in STANDALONE_PROFILES
+                                       or settings.get('workflow_id') in HI3D_COMFY_PROFILES))
                     generation = generation or (script=='generated_animation_worker.py' and settings.get('generated_animation_action')=='generate')
                     resume = job_id == resume_id and script == 'rig_worker.py' and settings.get('creature_phase') == 'final'
                     jobs.append(dict(job_id=job_id, generation=generation,

@@ -627,21 +627,37 @@ def native_document_bounds(path):
 
 
 def generate_standalone_workflow():
-    from generation_profiles import COMFY_INPUT_FILES, STANDALONE_PROFILES
+    from generation_profiles import (COMFY_INPUT_FILES, STANDALONE_PROFILES, HI3D_COMFY_PROFILES,
+                                     fixed_workflow_options, fixed_workflow_summary)
     from native_workflow_options import settings as workflow_settings, summary as workflow_summary
     import numpy as np
 
     profile_id = settings['workflow_id']
-    if profile_id not in STANDALONE_PROFILES:
+    fixed = profile_id in HI3D_COMFY_PROFILES
+    if profile_id not in STANDALONE_PROFILES and not fixed:
         raise ValueError('Choose an available standalone generation profile.')
-    if profile_id == 'game_asset_native':
+    if fixed:
+        from comfy_profiles import run_profile as run_comfy_profile
+
+        def run_profile(image, output, job, recipe, progress=None, **extra):
+            if extra:
+                raise ValueError('This fixed Hi3D workflow cannot use native recovery or multiple references.')
+            fixed_workflow_options(profile_id, recipe)
+            return run_comfy_profile(profile_id, image, output, job, progress=progress)
+    elif profile_id == 'game_asset_native':
         from native_game_profile import run_profile
     else:
         from native_high_detail import run_profile
 
     mode = settings.get('view_mode', 'single')
-    recipe = workflow_settings(profile_id, settings['workflow_options'], view_mode=mode)
-    summary = workflow_summary(profile_id, recipe, view_mode=mode)
+    if fixed:
+        recipe = fixed_workflow_options(profile_id, settings.get('workflow_options'))
+        summary = fixed_workflow_summary(profile_id)
+        if mode != 'single' or any(key in settings and settings[key] != value for key, value in summary.items()):
+            raise ValueError('The fixed Hi3D recipe was changed. Queue the original profile again.')
+    else:
+        recipe = workflow_settings(profile_id, settings['workflow_options'], view_mode=mode)
+        summary = workflow_summary(profile_id, recipe, view_mode=mode)
     filename = settings.get('workflow_input')
     if filename not in COMFY_INPUT_FILES:
         raise ValueError('The original workflow image is missing.')
@@ -711,8 +727,9 @@ def generate_standalone_workflow():
                   texture_size=summary['texture_size'], texture_method=summary['texture_method'],
                   seconds=round(time.time() - started, 1))
     status('done', 'Model ready', 100, result=result)
-    from native_recovery import clear_completed
-    clear_completed(JOB)
+    if not fixed:
+        from native_recovery import clear_completed
+        clear_completed(JOB)
 
 
 def main():
