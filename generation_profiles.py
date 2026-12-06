@@ -26,8 +26,8 @@ MAX_CUSTOM_PROFILES = 100
 COMFY_INPUT_FILES = tuple('workflow-input' + extension for extension in ('.png', '.jpg', '.webp'))
 HI3D_COMFY_PROFILES = {
     f'hi3d_comfy_{resolution}': dict(
-        name=f'High Detail · Hi3D {resolution}', label=f'Comfy Hi3D {resolution} · UltraTex 2K',
-        description=('Fixed Comfy workflow: TRELLIS.2 INT8 12/20/12, two surface remeshes, '
+        name=f'High Detail · Hi3D {resolution}', label=f'Hi3D {resolution} · UltraTex 2K',
+        description=('Fixed Hi3D workflow: TRELLIS.2 INT8 12/20/12, two surface remeshes, '
                      f'Hi3D INT8 {"512 → 1024" if resolution == 1024 else "512 → 1024 → 1536"}, '
                      'UVs and UltraTex 2K. Keeps the high-detail surface without triangle reduction. '
                      'Seeds and sampling settings follow the graph.'

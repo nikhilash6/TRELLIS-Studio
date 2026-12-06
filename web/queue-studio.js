@@ -544,7 +544,7 @@ export function createQueueStudio({api, refresh, canViewGraph, viewJobGraph, get
     const face = refinedFaceLabel(item.settings);
     const recipeSummary = face ? face + ' · ' + progress + '%' : [
       rigCopy ? 'Rig copy' : generatedMotion ? 'Motion generation' : motionTransfer ? 'Saved motion transfer' : animation ? 'Animation update' : null,
-      item.settings.workflow_id ? item.settings.profile?.name || 'ComfyUI' : null,
+      item.settings.workflow_id ? item.settings.profile?.name || 'Generation workflow' : null,
       generatedMotion && Number.isFinite(item.duration) ? item.duration + ' s' : null,
       generatedMotion && Number.isFinite(item.fps) ? item.fps + ' fps' : null,
       !animation && !rigCopy && item.settings.resolution ? item.settings.resolution + '³' : null,

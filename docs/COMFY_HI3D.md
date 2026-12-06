@@ -59,4 +59,6 @@ The UltraTex branch uses the FLUX.2 Klein base 9B non-commercial model licence. 
 
 ## Work remaining before Setup distribution
 
+After local visual approval, integrate this component into Windows Setup. Download missing pinned weights (including the unified Hi3D INT8 checkpoint), verify their SHA-256 values, reuse already verified shared models, and support interrupted-download resume and repair. Keep component selection and model terms explicit.
+
 A supported installer still needs an install/repair/resume entrypoint with explicit terms review, complete source-archive and wheel hashes, absent-dependency and clean-install qualification, component status and selection wiring, payload verification, and release review. No automatic installation or repair action should be advertised until that path exists and is tested.

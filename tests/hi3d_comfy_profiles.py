@@ -59,6 +59,9 @@ class ProfileContracts(unittest.TestCase):
         for key, resolution in [('hi3d_comfy_1024', 1024), ('hi3d_comfy_1536', 1536)]:
             profile = catalogue[key]
             self.assertEqual(profile['name'], f'High Detail · Hi3D {resolution}')
+            for text in [profile['name'], profile['description'], profile['workflow']['label'],
+                         profile['workflow']['recipe_note']]:
+                self.assertNotIn('comfy', text.casefold())
             self.assertEqual(profile['workflow']['target_faces'], 0)
             self.assertTrue(profile['workflow']['fixed_recipe'])
             self.assertFalse(profile['workflow']['custom_profiles'])

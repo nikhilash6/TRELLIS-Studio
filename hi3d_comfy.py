@@ -57,7 +57,7 @@ def _sha(path):
 
 def recipe_path(profile_id):
     if profile_id not in PROFILES:
-        raise ValueError('Unknown Hi3D ComfyUI profile.')
+        raise ValueError('Unknown Hi3D profile.')
     return ROOT / 'comfy_workflows' / f'hi3d-ultratex-{PROFILES[profile_id]}.json'
 
 
@@ -81,22 +81,22 @@ def _runtime(profile_id, config_path=None):
     recipe_path(profile_id)
     path = Path(config_path or CONFIG_PATH).resolve()
     if not path.is_file():
-        raise ValueError('Install and configure the optional Hi3D ComfyUI component first.')
+        raise ValueError('Install and configure the optional Hi3D component first.')
     try:
         config = _read(path)
         if config['schema'] != 1:
-            raise ValueError('Unsupported Hi3D ComfyUI configuration.')
+            raise ValueError('Unsupported Hi3D configuration.')
         runtime = {key: str((path.parent / config[key]).resolve())
                    for key in ('python', 'comfy', 'model_paths')}
         if not Path(runtime['python']).is_file() or not Path(runtime['model_paths']).is_file():
-            raise ValueError('The Hi3D ComfyUI Python or model-path configuration is missing.')
+            raise ValueError('The Hi3D Python or model-path configuration is missing.')
         comfy = Path(runtime['comfy'])
         if not (comfy / 'main.py').is_file():
-            raise ValueError('The pinned Hi3D ComfyUI runtime is missing.')
+            raise ValueError('The pinned Hi3D runtime is missing.')
         for name, revision in PINS.items():
             folder = comfy if name == 'comfy' else comfy / 'custom_nodes' / name
             if _revision(folder) != revision:
-                raise ValueError(f'The Hi3D ComfyUI component needs its pinned {name} revision.')
+                raise ValueError('The Hi3D component needs its pinned source revision. Repair the component.')
         manifest = _read(ROOT / 'installer' / 'comfy-hi3d-manifest.json')
         pinned_recipe = next(item for item in manifest['recipes'] if item['profile_id'] == profile_id)
         if _sha(recipe_path(profile_id)) != pinned_recipe['sha256']:
@@ -115,7 +115,7 @@ def _runtime(profile_id, config_path=None):
         runtime['verification_cache'] = str(path.with_name('comfy-hi3d-verified.json'))
         return runtime
     except (OSError, KeyError, TypeError, StopIteration, json.JSONDecodeError) as error:
-        raise ValueError('The Hi3D ComfyUI component configuration is incomplete.') from error
+        raise ValueError('The Hi3D component configuration is incomplete.') from error
 
 
 def runtime_status(profile_id, *, config_path=None):
@@ -211,7 +211,7 @@ def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
         task_path.write_text(json.dumps(task), encoding='utf-8')
         # Retain exact executable parameters and source hash beside this job.
         (job / 'hi3d-comfy-prompt.json').write_text(json.dumps(task['prompt'], indent=2), encoding='utf-8')
-        progress('Starting the pinned Hi3D ComfyUI runtime', 3)
+        progress('Starting the pinned Hi3D runtime', 3)
         command = [runtime['python'], '-I', '-B', '-u', '-X', 'utf8', str(Path(__file__).resolve()),
                    '--child', str(task_path)]
         offset, percent = 0, 3
@@ -227,7 +227,7 @@ def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
                         raise InterruptedError('Hi3D generation cancelled.')
                     elapsed = monotonic() - started
                     if elapsed > 7200 or elapsed > 180 and not (work / 'ready').is_file():
-                        raise TimeoutError('The Hi3D ComfyUI runtime timed out. See the generation log.')
+                        raise TimeoutError('The Hi3D runtime timed out. See the generation log.')
                     if psutil.virtual_memory().available < min(8 * 1024**3, psutil.virtual_memory().total * .25):
                         raise RuntimeError('Hi3D stopped to preserve available system memory. Close other tasks before retrying.')
                     offset, percent = _read_progress(work / 'progress.jsonl', offset, progress, percent)
@@ -237,11 +237,11 @@ def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
                     raise RuntimeError('The Hi3D worker left a child process running.')
         result = _read(work / 'result.json') if (work / 'result.json').is_file() else {}
         if process.returncode or not result.get('success'):
-            raise RuntimeError(result.get('error', 'The Hi3D ComfyUI graph failed. See the generation log.'))
+            raise RuntimeError(result.get('error', 'The Hi3D graph failed. See the generation log.'))
         receipt = {key: value for key, value in result.items() if key != 'glb'}
         receipt.update(profile=profile_id, recipe_sha256=_sha(recipe_path(profile_id)),
                        source_sha256=_sha(source), total_seconds=round(monotonic() - started, 3),
-                       engine='ComfyUI Hi3D', resolution=PROFILES[profile_id], texture_size=2048)
+                       engine='Hi3D', resolution=PROFILES[profile_id], texture_size=2048)
         if not validate_only:
             output = (work / 'output' / result['glb']).resolve()
             if not output.is_relative_to(work / 'output') or not output.is_file():
@@ -275,7 +275,7 @@ def _child(task_path):
         '--whitelist-custom-nodes', *[key for key in PINS if key != 'comfy']]
     import comfyui_version
     if comfyui_version.__version__ != COMFY_VERSION:
-        raise RuntimeError('The Hi3D profile requires the pinned ComfyUI 0.45.4 runtime.')
+        raise RuntimeError('The Hi3D profile requires its pinned runtime version.')
     os.environ.setdefault('CUDA_VISIBLE_DEVICES', '0')
     import comfy.options
     comfy.options.enable_args_parsing()
@@ -307,7 +307,7 @@ def _child(task_path):
         (task_path.parent.parent / 'hi3d-comfy-history.json').write_text(json.dumps(history, default=str), encoding='utf-8')
         if history['status']['status_str'] != 'success':
             print(json.dumps(history['status'], default=str), flush=True)
-            raise RuntimeError('The Hi3D ComfyUI graph stopped. See the generation log.')
+            raise RuntimeError('The Hi3D graph stopped. See the generation log.')
         prefix = f'Studio_Hi3D01_{PROFILES[task["profile_id"]]}_UltraTex_HD'
         files = list((work / 'output').rglob(prefix + '*.glb'))
         if len(files) != 1:
@@ -327,6 +327,6 @@ if __name__ == '__main__':
         outcome = _child(path)
     except Exception:
         (path.parent / 'result.json').write_text(json.dumps({'success': False,
-            'error': 'The pinned Hi3D ComfyUI runtime failed. See the generation log.'}), encoding='utf-8')
+            'error': 'The pinned Hi3D runtime failed. See the generation log.'}), encoding='utf-8')
         raise
     (path.parent / 'result.json').write_text(json.dumps(outcome), encoding='utf-8')
