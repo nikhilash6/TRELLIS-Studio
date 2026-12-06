@@ -61,6 +61,11 @@ the existing generation credit rules and are removed after successful output.
 
 New native generations retain small geometry measurements at existing CPU handoffs. **Model diagnostics → Geometry through generation** compares triangle counts and the smallest-to-largest extent ratio without retaining additional meshes. The downloadable diagnostic report includes these measurements and a limited generation context, excluding names, paths, prompts and logs. A very thin measured surface is an informational finding: it can be intentional and does not prevent export. Older models only have their final geometry measurements. These checks do not identify a generation defect's cause or certify visual quality.
 
+High Detail also saves the effective geometry cutout, model conditioning image,
+and a decoded-surface preview before reconstruction. UltraTex exposes its own
+reference preparation separately. See [reference and generation diagnostics](GENERATION_REFERENCE_DIAGNOSTICS.md)
+for inspecting these stages and downloading a private support ZIP.
+
 Use **Save a copy** to name your own **Game Asset** or **High Detail** recipe. It stores the geometry engine and workflow settings. The reference image, model name, height and seeds belong to each generation. Select the saved recipe to restore its settings, or choose **Edit this profile** to update it. Existing jobs retain the recipe they used.
 
 **High Detail** uses TRELLIS.2 4B GGUF Q4_K_M, 1024 cascade, a second shape pass, two QuadDC and MeshLib iterations, and a target of 2,000,000 triangles. **Geometry engine** selects the first mesh generator. For single-image jobs using PiXal3D, Studio generates the first mesh at 1536 and uses the same QuadDC, refinement and material stages afterward. Seed values are saved per stage. Model scale and ground placement are applied as a scene transform to the completed GLB. When UltraTex is installed, new runs default to the same 2K multiview pass as Game Asset, applied to the finished High Detail mesh and its existing UVs. Under **Texturing → Texture generation**, **TRELLIS.2 PBR** uses a 4K atlas and 25 texture steps by default. Saved generations retain the method in their recorded recipe.
@@ -142,3 +147,16 @@ The `config/native-high-detail.json` file uses schema `1` and defines `package` 
 - Standalone UltraTex uses the isolated Python under `.tools/wtivo/runtime` and the pinned operators in `runtime/native-game-texture`. It reads compatible Game Asset Python packages from their installed paths. Setup adds any UltraTex packages that are missing from those paths. The worker checks its sources and checkpoints before inference.
 - The native and compatibility components can use the same PiXal3D or UltraTex checkpoint when their manifests pin the same path, size and SHA-256. Both readers use the installed weight directly. New shared downloads use `models/native-pixal3d` or `models/native-game-texture`, and existing compatible weights can stay at their original locations.
 - Game Asset readiness also depends on local engine and workflow verification. Install compatible components and validate the complete workflow on the intended hardware before marking a configuration ready. The native adapters do not launch a ComfyUI server.
+
+### Optional High Detail background model
+
+In a High Detail profile copy, **Advanced Settings → Reference preparation → Background removal model**
+can select U2Net or BiRefNet. U2Net remains the default, including for saved recipes
+that predate this choice. The setting is ignored when Remove Background is off.
+BiRefNet currently requires TRELLIS.2 GGUF geometry, UltraTex materials and the
+installed native BiRefNet CPU mask component; other combinations are rejected
+with an explanation. No automatic fallback or component download is performed.
+The one CPU mask is shared by geometry preparation and UltraTex, so geometry waits
+for it before loading its model weights. Existing geometry/material settings do
+not otherwise change. Inspect the captured cutout and conditioning image: masks
+can still remove fine features. Save a profile copy to retain an explicit choice.

@@ -234,6 +234,39 @@ button.has-icon{gap:7px}button>.ui-icon{flex-shrink:0;vertical-align:middle}#sav
 .diagnostic-edge-legend { display: flex; flex-wrap: wrap; gap: 5px 13px; font-size: 12px; }
 .diagnostic-edge-legend .boundary { color: #f8c865; }
 .diagnostic-edge-legend .nonmanifold { color: #f685b7; }
+.diagnostic-thinness {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  column-gap: 12px;
+  border-color: #b991595e;
+  background: linear-gradient(120deg, #c59d570c, var(--panel-inset));
+}
+.diagnostic-thinness > .ui-icon { grid-column: 1; grid-row: 1 / span 4; width: 21px; height: 21px; color: #e6bc7e; }
+.diagnostic-thinness h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; margin: 0 0 6px; color: #efcf9d; }
+.diagnostic-thinness > :not(.ui-icon) { grid-column: 2; }
+.diagnostic-thinness p { margin: 4px 0 0; color: var(--control-muted); font-size: 12px; line-height: 1.65; }
+.diagnostic-thinness .diagnostic-thin-stage { color: #dcc4a1; }
+.diagnostic-info-label { margin-left: auto; padding: 2px 6px; border: 1px solid #b9915945; border-radius: 5px; font-size: 10px; font-weight: 400; color: #d7bd99; }
+.diagnostic-support {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin: 0 28px 22px;
+  padding: 16px 18px;
+  border: 1px solid var(--panel-line);
+  border-radius: 12px;
+  background: var(--panel-inset);
+}
+.diagnostic-support[hidden] { display: none; }
+.diagnostic-support > div { flex: 1 1 250px; }
+.diagnostic-support h3 { margin: 0 0 6px; color: var(--control-text); font-size: 13px; font-weight: 550; }
+.diagnostic-support p { margin: 0; color: var(--control-muted); font-size: 11px; line-height: 1.65; }
+.diagnostic-support .action-link { border: 1px solid var(--control-border); background: var(--control); color: var(--control-text); }
+.diagnostic-support .action-link:hover { background: var(--control-hover); }
+.diagnostic-support .ui-icon { width: 16px; height: 16px; }
+@media(max-width:850px) { .diagnostic-support { margin: 0 18px 16px; } }
 @media(max-width:530px) {
   .export-preflight { margin-inline: 19px; }
   .export-check-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }

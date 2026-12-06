@@ -211,11 +211,16 @@ def job_record(folder):
             # Server publication follows worker exit and quota reconciliation.
             data.update(state='running', stage='Finalizing model', progress=99)
         data.update(id=folder.name, settings=settings)
+        from generation_geometry import read_stages
+        from generation_support import support_available
+        data['geometry_stages'] = read_stages(folder)
+        data['generation_support'] = dict(available=support_available(folder),
+                                          url=f'/api/jobs/{folder.name}/support')
         if settings.get('engine') == 'pixal3d':
             data['workflow_previews'] = [preview for preview in available_previews(folder)
                                          if preview['stage'] in ('pixal3d', 'texture')]
         elif settings.get('workflow_id') == 'high_detail_native':
-            stages = {'14': '14', '23': '23', '25': '25', 'ultratex': 'hd-ultratex'}
+            stages = {'reference': 'reference', '17': '17', '14': '14', '23': '23', '25': '25', 'ultratex': 'hd-ultratex'}
             stages['texture'] = 'hd-ultratex' if settings.get('texture_method') == 'ultratex' else '25'
             if settings.get('view_mode') == 'multi':
                 stages['pixal3d'] = 'pixal'
@@ -1068,6 +1073,9 @@ def workflow_advanced_capabilities(profile_id, stages):
                 if backend := choice.get('requires_native_geometry'):
                     from native_high_detail import runtime_status
                     choice.update(runtime_status(geometry_backend=backend))
+                if choice.get('requires_birefnet_mask'):
+                    from native_pixal3d import texture_mask_status
+                    choice.update(texture_mask_status())
                 if choice.get('requires_native_ultratex'):
                     from native_high_detail import ultratex_status
                     choice.update(ultratex_status())
@@ -1080,6 +1088,13 @@ def workflow_advanced_capabilities(profile_id, stages):
 
 
 def require_workflow_options(profile_id, options, *, view_mode='single'):
+    if profile_id == 'high_detail_native':
+        from native_high_detail import requires_birefnet_reference
+        if requires_birefnet_reference(options):
+            from native_pixal3d import texture_mask_status
+            mask_capability = texture_mask_status()
+            if not mask_capability['available']:
+                raise HTTPException(503, mask_capability['reason'])
     backend = workflow_geometry(profile_id, options)
     texture_method = options['25']['texture_method'] if profile_id == 'high_detail_native' else None
     if view_mode == 'multi':
@@ -1242,6 +1257,20 @@ def diagnostics_report(identifier: str):
     path=job_path(identifier)/'Diagnostics'/'report.json'
     if not path.is_file():raise HTTPException(404,'Run model diagnostics first.')
     return FileResponse(path,filename='TRELLIS-diagnostics-'+identifier[:8]+'.json',media_type='application/json')
+
+@app.get('/api/jobs/{identifier}/support')
+def generation_support(identifier: str):
+    from generation_support import build_support, support_available
+    folder = job_path(identifier)
+    if not support_available(folder):
+        raise HTTPException(404, 'No generation support data is available for this model.')
+    try:
+        content = build_support(folder, studio_version=VERSION)
+    except (OSError, ValueError):
+        raise HTTPException(404, 'Generation support data is no longer available.')
+    return Response(content, media_type='application/zip',
+                    headers={'Content-Disposition': f'attachment; filename="TRELLIS-support-{identifier[:8]}.zip"',
+                             'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
 
 @app.patch('/api/library/metadata')
 async def batch_metadata(request: Request):
@@ -2172,9 +2201,9 @@ async def files(identifier: str, filename: str):
         name=json.loads((folder/'settings.json').read_text(encoding='utf-8'))['name']
         return FileResponse(folder/'Blender.zip',filename='TRELLIS-'+name+'-Blender.zip',media_type='application/zip',
                             background=BackgroundTask(EXPORTING.discard,identifier))
-    if filename not in (*REFERENCE_FILES,*PREPARED_VIEWS.values(),*COMFY_INPUT_FILES,*WORKFLOW_PREVIEW_FILES,'geometry-stages.json','conditioning.png','model.glb','model.stl','print-report.json','Unity.zip','Blender.zip','settings.json','result.json','heightmap.png','heightmap.raw','original.glb','original.fbx','original.obj','original.stl','original.ply') or not (folder / filename).exists():
+    if filename not in (*REFERENCE_FILES,*PREPARED_VIEWS.values(),*COMFY_INPUT_FILES,*WORKFLOW_PREVIEW_FILES,'geometry-stages.json','reference-preparation.json','conditioning.png','model.glb','model.stl','print-report.json','Unity.zip','Blender.zip','settings.json','result.json','heightmap.png','heightmap.raw','original.glb','original.fbx','original.obj','original.stl','original.ply') or not (folder / filename).exists():
         raise HTTPException(404)
-    if filename in (*WORKFLOW_PREVIEW_FILES, 'geometry-stages.json') and (folder / filename).is_symlink():
+    if filename in (*WORKFLOW_PREVIEW_FILES, 'geometry-stages.json', 'reference-preparation.json') and (folder / filename).is_symlink():
         raise HTTPException(404)
     settings = json.loads((folder/'settings.json').read_text(encoding='utf-8'))
     if filename in COMFY_INPUT_FILES and (settings.get('workflow_id') not in WORKFLOW_PROFILES

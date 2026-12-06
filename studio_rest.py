@@ -260,6 +260,11 @@ def install(app,g):
     def diagnostics_report(identifier: Identifier):
         return g['diagnostics_report'](identifier)
 
+    @router.get('/models/{identifier}/support', tags=['Preparation'],
+                summary='Download a sanitized generation support ZIP without source images')
+    def generation_support(identifier: Identifier):
+        return g['generation_support'](identifier)
+
     @router.post('/models/{identifier}/refinish', tags=['Preparation'], status_code=202,
                  response_model=JobAccepted, summary='Queue a linked HD master, finishing or hole-repair variant from cached geometry')
     async def refinish(identifier: Identifier, data: Refinish):
@@ -284,7 +289,7 @@ def install(app,g):
 
     @router.get('/models/{identifier}/files/{filename}',tags=['Models'],summary='Download a model, source image or recipe')
     async def files(identifier: Identifier, filename: Literal[
-        'model.glb', 'model.stl', 'settings.json', 'result.json', 'print-report.json', 'geometry-stages.json',
+        'model.glb', 'model.stl', 'settings.json', 'result.json', 'print-report.json', 'geometry-stages.json', 'reference-preparation.json',
         'input.png', 'input-left.png', 'input-back.png', 'input-right.png',
         'prepared.png', 'prepared-left.png', 'prepared-back.png', 'prepared-right.png', 'conditioning.png',
         *WORKFLOW_PREVIEW_FILES,

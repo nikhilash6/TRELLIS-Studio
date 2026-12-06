@@ -47,7 +47,7 @@ function sameJobCollectionImage(value, jobId) {
 export function generationVisualStages(settings) {
   const stages = ['reference', 'export'];
   if (settings.workflow_id === 'high_detail_native') {
-    stages.push('14', '23', '25', 'hd-ultratex');
+    stages.push('17', '14', '23', '25', 'hd-ultratex');
     if (settings.view_mode === 'multi') stages.push('pixal');
   } else if (settings.workflow_id === 'game_asset_native' && settings.view_mode === 'multi') {
     stages.push('pixal');
@@ -85,8 +85,7 @@ export function generationVisuals(job) {
   const previews = Array.isArray(job.workflow_previews) ? job.workflow_previews : [];
   const stages = generationVisualStages(settings);
   for (const preview of previews) {
-    if (!preview || !stageImages.test(preview.file) || !stages.includes(preview.stage) ||
-        preview.stage === 'reference') continue;
+    if (!preview || !stageImages.test(preview.file) || !stages.includes(preview.stage)) continue;
     const category = result[preview.stage] ??= {groups: []};
     const label = preview.group || 'Preview';
     let group = category.groups.find(group => group.label === label);
@@ -95,6 +94,15 @@ export function generationVisuals(job) {
       category.groups.push(group);
     }
     group.images.push({label: preview.label || 'Stage preview', url: file(preview.file)});
+  }
+  const geometryNodes={decoded:'17',first_repair:'14',refined_surface:'23',textured:'25',studio_output:'export'};
+  for(const measured of Array.isArray(job.geometry_stages)?job.geometry_stages:[]){
+    const node=geometryNodes[measured?.stage];
+    if(!node||!stages.includes(node)||measured.near_planar!==true||
+       !Number.isFinite(measured.min_to_max_extent)||measured.min_to_max_extent<0||measured.min_to_max_extent>=.005)continue;
+    const category=result[node]??={groups:[]};
+    category.notice='Very thin geometry · smallest extent '+(measured.min_to_max_extent*100).toLocaleString('en-US',{maximumFractionDigits:3})+
+      '% of largest. This may be intentional for flat objects; inspect the side view.';
   }
   if (job.state === 'done' && job.media?.available !== false) {
     const output = result.export ??= {groups: []};
@@ -123,8 +131,11 @@ export function createWorkflowVisuals(stageIds, {openModel} = {}) {
   const title = element('strong');
   const caption = element('span', 'workflow-preview-caption');
   caption.setAttribute('aria-live', 'polite');
+  const download = element('a', 'secondary workflow-preview-download');
+  download.setAttribute('download', '');
+  download.append(icon('download'), document.createTextNode('Save image'));
   const closeButton = control('Close image preview', 'quiet workflow-preview-close', 'close');
-  dialogHeader.append(title, caption, closeButton);
+  dialogHeader.append(title, caption, download, closeButton);
   const imageArea = element('div', 'workflow-preview-image');
   const image = element('img');
   const missing = element('span', 'workflow-preview-missing', 'Image unavailable');
@@ -146,6 +157,9 @@ export function createWorkflowVisuals(stageIds, {openModel} = {}) {
     missing.hidden = true;
     image.hidden = false;
     image.src = item.url;
+    download.href = item.url;
+    download.hidden = false;
+    download.setAttribute('aria-label', 'Save ' + item.label.toLowerCase());
     caption.textContent = item.label;
     position.textContent = (index + 1) + ' / ' + items.length;
     navigation.hidden = items.length <= 1;
@@ -172,6 +186,7 @@ export function createWorkflowVisuals(stageIds, {openModel} = {}) {
   image.onerror = () => {
     image.hidden = true;
     missing.hidden = false;
+    download.hidden = true;
   };
   dialog.addEventListener('keydown', event => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
@@ -181,6 +196,7 @@ export function createWorkflowVisuals(stageIds, {openModel} = {}) {
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
     image.removeAttribute('src');
+    download.removeAttribute('href');
     items = [];
   });
 
@@ -197,11 +213,12 @@ export function createWorkflowVisuals(stageIds, {openModel} = {}) {
     controls.setAttribute('role', 'group');
     controls.setAttribute('aria-label', 'Image type');
     const grid = element('div', 'workflow-preview-grid');
+    const notice=element('p','workflow-preview-notice');notice.hidden=true;
     const viewModel = control('Open in 3D viewer', 'secondary workflow-preview-model');
     viewModel.prepend(icon('cube'));
     viewModel.onclick = openModel;
-    section.append(controls, grid, viewModel);
-    slots.set(stage.id, {stage, section, marker, controls, grid, viewModel});
+    section.append(notice, controls, grid, viewModel);
+    slots.set(stage.id, {stage, section, marker, controls, grid, viewModel, notice});
     return {element: section, marker};
   }
 
@@ -209,7 +226,11 @@ export function createWorkflowVisuals(stageIds, {openModel} = {}) {
     const groups = value?.groups ?? [];
     const hasModel = Boolean(openModel && value?.openModel);
     slot.viewModel.hidden = !hasModel;
-    const hasMedia = Boolean(groups.length || hasModel);
+    slot.notice.textContent=value?.notice||'';slot.notice.hidden=!value?.notice;
+    const hasMedia = Boolean(groups.length || hasModel || value?.notice);
+    const mediaLabel=groups.length?'Previews available':'Geometry note';
+    slot.marker.title=mediaLabel;slot.marker.setAttribute('aria-label',mediaLabel);
+    slot.marker.replaceChildren(icon(groups.length?'image':'info'));
     if (hasMedia && !slot.hadMedia) slot.section.parentElement.open = true;
     slot.hadMedia ||= hasMedia;
     slot.section.hidden = slot.marker.hidden = !hasMedia;

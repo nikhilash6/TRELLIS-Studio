@@ -194,16 +194,23 @@ with TemporaryDirectory(prefix='trellis-geometry-checkpoints-') as directory:
     assert save_geometry_checkpoint(job, 'pixal3d-decoded', vertices, faces) is None
     assert not list(destination.iterdir())
     marker.write_text(str(destination), encoding='utf-8')
-    for stage in ('pixal3d-decoded', 'native-surface'):
+    original_vertices, original_faces = vertices.tobytes(), faces.tobytes()
+    for stage in ('pixal3d-decoded', 'native-decoded', 'native-surface'):
         checkpoint = save_geometry_checkpoint(job, stage, vertices, faces)
         assert checkpoint == destination / job.name / f'{stage}.npz'
         with np.load(checkpoint, allow_pickle=False) as archive:
             assert set(archive.files) == {'vertices', 'faces'}
             assert archive['vertices'].dtype == np.float32 and archive['faces'].dtype == np.int32
             assert np.array_equal(archive['vertices'], vertices) and np.array_equal(archive['faces'], faces)
+    decoded_path = destination / job.name / 'native-decoded.npz'
+    decoded_before = decoded_path.read_bytes()
     with patch('pixal3d_worker.GEOMETRY_CHECKPOINT_MAX_BYTES', 128):
-        assert save_geometry_checkpoint(job, 'pixal3d-decoded', vertices, faces) is None
-        assert sorted(path.name for path in (destination / job.name).iterdir()) == ['native-surface.npz', 'pixal3d-decoded.npz']
+        assert save_geometry_checkpoint(job, 'native-decoded', vertices, faces) is None
+        assert decoded_path.read_bytes() == decoded_before
+        assert sorted(path.name for path in (destination / job.name).iterdir()) == [
+            'native-decoded.npz', 'native-surface.npz', 'pixal3d-decoded.npz']
+    assert save_geometry_checkpoint(job, '../native-decoded', vertices, faces) is None
+    assert original_vertices == vertices.tobytes() and original_faces == faces.tobytes()
 
 # A verified multi-view install remains available independently of the optional upgrade.
 with TemporaryDirectory(prefix='trellis-pixal-capability-') as directory:

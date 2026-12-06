@@ -1,8 +1,9 @@
-import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=workflow-visuals';
+import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=hd-character-inputs-1';
 import {standardWorkflowDefinition} from './standard-workflow-graph.js?v=workflow-visuals';
-import {createWorkflowVisuals, generationVisualStages, generationVisuals} from './workflow-visuals.js?v=native-stage-previews';
+import {createWorkflowVisuals, generationVisualStages, generationVisuals} from './workflow-visuals.js?v=hd-reference-decoded';
 import {timingSnapshot} from './workflow-timings.js';
 import {icon} from './card-menu.js';
+import {generationSupportDownload} from './diagnostics.js?v=hd-generation-support';
 
 const nativeProfiles = ['game_asset_native', 'high_detail_native'];
 // Retired recipes remain valid for saved jobs and API requests, including the
@@ -194,13 +195,22 @@ export function createRunGraph(workspace, job, nativeStages, fields, openModel) 
     graph.close(false);
     openModel();
   })});
+  const support=document.createElement('a');
+  support.className='secondary workflow-support-download';
+  support.setAttribute('download','');
+  support.setAttribute('aria-label','Download support ZIP');
+  support.title='Redacted log and generation details. Source images are excluded. Review before sharing.';
+  const supportLabel=document.createElement('span');supportLabel.textContent='Download support ZIP';
+  support.append(icon('download'),supportLabel);support.hidden=true;
   const graph = createWorkflowGraph(workspace, groups, name, stage => savedValues(stage.fields), topology,
-    {monitor: true, media});
+    {monitor: true, media, actions:[support]});
   graph.sync(geometryBackend(settings), textureMethod(settings));
   return {
     ...graph,
     get visible() { return graph.visible; },
     setRun(run, node, timings) {
+      const url=generationSupportDownload(run);support.hidden=!url;
+      if(url)support.href=url;else support.removeAttribute('href');
       media.update(generationVisuals(run));
       graph.setRun(run, node, timings);
     },

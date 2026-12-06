@@ -42,7 +42,7 @@ def load_static_mesh(path):
                            uvs=tensor('TEXCOORD_0'), normals=tensor('NORMAL') if 'NORMAL' in attributes else None)
 
 
-def prepare_textures(source_glb, source_image, foreground_mask, work_dir, prompt):
+def prepare_textures(source_glb, source_image, foreground_mask, work_dir, prompt, *, preview_job=None):
     """Share geometry and render each distinct normal rig only once."""
     from utx_graphics.conditions import prepare_reference
     from utx_graphics.contracts import RuntimePolicy, TextureSetup
@@ -82,8 +82,11 @@ def prepare_textures(source_glb, source_image, foreground_mask, work_dir, prompt
     with Image.open(source_image) as opened:
         image = np.asarray(ImageOps.exif_transpose(opened).convert('RGB'), np.float32)[None] / 255.0
     mask = np.asarray(foreground_mask, np.float32)[None]
+    evidence_size = max(int(prompt[node]['inputs']['view_resolution']) for node in ('358', '364'))
+    evidence_saved = False
 
     def aligned_reference(first):
+        nonlocal evidence_saved
         key = first.plan.identity
         if key not in reference_cache:
             reference = prepare_reference(image, mask, first, policy, polarity=align['mask_polarity'],
@@ -100,6 +103,12 @@ def prepare_textures(source_glb, source_image, foreground_mask, work_dir, prompt
                 reference = replace(reference, rgba=store.put(np.asarray(canvas), identity), identity=identity,
                                     transform={**reference.transform, 'utx1_zoom': zoom})
             reference_cache[key] = reference
+        if preview_job is not None and not evidence_saved and first.plan.sample_size == evidence_size:
+            from native_ultratex.reference_evidence import save_reference_evidence
+
+            save_reference_evidence(preview_job, image, mask, reference_cache[key],
+                                    max_side=evidence_size, polarity=align['mask_polarity'])
+            evidence_saved = True
         return reference_cache[key]
 
     def branch(config):

@@ -1,5 +1,5 @@
 import {optionHelp} from './advanced-controls.js?v=workflow-visuals';
-import {createWorkflowGraph} from './workflow-graph.js?v=workflow-visuals';
+import {createWorkflowGraph} from './workflow-graph.js?v=hd-character-inputs-1';
 import {createWorkflowVisuals, referenceVisuals} from './workflow-visuals.js';
 
 const byId = id => document.getElementById(id);

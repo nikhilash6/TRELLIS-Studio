@@ -537,6 +537,15 @@ class StudioServices:
                 from native_recovery import inspect
                 inspect(folder, saved)
                 revised, priority, sources = self.retry_recipe(folder, saved, priority, rest)
+                # Recovery binds the original serialized options, not a newly hydrated recipe.
+                from copy import deepcopy
+                from native_recovery import binding
+                if 'workflow_options' in saved:
+                    revised['workflow_options'] = deepcopy(saved['workflow_options'])
+                else:
+                    revised.pop('workflow_options', None)
+                if binding(revised) != binding(saved):
+                    raise ValueError('Checkpoint recovery must preserve the original saved recipe.')
                 revised['native_resume'] = True
                 return revised, priority, sources
             changes = rest

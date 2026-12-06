@@ -131,7 +131,7 @@ test('High Detail exposes only saved stage previews and groups UltraTex textures
     {stage: 'hd-ultratex', file: 'workflow-ultratex-mr-front.png', label: 'Front', group: 'Metallic & roughness'},
     {stage: 'hd-ultratex', file: 'workflow-ultratex-albedo-back.png', label: 'Back', group: 'Base color'},
   ]};
-  assert.deepEqual(generationVisualStages(settings), ['reference', 'export', '14', '23', '25', 'hd-ultratex', 'pixal']);
+  assert.deepEqual(generationVisualStages(settings), ['reference', 'export', '17', '14', '23', '25', 'hd-ultratex', 'pixal']);
   const visuals = generationVisuals(job);
   assert.equal(visuals['14'].groups[0].images[0].url, '/api/jobs/job/files/workflow-repair-first.png');
   assert.equal(visuals['25'].groups[0].images[0].url, '/api/jobs/job/files/workflow-uv-checker.png');

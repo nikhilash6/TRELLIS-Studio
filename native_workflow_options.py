@@ -151,6 +151,8 @@ def _validate_game_options(options):
 
 
 def _validate_high_options(options):
+    from native_high_detail import requires_birefnet_reference
+    requires_birefnet_reference(options)
     if options['25']['texture_method'] == 'ultratex' and options['25']['bake_on_vertices']:
         raise ValueError('UltraTex needs a UV atlas. Turn off Bake on vertices.')
     for identifier, stages in (('17', ('sparse_structure', 'shape')), ('20', ('shape',)), ('25', ('texture',))):

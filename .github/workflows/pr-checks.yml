@@ -56,6 +56,8 @@ jobs:
           python -m pip install --no-deps opencv-python-headless==4.12.0.88
           python -m pip install --no-deps pydantic==2.14.1 pydantic_core==2.50.1 annotated-types==0.8.0 typing-inspection==0.4.4 typing_extensions==4.16.0
           python -B tests/native_high_detail.py
+          python -B tests/native_generation_capture.py
+          python -B tests/generation_support.py
           TRELLIS_MULTIVIEW_UNIT_ONLY=1 python -B tests/game_asset_multiview.py
           TRELLIS_RECOVERY_UNIT_ONLY=1 python -B tests/native_recovery.py
           python -B tests/orientation_copy.py
@@ -66,6 +68,7 @@ jobs:
           python -B tests/worker_memory.py
           python -B tests/native_pixal_memory.py
           python -B tests/native_ultratex_memory.py
+          python -B tests/native_texture_reference.py
           python -B tests/collection_preview_cache.py
           python -B tests/collection_preview_renderer.py
           python -B tests/sculpt_geometry.py
@@ -81,6 +84,8 @@ jobs:
           PY
           python -m pip install --no-deps -r /tmp/trellis-sculpt-http.txt
           python -B tests/sculpt_api.py
+          python -B tests/generation_support_api.py
+          python -B tests/native_reference_mask.py
 
       - name: Set up Node.js
         uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
@@ -97,7 +102,7 @@ jobs:
           node --check web/workflow-graph.js
           node --check web/standard-workflow-graph.js
           node --test tests/hologram_viewer.mjs tests/texture-projection-geometry.mjs tests/texture-projection-auto-align.mjs
-          node --test tests/workflow_topology.mjs tests/workflow_game_stages.mjs tests/workflow_standard_stages.mjs tests/workflow_profile_catalog.mjs
+          node --test tests/workflow_topology.mjs tests/workflow_game_stages.mjs tests/workflow_standard_stages.mjs tests/workflow_profile_catalog.mjs tests/workflow_visuals.mjs tests/diagnostics_ui.mjs
           node --test tests/reference_crop.mjs
           node --test tests/motion_operation.mjs
           node --test tests/create_guide.mjs

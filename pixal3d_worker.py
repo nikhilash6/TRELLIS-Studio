@@ -450,7 +450,7 @@ def save_geometry_checkpoint(job, stage, vertices, faces):
         if marker.is_symlink() or not marker.is_file():
             return None
         if (job.resolve() != job or not re.fullmatch(r'[a-f0-9]{32}', job.name)
-                or stage not in ('pixal3d-decoded', 'native-surface') or marker.stat().st_size > 4096):
+                or stage not in ('pixal3d-decoded', 'native-decoded', 'native-surface') or marker.stat().st_size > 4096):
             raise ValueError('Invalid geometry checkpoint marker or job.')
         destination = Path(marker.read_text(encoding='utf-8-sig').strip())
         if (not destination.is_absolute() or destination.resolve() != destination or not destination.is_dir()
