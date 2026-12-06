@@ -27,7 +27,7 @@ $taskRoots=@('web','installer','runtime','licenses','animations','unity','UniRig
 $taskRootFiles=@('LICENSE','README.md','INSTALLATION.md','SECURITY.md','THIRD_PARTY_NOTICES.md','package.json','package-lock.json')
 $taskDocFiles=@('docs/API.md','docs/MCP.md','docs/DEPENDENCIES.json','docs/WINDOWS_SETUP.md','docs/SERVER.md',
     'docs/MOTION_GENERATION.md','docs/WTIVO.md','docs/HI3D.md','docs/ULTRATEX.md','docs/NATIVE_PROFILES.md',
-    'docs/FACE_REFINEMENT.md','docs/SCULPT_WORKSHOP.md','docs/SCULPT_REPAIR_PLAN.md',
+    'docs/FACE_REFINEMENT.md','docs/SCULPT_WORKSHOP.md','docs/SCULPT_REPAIR_PLAN.md','docs/GENERATION_REFERENCE_DIAGNOSTICS.md',
     'docs/screenshots/sculpt-workshop-3.19.0.png',
     ('docs/RELEASE_'+$taskPackage.version+'.md'))
 $taskFiles=@(git -C $taskRoot -c core.quotePath=false ls-files --cached --others --exclude-standard)
@@ -73,6 +73,7 @@ $taskRequired+=@('multiview_texture_runtime.py','multiview_texture_views.py','mu
     'installer/requirements-multiview-texture.txt','licenses/Stable-Diffusion-2.1-OpenRAIL++-M.txt')
 $taskRequired+=@('web/material-preview.js','web/profile-history.js','web/face-lineage.js','web/workflow-timings.js','generation_timings.py')
 $taskRequired+=@('web/create-guide.js')
+$taskRequired+=@('native_generation_capture.py','generation_support.py','native_ultratex/reference_evidence.py','docs/GENERATION_REFERENCE_DIAGNOSTICS.md')
 $taskRequired+=@('installer/install_topos.py','installer/requirements-topos.txt','installer/pixal3d-manifest.json',
     'face_refine_api.py','face_refine_engine.py','face_refine_geometry.py','face_refine_transfer.py','face_refine_worker.py',
     'face_projection.py','web/face-refine.js','web/face-relief-preview.js','web/face-crop.js','web/face-refine.css','docs/FACE_REFINEMENT.md')

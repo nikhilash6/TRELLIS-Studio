@@ -76,7 +76,7 @@ function graphNode(stage, type, renderFields, monitor, media) {
   return {stage, card, inlet, outlet, stamp};
 }
 
-export function createWorkflowGraph(workspace, groups, profileName, renderFields, topology, {monitor = false, media} = {}) {
+export function createWorkflowGraph(workspace, groups, profileName, renderFields, topology, {monitor = false, media, actions = []} = {}) {
   const graph = workflowTopology(groups.flatMap(group => group.stages), topology);
   const groupTypes = new Map(groups.flatMap(group => group.stages.map(stage => [stage.id, group.type])));
   const opener = el('button', 'secondary workflow-graph-open');
@@ -311,7 +311,7 @@ export function createWorkflowGraph(workspace, groups, profileName, renderFields
 
   const tools = el('div', 'workflow-graph-tools');
   const closer = tool('Close workflow graph', 'close', () => close());
-  tools.append(tool('Zoom out', 'minus', () => setZoom(zoom / 1.1)), zoomReadout,
+  tools.append(...actions, tool('Zoom out', 'minus', () => setZoom(zoom / 1.1)), zoomReadout,
     tool('Zoom in', 'plus', () => setZoom(zoom * 1.1)), tool('Fit graph', 'fit', fitView), closer);
   header.append(title, tools);
   const overview = el('div', 'workflow-graph-overview');

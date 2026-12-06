@@ -1,4 +1,4 @@
-import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=workflow-visuals';
+import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=hd-character-inputs-1';
 import {createWorkflowVisuals, referenceVisuals} from './workflow-visuals.js';
 
 const element=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node;};

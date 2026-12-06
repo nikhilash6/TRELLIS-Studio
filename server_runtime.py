@@ -36,7 +36,8 @@ SAFE_SCRIPTS = {'worker.py', 'pixal3d_worker.py', 'import_worker.py', 'rig_worke
 REFERENCE_FILES = {'settings.json', 'metadata.json', 'status.json', 'generation.log', 'server-work.json',
                    *ORIGINAL_REFERENCE_FILES,'finishing-request.json',
                    *COMFY_INPUT_FILES, *VIEW_FILES.values(), *WORKFLOW_PREVIEW_FILES,
-                   'left.png', 'right.png', 'back.png', 'conditioning.png', 'prepared.png',
+                   'left.png', 'right.png', 'back.png', 'conditioning.png', 'prepared.png', 'reference-preparation.json',
+                   'geometry-stages.json', 'workflow-ultratex-reference-evidence.json',
                    'prepared-left.png', 'prepared-right.png', 'prepared-back.png'}
 TERMINAL = {'done', 'error', 'cancelled'}
 

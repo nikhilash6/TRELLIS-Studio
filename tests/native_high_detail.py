@@ -68,6 +68,7 @@ class HighDetailSettingsTests(unittest.TestCase):
                   patch.object(native, '_runtime', return_value={}), patch.object(native, '_configure'),
                   patch.object(native, '_isolated_ultratex_donor', side_effect=build_donor),
                   patch.object(native, '_prepare_image'), patch.object(native, '_load_model'),
+                  patch('native_generation_capture.capture_decoded', events.decoded),
                   patch.object(native, '_generate', events.geometry), patch.object(native, '_refine'),
                   patch.object(native, '_repair', side_effect=[first, surface]), patch.object(native, '_reset_cuda'),
                   patch.object(native, '_texture', side_effect=AssertionError('Unexpected TRELLIS material pass')),
@@ -78,7 +79,7 @@ class HighDetailSettingsTests(unittest.TestCase):
                 receipt = native.run_profile(reference, output, root, options)
 
             self.assertEqual([name for name, _, _ in events.method_calls],
-                             ['parallel_mask', 'geometry', 'preview', 'checkpoint', 'preview',
+                             ['parallel_mask', 'geometry', 'decoded', 'preview', 'checkpoint', 'preview',
                               'uv_donor', 'preview', 'export', 'ultratex', 'preview'])
             self.assertEqual([call.args for call in events.preview.call_args_list],
                              [(root, 'first.png', previews.decoded_surface, first.vertices, first.faces),

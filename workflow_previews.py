@@ -20,6 +20,11 @@ def _view_file(task, index):
 
 
 PREVIEWS = (
+    dict(stage='reference', file='workflow-reference-cutout.png', label='Foreground cutout', group='Foreground cutout'),
+    dict(stage='reference', file='workflow-reference-conditioning.png', label='Model input', group='Model input'),
+    dict(stage='17', file='workflow-decoded-surface.png', label='Decoded surface before repair', group='Geometry'),
+    dict(stage='ultratex', file='workflow-ultratex-reference-cutout.png', label='Reference cutout · preview', group='Reference preparation'),
+    dict(stage='ultratex', file='workflow-ultratex-reference-conditioning.png', label='Aligned conditioning · actual input', group='Reference preparation'),
     dict(stage='pixal3d', file=GEOMETRY_FILE, label='Decoded surface'),
     dict(stage='texture', file=BASE_COLOR_FILE, label='Baked base color atlas'),
     dict(stage='14', file=FIRST_REPAIR_FILE, label='Repaired surface · First pass'),

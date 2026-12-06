@@ -137,7 +137,7 @@ class MemoryPhases(unittest.TestCase):
             load_texture_recipe=lambda _: prompt, character05_passes=lambda _: passes,
             TextureAssets=lambda p: SimpleNamespace(root=p), verify_model_assets=lambda _: {},
             selected_sources=lambda: (None, SimpleNamespace(), None), NATIVE_RUNTIME=ROOT,
-            runtime_ops=lambda _: nullcontext(), prepare_textures=lambda *a: {'albedo': setup, 'mr': setup},
+            runtime_ops=lambda _: nullcontext(), prepare_textures=lambda *a, **k: {'albedo': setup, 'mr': setup},
             check_cancel=lambda _: None, text_prompt_tokens=lambda *a: None,
             load_qwen_text=lambda *a, **k: (None, None), encode_qwen_clip=lambda *a, **k: Value(),
             load_flux_texture_vae=load_vae, encode_conditions=encode, load_klein_gguf=load_flux,

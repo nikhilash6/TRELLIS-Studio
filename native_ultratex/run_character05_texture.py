@@ -465,7 +465,8 @@ def run_character05_texture(source_glb, source_image, foreground_mask, output_gl
     emit('Loading native UltraTex reference and six-view camera rigs')
     rendered = dict(albedo=[], mr=[])
     with runtime_ops(cancelled):
-        setups = prepare_textures(source_glb, source_image, foreground_mask, work_dir, prompt)
+        setups = prepare_textures(source_glb, source_image, foreground_mask, work_dir, prompt,
+                                  preview_job=preview_job)
         check_cancel(cancelled)
         emit('Loading the UltraTex text encoder')
         tokenizer = NATIVE_RUNTIME / 'tokenizer'

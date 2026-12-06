@@ -176,12 +176,14 @@ def _configure(runtime, backend, work):
     os.environ.update(runtime['environment'])
 
 
-def _prepare_image(path, *, padding, remove_background, max_size):
+def _prepare_image(path, *, padding, remove_background, max_size, capture_folder=None):
     import numpy as np
     from PIL import Image, ImageOps
 
     with Image.open(path) as original:
         image = ImageOps.exif_transpose(original).convert('RGBA')
+        source_size = image.size
+        source_had_alpha = image.getextrema()[3][0] < 255
     if remove_background:
         from rembg import remove
 
@@ -200,7 +202,15 @@ def _prepare_image(path, *, padding, remove_background, max_size):
         raise ValueError('The High Detail foreground is too small.')
     cropped = np.asarray(image.crop((x - half, y - half, x + half, y + half))).astype(np.float32) / 255
     rgb = Image.fromarray((cropped[:, :, :3] * cropped[:, :, 3:4] * 255).astype(np.uint8))
-    return ImageOps.expand(rgb, border=int(padding), fill=(0, 0, 0))
+    conditioning = ImageOps.expand(rgb, border=int(padding), fill=(0, 0, 0))
+    if capture_folder is not None:
+        from native_generation_capture import capture_reference
+        capture_reference(capture_folder, image, conditioning, source_size=source_size,
+                          source_had_alpha=source_had_alpha,
+                          foreground_bounds=(columns.min(), rows.min(), columns.max() + 1, rows.max() + 1),
+                          foreground_fraction=len(rows) / alpha.size, background_removed=remove_background,
+                          padding=padding, max_size=max_size)
+    return conditioning
 
 
 def _reset_cuda(torch):
@@ -842,7 +852,7 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
     if not torch.cuda.is_available():
         raise RuntimeError('The native High Detail profile requires CUDA.')
     progress('Preparing the reference image', 42 if use_pixal else 8)
-    reference = _prepare_image(ref, **stages['12'])
+    reference = _prepare_image(ref, **stages['12'], capture_folder=work)
     progress('Loading TRELLIS.2 GGUF model weights', 42 if use_pixal else 13)
     with torch.inference_mode():
         pipeline = _load_model(torch, runtime, stages['44'])
@@ -851,6 +861,8 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
             del pixal_result
         else:
             raw = _generate(torch, pipeline, reference, stages['17'], progress)
+        from native_generation_capture import capture_decoded
+        capture_decoded(work, raw, stages['14'])
         first = _repair(torch, raw, stages['41'], stages['11'], stages['14'], progress, start=43, pass_name='first pass')
         del raw
         record_geometry(work, 'first_repair', first.vertices, first.faces, frame='stage_local')
