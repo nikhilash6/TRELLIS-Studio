@@ -28,6 +28,7 @@ $taskRootFiles=@('LICENSE','README.md','INSTALLATION.md','SECURITY.md','THIRD_PA
 $taskDocFiles=@('docs/API.md','docs/MCP.md','docs/DEPENDENCIES.json','docs/WINDOWS_SETUP.md','docs/SERVER.md',
     'docs/MOTION_GENERATION.md','docs/WTIVO.md','docs/HI3D.md','docs/ULTRATEX.md','docs/NATIVE_PROFILES.md',
     'docs/FACE_REFINEMENT.md','docs/SCULPT_WORKSHOP.md','docs/SCULPT_REPAIR_PLAN.md','docs/GENERATION_REFERENCE_DIAGNOSTICS.md',
+    'docs/INSTALLATION_COMPONENTS.md',
     'docs/screenshots/sculpt-workshop-3.19.0.png',
     ('docs/RELEASE_'+$taskPackage.version+'.md'))
 $taskFiles=@(git -C $taskRoot -c core.quotePath=false ls-files --cached --others --exclude-standard)
@@ -75,6 +76,8 @@ $taskRequired+=@('web/material-preview.js','web/profile-history.js','web/face-li
 $taskRequired+=@('web/create-guide.js')
 $taskRequired+=@('native_generation_capture.py','generation_support.py','native_ultratex/reference_evidence.py','docs/GENERATION_REFERENCE_DIAGNOSTICS.md')
 $taskRequired+=@('face_reference_texture.py')
+$taskRequired+=@('component_install_state.py','component_manager.py','native_experimental.py',
+    'installer/download_progress.py','web/components.js','web/components.css','docs/INSTALLATION_COMPONENTS.md')
 $taskRequired+=@('installer/install_topos.py','installer/requirements-topos.txt','installer/pixal3d-manifest.json',
     'face_refine_api.py','face_refine_engine.py','face_refine_geometry.py','face_refine_transfer.py','face_refine_worker.py',
     'face_projection.py','web/face-refine.js','web/face-relief-preview.js','web/face-crop.js','web/face-refine.css','docs/FACE_REFINEMENT.md')

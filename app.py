@@ -285,24 +285,21 @@ def generation_capabilities():
         except (ValueError,OSError,AttributeError):pass
     return resolutions,textures
 
-def guided_install_failure(component):
+def guided_install_failure(component, *, runtime_ready=None, runtime_reason=''):
     if not guided_install(ROOT):
         return ''
-    try:
-        content = (ROOT / 'config' / 'component-install.json').read_text(encoding='utf-8-sig')
-        record = json.loads(content).get('components', {}).get(component, {})
-        if record.get('status') == 'ready':
-            return ''
-        if record.get('message'):
-            return record['message']
-    except (OSError, ValueError, AttributeError):
-        pass
-    return 'Use Repair or resume components to install and verify this component.'
+    from component_install_state import read_component_health
+    health = read_component_health(ROOT, component, runtime_ready, runtime_reason)
+    # A previous attempt is diagnostic history, not a veto on the current
+    # runtime. Licence evidence remains separate and is never invented here.
+    if health['status'] == 'ready':
+        return ''
+    return health['reason'] or 'Use Repair or resume components to install and verify this component.'
 
 
 def pixal3d_capabilities():
     runtime = pixal3d_runtime_status(ROOT)
-    if message := guided_install_failure('pixal3d'):
+    if message := guided_install_failure('pixal3d', runtime_ready=runtime['ready'], runtime_reason=runtime['message']):
         runtime.update(ready=False, message=message, single_image=dict(ready=False, message=message))
     return {**runtime, 'profile': PIXAL_CHARACTER_PROFILE,
             'default_profile': PIXAL_CHARACTER_PROFILE['id'],
@@ -375,7 +372,8 @@ def assign_create_master_finishing(settings, method):
 def status():
     import psutil
     ready = (ROOT / 'models' / 'trellis2' / 'pipeline.json').exists() and (ROOT / 'engine' / 'MODELS' / 'dinov3' / 'model.safetensors').exists()
-    preview_error=guided_install_failure('trellis')
+    preview_error=guided_install_failure('trellis', runtime_ready=ready,
+                                         runtime_reason='Install the TRELLIS.2 model weights.' if not ready else '')
     ready=ready and not preview_error
     resolutions,textures=generation_capabilities()
     pixal3d=pixal3d_capabilities()
@@ -403,11 +401,71 @@ def components():
     except (OSError,ValueError): runtime={}
     blender=bool(find_blender())
     unirig=runtime.get('unirig',{'ready':False,'message':'Run Open TRELLIS.cmd to check UniRig.'})
-    if message := guided_install_failure('unirig'):
+    if message := guided_install_failure('unirig', runtime_ready=unirig.get('ready') is True,
+                                         runtime_reason=unirig.get('message', '')):
         unirig=dict(ready=False,message=message)
     return dict(blender=blender, import_formats=list(FORMATS) if blender and not WORKSPACE_CONFIG else ['.glb'], max_import_bytes=MAX_BYTES,
                 unirig=unirig,
                 rig_pilot=(RIG_PILOT/'tira_animated.glb').is_file())
+
+def installation_observations():
+    """Current lightweight capabilities; no model loads, CUDA probes or receipt writes."""
+    observations = {'workshop': dict(ready=True, reason='The Workshop API is running.')}
+
+    def observe(identifier, operation, key):
+        try:
+            value = operation()
+            ready = value.get(key)
+            if type(ready) is bool:
+                observations[identifier] = dict(ready=ready, reason=value.get('reason') or value.get('message') or '')
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError, ImportError):
+            observations[identifier] = dict(ready=False, reason='The installed component metadata could not be verified.')
+
+    foundation = (ROOT/'models/trellis2/pipeline.json').is_file() and (ROOT/'engine/MODELS/dinov3/model.safetensors').is_file()
+    observations['trellis'] = dict(ready=foundation, reason='' if foundation else 'Install the TRELLIS.2 model weights.')
+    observe('pixal3d', lambda: pixal3d_runtime_status(ROOT), 'ready')
+    try:
+        cached = json.loads((ROOT/'logs/components.json').read_text(encoding='utf-8-sig')).get('unirig', {})
+        if type(cached.get('ready')) is bool:
+            observations['unirig'] = dict(ready=cached['ready'], reason=cached.get('message', ''))
+    except (OSError, ValueError, AttributeError):
+        pass
+
+    def native_components():
+        from native_high_detail import runtime_status as high_detail_status, ultratex_status
+        from native_game_profile import geometry_status, finishing_status
+        checks = [high_detail_status(), ultratex_status(), geometry_status('pixal3d'), finishing_status()]
+        return next((check for check in checks if not check['available']), dict(available=True, reason=''))
+
+    observe('native-workflows', native_components, 'available')
+    observe('hi3d', lambda: hi3d_status(ROOT), 'available')
+    observe('multiview-texture', multiview_texture_capability, 'available')
+    observe('ultratex', ultratex_texture_capability, 'available')
+    def topos_component():
+        from face_refine_engine import capability
+        return capability()
+    def kimodo_component():
+        from generated_animation_runtime import public_status
+        return public_status(ROOT)
+    def unimate_component():
+        from unimate_runtime import public_status
+        return public_status(ROOT)
+    observe('topos', topos_component, 'available')
+    observe('kimodo', kimodo_component, 'ready')
+    observe('unimate', unimate_component, 'ready')
+    def animation_sources():
+        manifest_path = ROOT/'installer/manifest.json'
+        if manifest_path.stat().st_size > 1024 * 1024:
+            raise ValueError('Invalid animation manifest.')
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
+        archives = {entry['path'] for entry in manifest['assets'] if entry['group'] == 'animations'}
+        entries = [entry for entry in manifest['extracted_files'] if entry['archive'] in archives]
+        ready = bool(entries) and all((ROOT/entry['path']).is_file() and
+                                     (ROOT/entry['path']).stat().st_size == entry['bytes'] for entry in entries)
+        return dict(available=ready, reason='' if ready else 'Install or repair the standard animation source files.')
+    observe('animations', animation_sources, 'available')
+    return observations
+
 
 def launch_worker(folder, script, source_id=None):
     global PROCESS, ACTIVE, LOG_HANDLE, FINISH_SOURCE
@@ -2277,6 +2335,12 @@ async def shutdown(idle_only:bool=False):
 
 from studio_api import install
 STUDIO=install(app,globals())
+if not WORKSPACE_CONFIG:
+    from component_manager import install_routes as install_component_routes
+    install_component_routes(app, ROOT, observations=installation_observations, busy=lambda: SHUTTING_DOWN or bool(TERRAIN_ACTIVE) or any(
+        process is not None and process.poll() is None for process in (PROCESS, EXPORT_PROCESS)) or any(
+        not entry.get('cancelled') and read_workspace_json(STUDIO.job_folder(entry['id']) / 'status.json', {}).get('state') in ('queued', 'running')
+        for entry in STUDIO.workspace.ordered()))
 from face_refine_api import install as install_face_refinement
 discard_face_preview = install_face_refinement(app, globals())
 COLLECTION_CACHE = STUDIO.workspace.root.resolve() / 'collection-previews'

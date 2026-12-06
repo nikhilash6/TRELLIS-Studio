@@ -20,6 +20,11 @@ function Save-GuidedSetupJson([string]$Path,[hashtable]$Document) {
     }
 }
 
+function Read-GuidedConsent([string]$Prompt) {
+    # Only the explicit keyword is accepted; casing and surrounding spaces are not consent differences.
+    return ([string](Read-Host $Prompt)).Trim().ToUpperInvariant() -ceq 'ACCEPT'
+}
+
 function Invoke-GuidedSetupCommand([string]$Executable,[string[]]$Arguments) {
     if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) { throw "Required executable was not found: $Executable" }
     # Windows PowerShell can surface ordinary native stderr output as an ErrorRecord.
@@ -56,13 +61,12 @@ function Invoke-GuidedComponent([string]$Component,[scriptblock]$Install,[script
         Set-GuidedComponentResult $Component 'deferred' $DeferredReason
         return
     }
-    $previous=$setupState.components[$Component]
     Set-GuidedComponentResult $Component 'installing' 'Checking prerequisites and existing files.'
     try {
         $verified=$false
-        if ($previous.status -eq 'ready' -and $Verify) {
+        if ($Verify) {
             try { & $Verify; $verified=$true }
-            catch { Write-Host "Existing $Component check failed. Preparing only this component again." }
+            catch { Write-Host "Existing $Component verification did not pass. Preparing only this component again." }
         }
         if (-not $verified) { & $Install }
         Set-GuidedComponentResult $Component 'ready' 'Verification completed.'
@@ -93,12 +97,13 @@ function Invoke-GuidedSetup {
         [switch]$SkipUltraTex,
         [switch]$SkipTopos,
         [switch]$AcceptNativeWorkflowModelLicenses,
-        [switch]$SkipNativeWorkflows
+        [switch]$SkipNativeWorkflows,
+        [switch]$ReviewLicenses
     )
     $env:UV_LINK_MODE='copy'
     $env:UV_NO_CACHE='1'
     . (Join-Path $PSScriptRoot 'Setup-Preflight.ps1')
-    $setupOrder=@('trellis','topos','native-workflows','pixal3d','hi3d','multiview-texture','ultratex','unirig','kimodo','unimate')
+    $setupOrder=@('workshop','animations','trellis','topos','native-workflows','pixal3d','hi3d','multiview-texture','ultratex','unirig','kimodo','unimate')
     $setupStatePath=Join-Path $InstallRoot 'config\component-install.json'
     $setupState=Read-GuidedSetupJson $setupStatePath
     if ($setupState.Count -and $setupState.schema -ne 1) { throw 'Unsupported component setup receipt. Existing settings were preserved.' }
@@ -166,6 +171,13 @@ function Invoke-GuidedSetup {
             if ($meshLibRevision -cnotmatch '^[0-9a-f]{40}$') {
                 throw 'The pinned MeshLib terms could not be verified. Use the complete Setup package.'
             }
+            if ($ReviewLicenses -and
+                (($setupState.licenses.native_workflows -cne $licenseHash -and $setupState.licenses.ultratex -cne $licenseHash) -or
+                 $setupState.licenses.meshlib -cne $meshLibRevision)) {
+                Write-Host "FLUX.2 Klein 9B non-commercial model terms: $license"
+                Write-Host "MeshLib terms: https://github.com/MeshInspector/MeshLib/blob/$meshLibRevision/LICENSE"
+                $AcceptNativeWorkflowModelLicenses=Read-GuidedConsent 'After reading both terms, type ACCEPT to accept them, or leave blank to defer this component'
+            }
             if ($AcceptNativeWorkflowModelLicenses) {
                 $setupState.licenses.native_workflows=$licenseHash
                 $setupState.licenses.meshlib=$meshLibRevision
@@ -206,8 +218,9 @@ function Invoke-GuidedSetup {
     $pixalSetup=Join-Path $InstallRoot 'pixal3d_setup.py'
     $kimodoSetup=Join-Path $PSScriptRoot 'Install-Kimodo.ps1'
     $workshopInstall={Invoke-GuidedSetupCommand $windowsPowerShell ($bootstrapArgs+@('-WorkshopOnly'))}
-    if ($NeedsWorkshop -or $setupState.components.workshop.status -ne 'ready') {
-        Invoke-GuidedComponent 'workshop' $workshopInstall
+    $workshopVerify={Invoke-GuidedSetupCommand $windowsPowerShell ($bootstrapArgs+@('-WorkshopOnly','-VerifyOnly'))}
+    if ($NeedsWorkshop -or 'workshop' -in $selected -or $setupState.components.workshop.status -ne 'ready') {
+        Invoke-GuidedComponent 'workshop' $workshopInstall $workshopVerify
         if ($setupState.components.workshop.status -ne 'ready') {
             throw 'Workshop preparation failed. See logs/component-setup.log and open Repair or resume components from the Start menu.'
         }
@@ -227,7 +240,7 @@ function Invoke-GuidedSetup {
         if ($setupState.licenses.dinov3 -cne $licenseHash) {
             Write-Host "TRELLIS and Pixal3D use DINOv3. Read the model license at $license."
             Write-Host 'https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md'
-            if ((Read-Host 'Type ACCEPT after reading the DINOv3 license') -ceq 'ACCEPT') {
+            if (Read-GuidedConsent 'Type ACCEPT after reading the DINOv3 license, or leave blank to defer generation') {
                 $setupState.licenses.dinov3=$licenseHash
                 Save-GuidedSetupJson $setupStatePath $setupState
             } else { $nativeReason='The DINOv3 license has not been accepted.' }
@@ -275,6 +288,10 @@ function Invoke-GuidedSetup {
         }
         $hi3dLicense=Join-Path $InstallRoot 'licenses\Hi3D-1.0-LICENSE.md'
         $hi3dHash=(Get-FileHash -LiteralPath $hi3dLicense -Algorithm SHA256).Hash
+        if ($ReviewLicenses -and $setupState.licenses.hi3d -cne $hi3dHash) {
+            Write-Host "Hi3D, DINOv2 and CLIP model terms: $hi3dLicense"
+            $AcceptHi3dModelLicenses=Read-GuidedConsent 'After reading the model terms, type ACCEPT to accept them, or leave blank to defer this component'
+        }
         if ($AcceptHi3dModelLicenses) {
             $setupState.licenses.hi3d=$hi3dHash
             Save-GuidedSetupJson $setupStatePath $setupState
@@ -296,6 +313,10 @@ function Invoke-GuidedSetup {
         }
         $textureLicense=Join-Path $InstallRoot 'licenses\Stable-Diffusion-2.1-OpenRAIL++-M.txt'
         $textureHash=(Get-FileHash -LiteralPath $textureLicense -Algorithm SHA256).Hash
+        if ($ReviewLicenses -and $setupState.licenses.multiview_texture -cne $textureHash) {
+            Write-Host "Stable Diffusion 2.1 and MV-Adapter model terms: $textureLicense"
+            $AcceptMultiviewTextureModelLicenses=Read-GuidedConsent 'After reading the model terms, type ACCEPT to accept them, or leave blank to defer this component'
+        }
         if ($AcceptMultiviewTextureModelLicenses) {
             $setupState.licenses.multiview_texture=$textureHash
             Save-GuidedSetupJson $setupStatePath $setupState
@@ -321,6 +342,10 @@ function Invoke-GuidedSetup {
                 $ultraTexHash=(Get-FileHash -LiteralPath $ultraTexLicense -Algorithm SHA256).Hash
                 if ($ultraTexHash -cne (Read-SetupGpuManifest).ultratex.license_sha256) {
                     throw 'The packaged FLUX.2 [klein] 9B model terms could not be verified. Use the complete Setup package.'
+                }
+                if ($ReviewLicenses -and $setupState.licenses.ultratex -cne $ultraTexHash) {
+                    Write-Host "FLUX.2 Klein 9B non-commercial model terms: $ultraTexLicense"
+                    $AcceptUltraTexModelLicenses=Read-GuidedConsent 'After reading the terms, type ACCEPT to accept them, or leave blank to defer this component'
                 }
                 if ($AcceptUltraTexModelLicenses) {
                     $setupState.licenses.ultratex=$ultraTexHash
@@ -386,7 +411,7 @@ function Invoke-GuidedSetup {
             if ($setupState.licenses.unimate -cne $uniMateHash) {
                 Write-Host 'UniMate v3 motion model (non-commercial CC BY-NC 4.0): https://huggingface.co/Linzhan/UniMate/blob/174fc755ec248d0c98f27759b7a95648e7f05905/LICENSE'
                 Write-Host 'FLAN-T5 text encoder (Apache 2.0): https://huggingface.co/google/flan-t5-base/blob/7bcac572ce56db69c1ea7c8af255c5d7c9672fc2/README.md'
-                if ((Read-Host 'After reading both model terms, type ACCEPT to install UniMate for non-commercial use') -cne 'ACCEPT') {
+                if (-not (Read-GuidedConsent 'After reading both model terms, type ACCEPT to install UniMate for non-commercial use')) {
                     throw 'UniMate model terms were not accepted. Rerun Setup or Repair or resume components to try again.'
                 }
                 $setupState.licenses.unimate=$uniMateHash

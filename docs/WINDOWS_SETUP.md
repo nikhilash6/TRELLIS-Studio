@@ -153,9 +153,24 @@ Close Studio and its component installer before running Setup again. If the
 installed copy is open during uninstallation, the uninstaller offers to stop
 it and its local MCP bridge. It waits for the user to finish any generation or
 export before it will proceed; a separate MCP client may also need to be closed.
+The stop action only handles the verified HTTP bridge for this installation and
+its own idle local API. A client-owned STDIO bridge, another server target, or an
+ambiguous process is preserved. If the dialog reports MCP clients still using
+the folder, disconnect that MCP connection or close its client application, then
+retry. A Windows Python environment can show a forwarding parent and a child for
+one connection; the diagnostic reports both session and process counts. It does
+not mean that each Python process is a separate Studio server. No generation or
+unrelated application's process is stopped to unblock removal.
 The uninstaller removes packaged program files and Start menu entries. Library,
 profiles, runtime downloads and installed environments stay in the installation
 directory, so reinstalling there can reuse them.
+The confirmation and completion pages explicitly list this retention. A successful
+exit removes the application, not these downloads: a large retained folder is
+expected. The completion page shows its path and offers **Open the retained data
+folder**, unchecked by default. Opening it does not delete anything. If you are
+permanently retiring the installation, first back up the models, collection and
+settings you want to keep, then review and remove only the intended folder.
+There is no automatic purge, and external data locations are not removed.
 Server configuration and Caddy certificate storage are also retained. If you enabled
 the optional elevated Windows Firewall rule, remove it separately in Windows Firewall
 when permanently retiring that installation; the per-user uninstaller does not elevate.

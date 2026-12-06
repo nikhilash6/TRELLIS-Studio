@@ -171,8 +171,12 @@ def main():
     allow_download = args.accept_dinov3_license or args.reuse_assets is None
     if allow_download and not args.accept_dinov3_license:
         print('Pixal3D uses DINOv3. Read licenses/DINOv3-LICENSE.md and its use restrictions.')
-        if input('After reading it, type ACCEPT to accept the DINOv3 license: ').strip() != 'ACCEPT':
+        if input('After reading it, type ACCEPT to accept the DINOv3 license: ').strip().casefold() != 'accept':
             raise RuntimeError('Installation skipped.')
+        args.accept_dinov3_license = True
+    if args.accept_dinov3_license:
+        from component_install_state import record_acceptance
+        record_acceptance(ROOT, 'dinov3', accepted=True)
     if not (ROOT / 'engine' / 'o-voxel' / 'o_voxel' / 'uvraster.py').is_file():
         raise RuntimeError('Install TRELLIS Studio first. Its patched O-Voxel runtime is required.')
     local_assets = args.reuse_assets.resolve() if args.reuse_assets else None

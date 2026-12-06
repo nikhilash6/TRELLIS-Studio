@@ -51,6 +51,8 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
   qualificationGuide.href='https://github.com/yoslo59/TRELLIS-Studio/blob/main/docs/NATIVE_PROFILES.md#game-asset-multi-view-qualification';
   qualificationGuide.target='_blank';qualificationGuide.rel='noopener';qualificationGuide.textContent='Qualification command and retained output';
   qualificationHelp.append(qualificationGuide);$('generationProfileStatus').after(qualificationHelp);
+  const componentLink=document.createElement('button');componentLink.type='button';componentLink.className='component-profile-link';componentLink.dataset.openComponents='';componentLink.textContent='Review components';componentLink.hidden=true;
+  $('generationProfileStatus').after(componentLink);
   const history=createProfileHistory($('profileHistory'));
   let profiles=[],selected=null,saving=false,edit=false,sourceRequired=false,previousKeep=false;
   let deletingProfile=null,deleting=false,serverStartup='';
@@ -177,6 +179,8 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     startup.textContent=isStartup?'Startup profile':'Use at startup';
   }
   function syncFixedWorkflow(workflow){
+    componentLink.hidden=!workflow||workflow.available===true;
+    componentLink.textContent=workflow?.opt_in_required?'Review experimental workflow':'Review components';
     const multi=requiresMultiview(selected);
     setWorkflow(workflow, multi);
     for(const id of ['textureMethodChoice','generationSizeFields','keepFinishingSourceField']){
@@ -196,7 +200,9 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     const method=values?.['25']?.texture_method || selected.settings.texture_method;
     const texture=method==='ultratex'?'UltraTex':'TRELLIS.2 PBR';
     const status=$('generationProfileStatus');
-    const message=workflow.available===true ? selected.description : workflow.reason;
+    const experimentalNotice=workflow.experimental&&workflow.qualified===false
+      ? 'Not qualified locally. '+(workflow.experimental_warning||'Review geometry and materials before keeping the result.') : '';
+    const message=[workflow.available===true ? selected.description : workflow.reason,experimentalNotice].filter(Boolean).join(' ');
     status.classList.toggle('generation-method-notice',workflow.available!==true);
     if(status.textContent!==message)status.textContent=message;
     status.hidden=false;
@@ -209,8 +215,8 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     $('profileId').value=selected.id;
     const dirty=Object.entries(values||{}).some(([stage,fields])=>
       Object.entries(fields).some(([name,value])=>name!=='seed'&&value!==savedWorkflowValues?.[stage]?.[name]));
-    $('profileState').textContent=dirty?'MODIFIED':'';
-    $('profileState').hidden=!dirty;
+    $('profileState').textContent=dirty?'MODIFIED':experimentalNotice?'EXPERIMENTAL':'';
+    $('profileState').hidden=!dirty&&!experimentalNotice;
     $('profileState').classList.toggle('dirty',dirty);
     const {resolution,texture_size,triangles}=budget(undefined,values);
     history.select({profile:selected, preset:selected.settings.preset, workflow_id:selected.settings.preset,
@@ -488,6 +494,25 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     $('profileChoice').disabled=false;
   }catch(e){$('profileNotice').textContent=e.message+' Restart TRELLIS if needed.';}
   $('profileChoice').onchange=()=>apply($('profileChoice').value);
+  let catalogueRefresh=0;
+  document.addEventListener('installation-changed',async()=>{
+    const revision=++catalogueRefresh;
+    try{
+      const catalogue=await request('/api/profiles');
+      if(revision!==catalogueRefresh)return;
+      // Capture after the fetch: the user can keep editing or switch profiles
+      // while capabilities are refreshed. Never reapply a recipe here.
+      const current=selected,values=workflowFields?.read();
+      loadCatalogue(catalogue);options();
+      const updated=current&&!current.variant&&profiles.find(profile=>profile.id===current.id);
+      selected=updated||current;
+      if(selected?.variant||!updated){
+        const option=new Option('This model’s settings',current?.id||'');option.disabled=true;option.dataset.variant='true';$('profileChoice').append(option);$('profileChoice').value=current?.id||'';
+      }else $('profileChoice').value=selected.id;
+      if(values&&selected?.workflow)showWorkflowFields(selected,values);
+      sync();
+    }catch(error){$('profileNotice').textContent=error.message;}
+  });
   $('useProfileAtStartup').onclick=()=>{
     try{
       localStorage.setItem(startupKey,selected.id);

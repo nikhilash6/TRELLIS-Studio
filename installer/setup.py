@@ -16,6 +16,7 @@ REQUIREMENTS='requirements-windows.txt' if WINDOWS else 'requirements-linux.txt'
 def venv_python(name='.venv'):
     return ROOT/name/('Scripts/python.exe' if WINDOWS else 'bin/python')
 from gpu_runtime import detect_windows_package_plan, forward_gpu_to_wsl, guided_install, load_profiles, rig_supported, select_gpu
+from installer.download_progress import DownloadProgress, active_download
 
 def digest(path):
     h=hashlib.sha256()
@@ -101,6 +102,10 @@ def store_download_response(status, headers, stream, part, offset, entry, *, ran
     expected = validate_download_response(status, headers, prefix, part, start, entry)
     append = status == 206 and start > 0
     print('Downloading:', name, '(resuming)' if append else '', flush=True)
+    progress = active_download.get()
+    base = start if append else 0
+    if progress:
+        progress.start(base, entry.get('bytes') or (base + expected if expected is not None else None), resumed=append)
     # A server can ignore Range or decline it with 416. Verify any restart before replacing the prefix.
     restart = offset > 0 and not append
     with tempfile.TemporaryDirectory(dir=part.parent) if restart else nullcontext() as staging:
@@ -113,6 +118,8 @@ def store_download_response(status, headers, stream, part, offset, entry, *, ran
                 if expected is not None and received > expected:
                     raise RuntimeError(f'The response for {name} exceeded the expected size.')
                 out.write(block)
+                if progress:
+                    progress.update(base + received)
                 block = stream.read(8 * 1024**2)
         if expected is not None and received != expected:
             raise RuntimeError(f'Incomplete download: {name} (received {received} of {expected} response bytes).')
@@ -188,8 +195,10 @@ def download_with_schannel(curl, request, part, offset, entry):
         body = Path(work) / 'response'
         for start in ((offset, 0) if offset else (0,)):
             range_args = ['--range', f'{start}-'] if start else []
-            result = subprocess.run(command + ['--output', str(body)] + range_args, stdout=subprocess.PIPE,
-                                    stderr=subprocess.DEVNULL, env=environment, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            progress = active_download.get()
+            with progress.watch_file(body) if progress else nullcontext():
+                result = subprocess.run(command + ['--output', str(body)] + range_args, stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, env=environment, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             code = result.returncode
             if code == 60:
                 raise DownloadCertificateError(f'Windows could not verify the HTTPS certificate for {origin.hostname}.')
@@ -219,22 +228,41 @@ def download_with_schannel(curl, request, part, offset, entry):
                 body.replace(part)
             if not complete:
                 raise RuntimeError(f'Incomplete HTTPS download of {part.with_suffix("").name} (received {received} response bytes).')
+            if progress:
+                progress.start((start if append else 0) + received, entry.get('bytes'), resumed=append)
             return
 
 
 def fetch(entry,target,*,root=ROOT):
+    progress = DownloadProgress(root, target, entry.get('bytes'))
+    token = active_download.set(progress)
+    try:
+        with progress.monitor():
+            _fetch(entry, target, root=root, progress=progress)
+        progress.emit('ready', force=True)
+    except BaseException:
+        progress.emit('failed', force=True)
+        raise
+    finally:
+        active_download.reset(token)
+
+
+def _fetch(entry,target,*,root,progress):
     target=Path(target);target.parent.mkdir(parents=True,exist_ok=True)
     if target.is_file() and (not entry.get('bytes') or target.stat().st_size==entry['bytes']) and digest(target)==entry['sha256']:
+        progress.received = target.stat().st_size
         print('Verified:',target.relative_to(root),flush=True);return
     if target.exists():raise RuntimeError('Existing file differs from the pinned download; preserved: '+str(target))
     part=target.with_name(target.name+'.part')
     if part.is_file() and (not entry.get('bytes') or part.stat().st_size==entry['bytes']) and digest(part)==entry['sha256']:
         part.replace(target)
+        progress.received = target.stat().st_size
         print('Verified completed download:',target.relative_to(root),flush=True)
         return
     curl = None
     for attempt in range(4):
         try:
+            progress.attempt = attempt + 1
             offset=download_offset(part, entry)
             request=urllib.request.Request(entry['url'],headers={'User-Agent':'TRELLIS-Studio/3.1','Range':f'bytes={offset}-'})
             if curl is None:
@@ -254,6 +282,8 @@ def fetch(entry,target,*,root=ROOT):
             if curl is not None:
                 offset = download_offset(part, entry)
                 download_with_schannel(curl, request, part, offset, entry)
+            progress.received = part.stat().st_size
+            progress.emit('verifying', force=True)
             if entry.get('bytes') and part.stat().st_size!=entry['bytes']:raise RuntimeError('Incomplete download: '+target.name)
             if digest(part)!=entry['sha256']:raise RuntimeError('Checksum mismatch. Remove this .part file before retrying: '+str(part))
             part.replace(target);return
@@ -264,6 +294,7 @@ def fetch(entry,target,*,root=ROOT):
             raise
         except Exception:
             if attempt==3:raise
+            progress.emit('retrying', force=True)
             time.sleep(2)
 
 def extract(archive,target,strip_root=False):

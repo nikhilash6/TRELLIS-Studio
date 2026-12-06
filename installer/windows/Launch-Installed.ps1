@@ -18,6 +18,7 @@ param(
     [switch]$AcceptNativeWorkflowModelLicenses,
     [switch]$SkipNativeWorkflows,
     [switch]$Guided,
+    [switch]$ReviewLicenses,
     [string]$Components='',
     [string]$BlenderPath='',
     [string]$GpuUuid='',
@@ -76,8 +77,24 @@ if (-not $taskNeedsWorkshop) {
 }
 $taskGuided=$Guided -or $Mode -in @('Retry','UniMate') -or $WithUniMate -or ($taskGuidedInstall -and $Mode -in @('PrepareWorkshop','ServerSetup','Generation','Rig','Pixal3D','Kimodo','Full'))
 $taskGuidedStatus=0
+function Wait-ComponentReviewIdle([scriptblock]$Check) {
+    while ($true) {
+        try { [void](& $Check); return $true }
+        catch {
+            Write-Host $_.Exception.Message
+            Write-Host 'Component review has not started. Finish current work, stop Desktop or Server from its tray, and disconnect MCP clients using this installation. Keep this window open.'
+            if (([string](Read-Host 'Press Enter to check again after stopping Studio, or type CANCEL to leave')).Trim().ToUpperInvariant() -ceq 'CANCEL') {
+                Write-Host 'Component review cancelled. No installation was started.'
+                return $false
+            }
+        }
+    }
+}
 if ($Mode -ne 'Workshop' -or $taskNeedsWorkshop -or $WithKimodo -or $WithUniMate) {
-    & (Join-Path $PSScriptRoot 'check-idle.ps1') -InstallRoot $taskRoot -IgnoreCurrentProcess -IgnoreTray:$taskGuided
+    $idleCheck={ & (Join-Path $PSScriptRoot 'check-idle.ps1') -InstallRoot $taskRoot -IgnoreCurrentProcess -IgnoreTray:$taskGuided }
+    if ($ReviewLicenses) {
+        if (-not (Wait-ComponentReviewIdle $idleCheck)) { exit 0 }
+    } else { & $idleCheck }
     $taskLockPath=Join-Path $taskRoot '.component-install.lock'
     try { $taskLock=[IO.File]::Open($taskLockPath,'OpenOrCreate','ReadWrite','None') }
     catch [IO.IOException] { throw 'Another TRELLIS component installation is running.' }
@@ -111,7 +128,7 @@ if ($Mode -ne 'Workshop' -or $taskNeedsWorkshop -or $WithKimodo -or $WithUniMate
                 AcceptUltraTexModelLicenses=$AcceptUltraTexModelLicenses; SkipUltraTex=$SkipUltraTex
                 SkipTopos=$SkipTopos
                 AcceptNativeWorkflowModelLicenses=$AcceptNativeWorkflowModelLicenses
-                SkipNativeWorkflows=$SkipNativeWorkflows
+                SkipNativeWorkflows=$SkipNativeWorkflows; ReviewLicenses=$ReviewLicenses
             }
             $taskGuidedStatus=Invoke-GuidedSetup @taskOptions
         } elseif ($Mode -eq 'Generation') {
@@ -132,7 +149,7 @@ if ($Mode -ne 'Workshop' -or $taskNeedsWorkshop -or $WithKimodo -or $WithUniMate
                 Write-Host 'TRELLIS Studio code: MIT. TRELLIS generation and Pixal3D use DINOv3 under its own terms.'
                 Write-Host "Read the license, including its use restrictions: $taskLicensePath"
                 Write-Host 'https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md'
-                if ((Read-Host 'Type ACCEPT after reading the DINOv3 license to accept it for both engines') -cne 'ACCEPT') {
+                if (([string](Read-Host 'Type ACCEPT after reading the DINOv3 license to accept it for both engines')).Trim().ToUpperInvariant() -cne 'ACCEPT') {
                     throw 'DINOv3 license was declined. Full setup stopped before installing the engines.'
                 }
                 $taskRigOptions.AcceptDinoV3License=$true

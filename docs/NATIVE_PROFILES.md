@@ -24,8 +24,10 @@ UltraTex synthesizes its own material views. The graph exposes the active finish
 and material controls. Single-image geometry controls are unavailable for this
 profile and changed values are rejected rather than ignored. **Save a copy**,
 **Reuse settings** and **Retry** retain multi-view mode, references and angles.
-The profile remains unavailable until its complete GPU combination is qualified;
-installed monoview components alone do not mark it ready. Compared with the
+Installed components and full GPU qualification are separate states. The owner
+or Server administrator can explicitly enable an unqualified combination in
+**Components → Experimental workflows**, after reviewing its warning. This does
+not create a qualification receipt or bypass missing dependencies. Compared with the
 single-image Game Asset defaults (1536 grids, 12,000,000 WTiVo proxy points and
 1024 px texture views), the smaller grids, fewer proxy samples, coarser donor voxels and smaller views
 may soften geometry, surface closure and texture detail. They do not
@@ -119,8 +121,9 @@ For local diagnostics, `TRELLIS_PIXAL3D_TRACE=1` enables synchronized timings of
 
 ### Game Asset multi-view qualification
 
-This experimental combination is unavailable until a complete local GPU test of
-the current multi-view recipe has succeeded. The command uses the same distinct
+By default this experimental combination requires a complete local GPU test of
+the current multi-view recipe, or an explicit host opt-in in **Components**.
+Required runtime/component checks still apply with opt-in. The command uses the same distinct
 1024 QuadDC, 768 WTiVo grids, 4,000,000 proxy points, relative donor voxel size
 0.0015 and 768 px UltraTex defaults as the builtin profile, not the
 single-image recipe. Installing the monoview components does not qualify it. A local Desktop
@@ -153,7 +156,10 @@ This qualifies technical execution, not visual quality. Review silhouette,
 openings, UVs, baked normals and material fidelity in the retained GLB. The profile
 remains experimental. A guided qualification through the normal product queue is
 a future ergonomics improvement. A component repair that recreates the native
-verification receipt can require qualification again.
+verification receipt can require qualification again. Experimental consent is
+stored separately in `config/native-workflow-opt-ins.json`, scoped to the
+geometry backend, view mode and current default recipe. It is revocable and does
+not accept any model licence. A changed default recipe requires a new opt-in.
 
 ### High Detail geometry
 
@@ -167,7 +173,7 @@ The `config/native-high-detail.json` file uses schema `1` and defines `package` 
 - Game Asset finishing uses `runtime/native-game-geometry/runtime.json` and its adjacent `character-05-recipe.json`. This runtime points to the verified QuadDC and CuMesh dependencies, UV operators, and the mesh finishing toolkit. It also requires WTiVo and a Blender installation detected by Studio.
 - Standalone UltraTex uses the isolated Python under `.tools/wtivo/runtime` and the pinned operators in `runtime/native-game-texture`. It reads compatible Game Asset Python packages from their installed paths. Setup adds any UltraTex packages that are missing from those paths. The worker checks its sources and checkpoints before inference.
 - The native and compatibility components can use the same PiXal3D or UltraTex checkpoint when their manifests pin the same path, size and SHA-256. Both readers use the installed weight directly. New shared downloads use `models/native-pixal3d` or `models/native-game-texture`, and existing compatible weights can stay at their original locations.
-- Game Asset readiness also depends on local engine and workflow verification. Install compatible components and validate the complete workflow on the intended hardware before marking a configuration ready. The native adapters do not launch a ComfyUI server.
+- Game Asset readiness depends on local engine verification and installed prerequisites. Full workflow qualification remains distinct from explicit experimental opt-in; enabling an unqualified workflow never marks it qualified. The native adapters do not launch a ComfyUI server.
 
 ### Optional High Detail background model
 

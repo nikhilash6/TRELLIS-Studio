@@ -37,6 +37,8 @@ jobs:
           python -S -B tests/public_packaging.py
           python -S -B tests/asset_benchmark.py
           python -S -B tests/setup_download_tls.py
+          python -S -B tests/installation_feedback.py
+          python -S -B tests/component_install_state.py
           python -S -B tests/topos_download.py
           python -S -B tests/setup_rig_profile.py
           python -S -B tests/setup_torch_plan.py
@@ -87,6 +89,7 @@ jobs:
           python -B tests/sculpt_api.py
           python -B tests/generation_support_api.py
           python -B tests/native_reference_mask.py
+          python -B tests/component_manager.py
 
       - name: Set up Node.js
         uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
@@ -100,6 +103,7 @@ jobs:
       - name: Check JavaScript syntax and viewer behavior
         run: |
           npm run check
+          node --check web/components.js
           node --check web/workflow-graph.js
           node --check web/standard-workflow-graph.js
           node --test tests/hologram_viewer.mjs tests/texture-projection-geometry.mjs tests/texture-projection-auto-align.mjs
@@ -109,3 +113,18 @@ jobs:
           node --test tests/create_guide.mjs
           node --test tests/collection_previews.mjs
           node --test tests/sculpt_geometry.mjs tests/sculpt_raycast.mjs tests/sculpt_tangents.mjs tests/sculpt_upload.mjs
+
+  windows-installation-guards:
+    name: Windows installation and uninstall guards
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Check out the proposed merge
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Test installation state and uninstall process ownership without touching running applications
+        shell: powershell
+        run: |
+          ./tests/component_install_state.ps1
+          ./tests/windows_uninstall.ps1

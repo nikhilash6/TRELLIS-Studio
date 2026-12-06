@@ -224,6 +224,22 @@ def app_for(data, public_url, setup_token=None, on_setup=None):
             raise StoreError('Configure double authentication for this administrator.', 403, 'mfa_setup_required')
         return user
 
+    # Installation belongs to the host, never to an account workspace or quota.
+    from component_manager import install_routes as install_component_routes
+    def installation_access(request, manage):
+        return actor(request, admin=manage)['role'] == 'admin'
+    def installation_observations():
+        # A normal Studio status request already loads its lightweight workspace
+        # API. Reuse its host-wide probes without importing another application.
+        for workspace in list(runtime.workspaces.values()):
+            provider = getattr(workspace.studio, 'installation_observations', None)
+            if provider:
+                return provider()
+        return {'workshop': dict(ready=True, reason='The Server API is running. Open Studio to check optional runtimes.')}
+    install_component_routes(app, ROOT,
+        busy=lambda: runtime.busy() or any(row['state'] not in ('done', 'error', 'cancelled') for row in store.jobs()),
+        authorize=installation_access, observations=installation_observations)
+
     def portal():
         return FileResponse(ROOT / 'web' / 'server.html', media_type='text/html')
 
