@@ -1073,6 +1073,9 @@ def workflow_advanced_capabilities(profile_id, stages):
                 if backend := choice.get('requires_native_geometry'):
                     from native_high_detail import runtime_status
                     choice.update(runtime_status(geometry_backend=backend))
+                if choice.get('requires_birefnet_mask'):
+                    from native_pixal3d import texture_mask_status
+                    choice.update(texture_mask_status())
                 if choice.get('requires_native_ultratex'):
                     from native_high_detail import ultratex_status
                     choice.update(ultratex_status())
@@ -1085,6 +1088,13 @@ def workflow_advanced_capabilities(profile_id, stages):
 
 
 def require_workflow_options(profile_id, options, *, view_mode='single'):
+    if profile_id == 'high_detail_native':
+        from native_high_detail import requires_birefnet_reference
+        if requires_birefnet_reference(options):
+            from native_pixal3d import texture_mask_status
+            mask_capability = texture_mask_status()
+            if not mask_capability['available']:
+                raise HTTPException(503, mask_capability['reason'])
     backend = workflow_geometry(profile_id, options)
     texture_method = options['25']['texture_method'] if profile_id == 'high_detail_native' else None
     if view_mode == 'multi':

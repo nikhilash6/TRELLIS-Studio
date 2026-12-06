@@ -57,6 +57,7 @@ jobs:
           python -m pip install --no-deps pydantic==2.14.1 pydantic_core==2.50.1 annotated-types==0.8.0 typing-inspection==0.4.4 typing_extensions==4.16.0
           python -B tests/native_high_detail.py
           python -B tests/native_generation_capture.py
+          python -B tests/native_reference_mask.py
           python -B tests/generation_support.py
           TRELLIS_MULTIVIEW_UNIT_ONLY=1 python -B tests/game_asset_multiview.py
           TRELLIS_RECOVERY_UNIT_ONLY=1 python -B tests/native_recovery.py

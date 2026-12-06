@@ -65,7 +65,7 @@ DEFAULTS = {
     '44': dict(geometry_backend=TRELLIS_GEOMETRY, modelname='TRELLIS.2-4B',
                model_format='GGUF Q4_K_M', backend='xformers',
                device='cuda', low_vram=True, keep_models_loaded=False),
-    '12': dict(padding=25, remove_background=True, max_size=2048),
+    '12': dict(padding=25, remove_background=True, background_model='u2net', max_size=2048),
     '17': GEOMETRY_SETTINGS | dict(
         pipeline_type='1024_cascade', sparse_structure_steps=50, sparse_structure_guidance_strength=6.5,
         sparse_structure_guidance_rescale=0.2, sparse_structure_rescale_t=4,
@@ -176,7 +176,32 @@ def _configure(runtime, backend, work):
     os.environ.update(runtime['environment'])
 
 
-def _prepare_image(path, *, padding, remove_background, max_size, capture_folder=None):
+def requires_birefnet_reference(stages):
+    """The opt-in first lot keeps the historical mask/default and other engines intact."""
+    reference = stages['12']
+    model = reference.get('background_model', 'u2net')
+    if model not in ('u2net', 'birefnet'):
+        raise ValueError('Choose U2Net or BiRefNet background removal.')
+    if not reference['remove_background'] or model == 'u2net':
+        return False
+    if (stages['44']['geometry_backend'] != TRELLIS_GEOMETRY
+            or stages['25']['texture_method'] != 'ultratex'):
+        raise ValueError('BiRefNet reference preparation currently requires High Detail with '
+                         'TRELLIS.2 GGUF geometry and UltraTex materials. Choose U2Net for this recipe.')
+    return True
+
+
+def same_recovery_recipe(left, right):
+    """Only a missing legacy mask choice means U2Net; never rehydrate other fields."""
+    def comparable(recipe):
+        if not isinstance(recipe, dict) or not isinstance(recipe.get('12'), dict):
+            return recipe
+        return recipe | {'12': {'background_model': 'u2net'} | recipe['12']}
+    return comparable(left) == comparable(right)
+
+
+def _prepare_image(path, *, padding, remove_background, max_size, capture_folder=None,
+                   background_model='u2net', foreground_mask=None):
     import numpy as np
     from PIL import Image, ImageOps
 
@@ -185,9 +210,22 @@ def _prepare_image(path, *, padding, remove_background, max_size, capture_folder
         source_size = image.size
         source_had_alpha = image.getextrema()[3][0] < 255
     if remove_background:
-        from rembg import remove
+        if background_model == 'birefnet':
+            if foreground_mask is None:
+                raise ValueError('The selected BiRefNet geometry mask is missing.')
+            mask = np.load(foreground_mask, mmap_mode='r', allow_pickle=False)
+            if (mask.dtype != np.float32 or mask.shape != (image.height, image.width)
+                    or not np.isfinite(mask).all() or mask.min() < 0 or mask.max() > 1):
+                raise ValueError('The BiRefNet geometry mask does not match the saved reference.')
+            # Match the qualified full-RGBA candidate exactly, before legacy resize/crop.
+            image.putalpha(Image.fromarray(np.clip(mask * 255, 0, 255).astype(np.uint8)))
+            del mask
+        elif background_model == 'u2net':
+            from rembg import remove
 
-        image = remove(image)
+            image = remove(image)
+        else:
+            raise ValueError('Choose U2Net or BiRefNet background removal.')
     scale = min(1, max_size / max(image.size))
     if scale < 1:
         image = image.resize((int(image.width * scale), int(image.height * scale)), Image.Resampling.LANCZOS)
@@ -661,13 +699,14 @@ def _stop_donor(process):
     psutil.wait_procs(children, timeout=5)
 
 
-def _isolated_ultratex_donor(ref, donor, work, stages, config_path, pixal_multiview, progress, *, resume=False):
+def _isolated_ultratex_donor(ref, donor, work, stages, config_path, pixal_multiview, progress, *, resume=False, foreground_mask=None):
     """Exit the GGUF geometry process before starting the UltraTex runtime."""
     request = donor.parent / 'donor-request.json'
     receipt = donor.parent / 'donor-result.json'
     request.write_text(json.dumps({
         'ref': str(ref), 'donor': str(donor), 'work': str(work), 'stages': stages,
         'config': str(Path(config_path or CONFIG).resolve()), 'pixal_multiview': pixal_multiview, 'resume': resume,
+        'foreground_mask': None if foreground_mask is None else str(foreground_mask),
     }), encoding='utf-8')
     command = [sys.executable, '-B', '-u', str(ROOT / 'native_high_detail.py'), '--ultratex-donor',
                str(request), str(receipt)]
@@ -712,7 +751,8 @@ def _run_ultratex_donor(request, receipt):
     else:
         result = _run_stages(Path(data['ref']), Path(data['donor']), Path(data['work']), data['stages'],
                              _runtime(data['config']), report, perf_counter(),
-                             pixal_multiview=data['pixal_multiview'])
+                             pixal_multiview=data['pixal_multiview'],
+                             foreground_mask=data.get('foreground_mask'))
     receipt.write_text(json.dumps(result), encoding='utf-8')
 
 
@@ -732,6 +772,12 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
     stages = {node: defaults | overrides.get(node, {}) for node, defaults in DEFAULTS.items()}
     material = stages['25']
     use_ultratex = material['texture_method'] == 'ultratex'
+    use_birefnet = requires_birefnet_reference(stages)
+    if use_birefnet:
+        from native_pixal3d import texture_mask_status
+        mask_capability = texture_mask_status()
+        if not mask_capability['available']:
+            raise ValueError(mask_capability['reason'])
     if use_ultratex:
         if material['bake_on_vertices']:
             raise ValueError('UltraTex needs a UV atlas. Turn off Bake on vertices.')
@@ -754,7 +800,7 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
         from native_recovery import inspect
         from studio_workspace import read
         checkpoint = inspect(work, read(work / 'settings.json', {}))
-        if checkpoint[0]['recipe'] != stages or not use_ultratex:
+        if not same_recovery_recipe(checkpoint[0]['recipe'], stages) or not use_ultratex:
             raise ValueError('Resume the unchanged recipe recorded with the native checkpoint.')
     if not use_ultratex:
         return _run_stages(ref, destination, work, stages, runtime, progress, started, pixal_multiview=pixal_multiview)
@@ -780,7 +826,13 @@ def run_profile(image_path, output_path, job_dir, options=None, progress=None, *
                 result = _isolated_ultratex_donor(ref, donor, work, stages, config_path, pixal_multiview,
                                                   geometry_progress, resume=True)
             else:
-                result = _isolated_ultratex_donor(ref, donor, work, stages, config_path, pixal_multiview, geometry_progress)
+                donor_options = {}
+                if use_birefnet:
+                    progress('Preparing the shared BiRefNet geometry reference on CPU', 8)
+                    mask_future.result()
+                    donor_options['foreground_mask'] = scratch / 'foreground.npy'
+                result = _isolated_ultratex_donor(ref, donor, work, stages, config_path, pixal_multiview,
+                                                  geometry_progress, **donor_options)
             # Keep the environment used by the existing UltraTex launcher without
             # loading any GGUF models or creating a CUDA context in this parent.
             _configure(runtime, stages['44']['backend'], work)
@@ -813,7 +865,7 @@ def _resume_uv_donor(destination, work, stages, runtime, progress, started):
     from native_recovery import inspect, load_mesh
     from studio_workspace import read
     manifest, payload = inspect(work, read(work / 'settings.json', {}))
-    if manifest['stage'] != 'pre_uv' or manifest['recipe'] != stages:
+    if manifest['stage'] != 'pre_uv' or not same_recovery_recipe(manifest['recipe'], stages):
         raise ValueError('The native UV checkpoint does not match the saved recipe.')
     _configure(runtime, stages['44']['backend'], work)
     import trimesh
@@ -826,7 +878,7 @@ def _resume_uv_donor(destination, work, stages, runtime, progress, started):
     return _publish_donor(textured, destination, work, stages, progress, started, manifest['result'])
 
 
-def _run_stages(ref, destination, work, stages, runtime, progress, started, *, pixal_multiview=None):
+def _run_stages(ref, destination, work, stages, runtime, progress, started, *, pixal_multiview=None, foreground_mask=None):
     from generation_geometry import record as record_geometry
     from workflow_previews import (BASE_COLOR_FILE, FIRST_REPAIR_FILE, REFINED_SURFACE_FILE, UV_CHECKER_FILE,
                                    baked_color_atlas, decoded_surface, save_preview, uv_checker)
@@ -852,7 +904,12 @@ def _run_stages(ref, destination, work, stages, runtime, progress, started, *, p
     if not torch.cuda.is_available():
         raise RuntimeError('The native High Detail profile requires CUDA.')
     progress('Preparing the reference image', 42 if use_pixal else 8)
-    reference = _prepare_image(ref, **stages['12'], capture_folder=work)
+    if requires_birefnet_reference(stages):
+        mask = Path(foreground_mask) if foreground_mask is not None else None
+        if (mask is None or mask.is_symlink() or not mask.is_file()
+                or not mask.resolve().is_relative_to(work.resolve())):
+            raise ValueError('The BiRefNet mask must belong to this generation job.')
+    reference = _prepare_image(ref, **stages['12'], capture_folder=work, foreground_mask=foreground_mask)
     progress('Loading TRELLIS.2 GGUF model weights', 42 if use_pixal else 13)
     with torch.inference_mode():
         pipeline = _load_model(torch, runtime, stages['44'])

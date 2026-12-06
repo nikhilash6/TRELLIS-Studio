@@ -1,6 +1,7 @@
 """Verified native restart points, atomic publication and isolated API retries on CPU."""
 
 import asyncio
+from copy import deepcopy
 from contextlib import contextmanager, nullcontext
 from functools import partial
 import json
@@ -51,9 +52,13 @@ def client_for(app):
         assert not thread.is_alive()
 
 
-def fixture(folder):
+def fixture(folder, *, legacy_background=False):
     folder.mkdir(parents=True, exist_ok=True)
     recipe = workflow_settings('high_detail_native', {'25': {'texture_method': 'ultratex'}})
+    if legacy_background:
+        # Construct the historical settings BEFORE the authentic checkpoint writer
+        # binds them. Never fabricate compatibility by editing a published manifest.
+        recipe['12'].pop('background_model', None)
     settings = dict(name='Native recovery fixture', workflow_id='high_detail_native',
                     preset='high_detail_native', workflow_input='workflow-input.png', workflow_options=recipe,
                     height_m=1.8, **summary('high_detail_native', recipe))
@@ -68,7 +73,108 @@ def fixture(folder):
     return settings, recipe, (vertices, faces, normals)
 
 
+def legacy_fixture(folder, stage):
+    settings, recipe, arrays = fixture(folder, legacy_background=True)
+    if stage == 'uv_ready':
+        donor = folder / 'legacy-uv-donor.glb'
+        donor.write_bytes(b'legacy verified UV donor')
+        assert recovery.save_donor(folder, donor, recipe, {'triangles': 1})
+    manifest, _ = recovery.inspect(folder, settings)
+    assert manifest['stage'] == stage and 'background_model' not in manifest['recipe']['12']
+    assert manifest['binding'] == recovery.binding(settings)
+    return settings, recipe, arrays
+
+
+def exercise_legacy_resume(test, folder, settings, recipe, arrays, stage):
+    """Real checkpoint inspection/publication, with only GPU UV/material engines stubbed."""
+    import trimesh
+    stored = (folder / 'settings.json').read_bytes()
+    original_binding = recovery.binding(settings)
+    original_recipe = deepcopy(recipe)
+    current = workflow_settings('high_detail_native', recipe)
+    test.assertEqual(current['12']['background_model'], 'u2net')
+    calls = dict(uv=0, donor=0, texture=0)
+    def unwrap(pipeline, mesh, material):
+        calls['uv'] += 1
+        test.assertIs(pipeline.preprocess_mesh(mesh), mesh)
+        np.testing.assert_array_equal(mesh.vertices, arrays[0])
+        np.testing.assert_array_equal(mesh.faces, arrays[1])
+        np.testing.assert_array_equal(mesh.vertex_normals, arrays[2])
+        return trimesh.Trimesh(vertices=mesh.vertices, faces=mesh.faces, process=False,
+            visual=trimesh.visual.TextureVisuals(uv=np.array([[0., 0.], [1., 0.], [0., 1.]])))
+    def donor(reference, destination, work, stages, config, views, progress, *, resume=False, **kwargs):
+        calls['donor'] += 1
+        test.assertTrue(resume)
+        return native._resume_uv_donor(destination, work, stages, {}, progress, 0.)
+    def texture(donor_path, reference, destination, scratch, mask, size, progress, **kwargs):
+        calls['texture'] += 1
+        test.assertTrue(donor_path.is_file())
+        if calls['texture'] == 1:
+            raise InterruptedError('Synthetic interruption after verified UV publication')
+        destination.write_bytes(b'CPU material-engine fixture')
+        return {'engine': 'fixture'}
+    with (patch.object(native, '_runtime', return_value={}), patch.object(native, '_configure'),
+          patch.object(native, 'ultratex_status', return_value={'available': True}),
+          patch.object(native, '_check_geometry_backend', side_effect=AssertionError('No geometry check')),
+          patch.object(native, '_prepare_image', side_effect=AssertionError('Do not reprepare legacy geometry')),
+          patch.object(native, '_load_model', side_effect=AssertionError('No GGUF model')),
+          patch.object(native, '_unwrap_for_ultratex', side_effect=unwrap),
+          patch.object(native, '_isolated_ultratex_donor', side_effect=donor),
+          patch('native_pixal3d.pending_texture_mask', side_effect=lambda *a, **k: nullcontext(Mock())),
+          patch.object(native, '_retexture_ultratex', side_effect=texture),
+          patch('workflow_previews.save_preview')):
+        destination = folder / 'resumed-fixture.glb'
+        with test.assertRaises(InterruptedError):
+            native.run_profile(folder / 'input.png', destination, folder, current, resume=True)
+        retained, payload = recovery.inspect(folder, read(folder / 'settings.json'))
+        test.assertEqual(retained['stage'], 'uv_ready')
+        test.assertEqual(retained['binding'], original_binding)
+        payload_before = payload.read_bytes()
+        result = native.run_profile(folder / 'input.png', destination, folder, current, resume=True)
+        test.assertEqual(result['resumed_from'], 'uv_ready')
+        test.assertEqual(recovery.inspect(folder, read(folder / 'settings.json'))[1].read_bytes(), payload_before)
+    test.assertEqual(calls, dict(uv=int(stage == 'pre_uv'), donor=int(stage == 'pre_uv'), texture=2))
+    test.assertEqual((folder / 'settings.json').read_bytes(), stored)
+    test.assertEqual(recovery.binding(read(folder / 'settings.json')), original_binding)
+    test.assertEqual(recipe, original_recipe)
+    test.assertEqual((folder / 'input.png').read_bytes(), b'original reference')
+    test.assertEqual((folder / 'workflow-input.png').read_bytes(), b'pipeline reference')
+
+
 class CheckpointTests(unittest.TestCase):
+    @unittest.skipUnless(find_spec('trimesh'), 'requires the Studio mesh runtime')
+    def test_authentic_legacy_pre_uv_and_uv_ready_checkpoints_resume_twice_without_rebinding(self):
+        for stage in ('pre_uv', 'uv_ready'):
+            with self.subTest(stage=stage), TemporaryDirectory() as directory:
+                folder = Path(directory)
+                settings, recipe, arrays = legacy_fixture(folder, stage)
+                exercise_legacy_resume(self, folder, settings, recipe, arrays, stage)
+
+    def test_legacy_recovery_allows_only_the_missing_u2net_default_and_keeps_integrity_checks(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            settings, recipe, _ = legacy_fixture(folder, 'pre_uv')
+            original_recipe = deepcopy(recipe)
+            current = workflow_settings('high_detail_native', recipe)
+            self.assertTrue(native.same_recovery_recipe(recipe, current))
+            invalid = []
+            for value in ('birefnet', None, False, 'unknown'):
+                change = deepcopy(current);change['12']['background_model'] = value;invalid.append(change)
+            change = deepcopy(current);change['17']['shape_steps'] += 1;invalid.append(change)
+            change = deepcopy(current);change['12']['unexpected'] = True;invalid.append(change)
+            change = deepcopy(current);del change['12']['padding'];invalid.append(change)
+            change = deepcopy(current);del change['12'];invalid.append(change)
+            for changed in invalid:
+                self.assertFalse(native.same_recovery_recipe(recipe, changed))
+            for changed in (settings | {'seed': settings['seed'] + 1}, settings | {'height_m': 2.},
+                            settings | {'workflow_options': current}):
+                with self.assertRaisesRegex(ValueError, 'matching'):
+                    recovery.inspect(folder, changed)
+            (folder / 'input.png').write_bytes(b'changed reference')
+            with self.assertRaisesRegex(ValueError, 'references'):
+                recovery.inspect(folder, settings)
+            self.assertEqual(recipe, original_recipe)
+
     def test_completed_model_remains_done_when_checkpoint_cleanup_is_rejected(self):
         with TemporaryDirectory() as directory:
             folder = Path(directory)
@@ -178,6 +284,48 @@ class CheckpointTests(unittest.TestCase):
 
 @unittest.skipIf(os.environ.get('TRELLIS_RECOVERY_UNIT_ONLY') == '1', 'API tests require the Studio web runtime')
 class ApiTests(unittest.TestCase):
+    @unittest.skipUnless(find_spec('trimesh'), 'requires the Studio mesh runtime')
+    def test_legacy_http_retry_clones_bound_settings_then_resumes_both_checkpoint_stages(self):
+        from fastapi.staticfiles import StaticFiles
+        from server_runtime import PrivateStudio
+        with (TemporaryDirectory(prefix='trellis-legacy-recovery-http-') as directory,
+              patch('fastapi.staticfiles.StaticFiles', partial(StaticFiles, check_dir=False)),
+              patch('collection_preview.CollectionPreviews.start'), patch('gpu_runtime.select_gpu')):
+            private = PrivateStudio(Path(directory).resolve() / 'workspace', '9' * 32)
+            private.workspace.queue['paused'] = True
+            module = private.studio
+            try:
+                with (patch.object(module, 'require_workflow_options'),
+                      patch.object(private, 'launch', side_effect=AssertionError('No worker launch')),
+                      client_for(module.app) as client):
+                    for stage, identifier in (('pre_uv', 'd' * 32), ('uv_ready', 'e' * 32)):
+                        with self.subTest(stage=stage):
+                            folder = private.outputs / identifier
+                            settings, recipe, arrays = legacy_fixture(folder, stage)
+                            private.workspace.enqueue(identifier)
+                            original = {p.relative_to(folder): p.read_bytes() for p in folder.rglob('*') if p.is_file()}
+                            path = f'/api/v1/queue/{identifier}'
+                            available = client.get(path + '/recovery')
+                            self.assertEqual(available.status_code, 200, available.text)
+                            self.assertTrue(available.json()['available'])
+                            for changes in ({'height_m': 2.}, {'workflow_options': {'17': {'seed': 12346}}},
+                                            {'workflow_options': {'12': {'background_model': 'birefnet'}}}):
+                                response = client.post(path + '/retry', json={'resume_from_checkpoint': True, **changes})
+                                self.assertEqual(response.status_code, 400, response.text)
+                            response = client.post(path + '/retry', json={'resume_from_checkpoint': True, 'priority': 1})
+                            self.assertEqual(response.status_code, 202, response.text)
+                            target = private.outputs / response.json()['id']
+                            revised = read(target / 'settings.json')
+                            self.assertTrue(revised['native_resume'])
+                            self.assertEqual(revised['workflow_options'], settings['workflow_options'])
+                            self.assertNotIn('background_model', revised['workflow_options']['12'])
+                            self.assertEqual(recovery.binding(revised), recovery.binding(settings))
+                            recovery.inspect(target, revised)
+                            exercise_legacy_resume(self, target, revised, recipe, arrays, stage)
+                            self.assertEqual({p.relative_to(folder): p.read_bytes() for p in folder.rglob('*') if p.is_file()}, original)
+            finally:
+                sys.modules.pop(private.module_name, None)
+
     def test_server_recovery_is_private_and_uses_existing_credit_quota_and_cancellation_policy(self):
         from _support import isolated_workspace
         from server_lan import account, call, eventually, login, serve

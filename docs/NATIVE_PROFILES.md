@@ -147,3 +147,16 @@ The `config/native-high-detail.json` file uses schema `1` and defines `package` 
 - Standalone UltraTex uses the isolated Python under `.tools/wtivo/runtime` and the pinned operators in `runtime/native-game-texture`. It reads compatible Game Asset Python packages from their installed paths. Setup adds any UltraTex packages that are missing from those paths. The worker checks its sources and checkpoints before inference.
 - The native and compatibility components can use the same PiXal3D or UltraTex checkpoint when their manifests pin the same path, size and SHA-256. Both readers use the installed weight directly. New shared downloads use `models/native-pixal3d` or `models/native-game-texture`, and existing compatible weights can stay at their original locations.
 - Game Asset readiness also depends on local engine and workflow verification. Install compatible components and validate the complete workflow on the intended hardware before marking a configuration ready. The native adapters do not launch a ComfyUI server.
+
+### Optional High Detail background model
+
+In a High Detail profile copy, **Advanced Settings → Reference preparation → Background removal model**
+can select U2Net or BiRefNet. U2Net remains the default, including for saved recipes
+that predate this choice. The setting is ignored when Remove Background is off.
+BiRefNet currently requires TRELLIS.2 GGUF geometry, UltraTex materials and the
+installed native BiRefNet CPU mask component; other combinations are rejected
+with an explanation. No automatic fallback or component download is performed.
+The one CPU mask is shared by geometry preparation and UltraTex, so geometry waits
+for it before loading its model weights. Existing geometry/material settings do
+not otherwise change. Inspect the captured cutout and conditioning image: masks
+can still remove fine features. Save a profile copy to retain an explicit choice.

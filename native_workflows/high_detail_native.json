@@ -22,6 +22,24 @@
           "hint": "Segments the subject for the TRELLIS.2 passes. Pixal3D prepares its own first-pass reference."
         },
         {
+          "name": "background_model",
+          "label": "Background removal model",
+          "kind": "choice",
+          "default": "u2net",
+          "hint": "Used only when Remove Background is on. U2Net preserves the existing recipe. BiRefNet currently supports TRELLIS.2 GGUF geometry with UltraTex materials, uses the installed CPU mask runtime, and can take longer before geometry starts. Save a profile copy to keep this choice.",
+          "choices": [
+            {
+              "label": "U2Net (existing recipe)",
+              "value": "u2net"
+            },
+            {
+              "label": "BiRefNet (CPU, shared with UltraTex)",
+              "value": "birefnet",
+              "requires_birefnet_mask": true
+            }
+          ]
+        },
+        {
           "name": "max_size",
           "label": "Max Size",
           "kind": "integer",

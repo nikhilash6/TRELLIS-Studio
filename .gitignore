@@ -653,6 +653,7 @@
 !/native_generation_capture.py
 !/generation_support.py
 !/tests/native_generation_capture.py
+!/tests/native_reference_mask.py
 !/tests/generation_support.py
 !/tests/generation_support_api.py
 !/native_ultratex/reference_evidence.py
