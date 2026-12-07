@@ -99,6 +99,8 @@ def reserve_bytes(settings, script, folder):
         source_bytes = (folder / 'source.glb').stat().st_size
         copies = 3 if settings.get('source_kind') in ('multiview_texture_refinement','reference_retexture') else 2
         return 128 * MIB + copies * source_bytes
+    if script == 'asset_work.py' and settings.get('source_kind') == 'reduce':
+        return 64 * MIB + 2 * (folder/'source.glb').stat().st_size
     if settings.get('workflow_id') in HI3D_COMFY_PROFILES:
         # Full-resolution geometry, UV donor and textured output can coexist.
         # This is an accounting reservation, not an allocated disk cache.

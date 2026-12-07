@@ -1,5 +1,5 @@
 import {faceSource, refinedFaceLabel} from './face-lineage.js';
-import {createStudioWorkbench} from './studio-workbench.js?v=hi3d-atlas-sync-1';
+import {createStudioWorkbench} from './studio-workbench.js?v=reduce-mesh-1';
 import {createViewerLighting,createViewerStage} from './viewer-lighting.js?v=visual-refresh-2';
 import {createMaterialPreview} from './material-preview.js?v=studio-timing';
 import {createHologramViewer} from './hologram-viewer.js?v=visual-refresh-2';
@@ -22,7 +22,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createAdvancedControls } from './advanced-controls.js?v=hi3d-atlas-sync-1';
-import { createProfileControls } from './profiles.js?v=hi3d-atlas-sync-1';
+import { createProfileControls } from './profiles.js?v=hi3d-create-default-1';
 import {createCreateGuide} from './create-guide.js?v=local-goal-polish';
 import { textureMethodAvailability, textureMethodChoices } from './texture-methods.js?v=figure-master-ultratex';
 import {createCardMenu,updateCardStatus,icon} from './card-menu.js?v=texture-variant';
@@ -132,7 +132,7 @@ profileControls=await createProfileControls(advancedControls,{
 });
 createGuide=createCreateGuide({
   host:$('createGoalGuide'),getProfiles:()=>profileControls.catalogue,
-  selectProfile:id=>{$('profileChoice').value=id;$('profileChoice').dispatchEvent(new Event('change',{bubbles:true}));},
+  selectProfile:profileControls.selectProfile,
   openImport:()=>$('openImport').click(),openCollection:()=>$('openLibrary').click(),
   openAdvanced:()=>{
     const advanced=$('advancedSettings');advanced.open=true;

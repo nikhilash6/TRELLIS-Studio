@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import {standardWorkflowDefinition} from '../web/standard-workflow-graph.js';
 import {hasGenerationGraph, runningNode} from '../web/workflow-run.js';
 import {workflowTopology} from '../web/workflow-topology.js';
+import {defaultCreateProfile, isSelectableCreateProfile, syncCreateProfileChoice} from '../web/profiles.js';
 
 const highDetail = 'high_detail_native';
 const gameAsset = 'game_asset_native';
@@ -123,4 +124,55 @@ test('derived operations and unsupported workflows are outside generation tracki
     assert.equal(hasGenerationGraph(running), false);
     assert.equal(runningNode(running), null);
   }
+});
+
+test('Create picker hides only the three legacy built-ins, not Hi3D or either Pixal3D profile', () => {
+  const hidden = ['high_detail', 'figure_master', 'game_asset_native'];
+  const visible = ['high_detail_native', 'hi3d_comfy_1024', 'hi3d_comfy_1536',
+    'hi3d_comfy_lowpoly_1024', 'high_detail_pixal3d_multiview', 'game_asset_pixal3d_multiview'];
+  const copy = {id: 'user_game', builtin: false, settings: {preset: 'game_asset_native'}};
+  const catalogue = [...hidden, ...visible].map(id => ({id, builtin: true}));
+  catalogue.push({id: 'game_d', builtin: true, retired: true}, copy);
+  assert.deepEqual(catalogue.filter(isSelectableCreateProfile).map(({id}) => id), [...visible, copy.id]);
+  assert.ok(hidden.every(id => catalogue.find(profile => profile.id === id)));
+});
+
+test('a guided or restored hidden preset can be displayed but never selected from the menu', () => {
+  const options = [{value: 'hi3d_comfy_1024', disabled: false, dataset: {}}];
+  const choice = {
+    options,
+    value: '',
+    querySelector: () => options.find(option => option.dataset.currentSettings),
+    append(option) {
+      options.push(option);
+      option.remove = () => options.splice(options.indexOf(option), 1);
+    },
+  };
+  const oldOption = globalThis.Option;
+  globalThis.Option = class {
+    constructor(label, value) { Object.assign(this, {label, value, disabled: false, dataset: {}}); }
+  };
+  try {
+    syncCreateProfileChoice(choice, {id: 'high_detail'});
+    assert.equal(choice.value, 'high_detail');
+    assert.equal(options.at(-1).disabled, true);
+    assert.equal(options.at(-1).label, 'Current profile settings');
+    syncCreateProfileChoice(choice, {id: 'game_asset_native'});
+    assert.equal(choice.value, 'game_asset_native');
+    assert.equal(options.length, 2);
+    syncCreateProfileChoice(choice, {id: 'hi3d_comfy_1024'});
+    assert.equal(choice.value, 'hi3d_comfy_1024');
+    assert.equal(options.length, 1);
+  } finally {
+    if (oldOption === undefined) delete globalThis.Option;
+    else globalThis.Option = oldOption;
+  }
+});
+
+test('Create starts on the ready Hi3D 1024 preset, otherwise keeps the server fallback', () => {
+  const native={id:'high_detail_native',builtin:true,workflow:{available:true}};
+  const hi3d={id:'hi3d_comfy_1024',builtin:true,workflow:{available:true}};
+  assert.equal(defaultCreateProfile([native,hi3d],native.id,'game_d'),hi3d.id);
+  assert.equal(defaultCreateProfile([native,{...hi3d,workflow:{available:false}}],native.id,'game_d'),native.id);
+  assert.equal(defaultCreateProfile([native],native.id,'game_d'),native.id);
 });

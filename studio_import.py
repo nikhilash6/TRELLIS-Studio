@@ -64,6 +64,41 @@ def validate_glb(path):
             raise ValueError('The GLB references an external file. Export a GLB with embedded resources.')
     return data
 
+REDUCE_MAX_TRIANGLES = 16_000_000
+REDUCE_MAX_VERTICES = 16_000_000
+REDUCE_MAX_BYTES = 768 * 1024**2
+REDUCE_MIN_TARGET = 100
+
+def reduction_mesh_info(path):
+    # Read the GLB descriptors, not its heavy vertex/texture payload, at admission.
+    if path.stat().st_size > REDUCE_MAX_BYTES:
+        raise ValueError('Reduce Mesh supports source GLBs up to 768 MiB.')
+    d = validate_glb(path)
+    try:
+        meshes, nodes, accessors = d['meshes'], d['nodes'], d['accessors']
+        if (len(meshes) != 1 or len(meshes[0]['primitives']) != 1
+                or sum('mesh' in n for n in nodes) != 1 or any(n.get('mesh', 0) != 0 for n in nodes)
+                or d.get('skins') or d.get('animations')):
+            raise ValueError('Reduce Mesh needs a single static mesh without a rig or animation.')
+        p = meshes[0]['primitives'][0]
+        if p.get('mode', 4) != 4 or p.get('targets') or p.get('extensions'):
+            raise ValueError('Use an uncompressed indexed triangle surface without morph targets.')
+        idx, pos = accessors[p['indices']], accessors[p['attributes']['POSITION']]
+        i, v = idx['count'], pos['count']
+        if (idx['type'] != 'SCALAR' or idx['componentType'] not in (5121, 5123, 5125)
+                or pos['type'] != 'VEC3' or type(i) is not int or type(v) is not int
+                or i % 3 or not 1 <= i // 3 <= REDUCE_MAX_TRIANGLES or not 3 <= v <= REDUCE_MAX_VERTICES):
+            raise ValueError('Reduce Mesh supports valid sources up to 16 million triangles and 16 million vertices.')
+        material = d['materials'][p['material']] if 'material' in p else {}
+        maps = {key for key, value in material.get('pbrMetallicRoughness', {}).items()
+                if key in ('baseColorTexture','metallicRoughnessTexture') and isinstance(value, dict)}
+        maps.update(key for key in ('normalTexture','occlusionTexture','emissiveTexture') if key in material)
+        return dict(triangles=i//3, vertices=v, bytes=path.stat().st_size,
+                    uv0='TEXCOORD_0' in p['attributes'], texture_maps=sorted(maps))
+    except (KeyError, IndexError, TypeError) as error:
+        raise ValueError('Use a valid static indexed GLB with embedded resources.') from error
+
+
 def copy_version(source, destination):
     """A new version of an imported model preserves its source, rig and clips."""
     for filename in ('model.glb', 'model.blend', 'model.stl', 'print-report.json', 'input.png', 'result.json', 'physics.json', 'lod-manifest.json', 'motion-report.json', 'presentation.json'):
