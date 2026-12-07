@@ -24,7 +24,7 @@ if ($taskPackage.version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a numeri
 
 # Use the public source allowlist, then include only runtime/documentation trees.
 $taskRoots=@('web','installer','runtime','licenses','animations','unity','UniRig','integrations','native_workflows','native_ultratex','comfy_workflows')
-$taskRootFiles=@('LICENSE','README.md','INSTALLATION.md','SECURITY.md','THIRD_PARTY_NOTICES.md','package.json','package-lock.json')
+$taskRootFiles=@('LICENSE','README.md','INSTALLATION.md','SECURITY.md','THIRD_PARTY_NOTICES.md','package.json','package-lock.json','hi3d_lowpoly_recipe.sha256')
 $taskDocFiles=@('docs/API.md','docs/MCP.md','docs/DEPENDENCIES.json','docs/WINDOWS_SETUP.md','docs/SERVER.md',
     'docs/MOTION_GENERATION.md','docs/WTIVO.md','docs/HI3D.md','docs/ULTRATEX.md','docs/NATIVE_PROFILES.md',
     'docs/FACE_REFINEMENT.md','docs/SCULPT_WORKSHOP.md','docs/SCULPT_REPAIR_PLAN.md','docs/GENERATION_REFERENCE_DIAGNOSTICS.md',
@@ -94,6 +94,9 @@ $taskRequired+=@('native_ultratex/dependencies.py','native_ultratex/options.py',
     'web/workflow-graph.js','web/workflow-topology.js','web/standard-workflow-graph.js','web/workflow-run.js',
     'web/workflow-visuals.js','workflow_previews.py')
 $taskRequired+=@('hi3d_handoff.py','hi3d_conditioning.py','hi3d_phases.py','hi3d_stage_previews.py','cpu_raster.py')
+
+$taskRequired+=@('hi3d_lowpoly.py','hi3d_lowpoly_recipe.sha256','comfy_workflows/hi3d-lowpoly-1024.json',
+    'comfy_workflows/PIXELARTISTRY-HI3D-MIT-LICENSE.txt','native_workflows/hi3d_comfy_lowpoly_1024.json')
 $taskRequired+=@('rig_profiles_blender.py','creature_rig.py','creature_motion.py','creature_verification.py',
     'UniRig/apply-creature.py','web/creature-rig-editor.js','web/creature-rig-viewer.js',
     'creature_motion_edit.py','web/creature-motions.js')

@@ -615,6 +615,8 @@ def app_for(data, public_url, setup_token=None, on_setup=None):
         if path.startswith('v1/transfers/'):
             raise HTTPException(404, 'Restore collections from the server console.')
         workspace = await runtime.workspace(user['id'])
+        # Private experiment: only the Studio administrator can launch it.
+        workspace.studio.WORKSPACE_CONFIG['low_poly_access'] = user['role'] == 'admin'
         scoped = ScopedResponse(workspace.studio.app, request)
         export_status = re.fullmatch(r'(?:v1/)?exports/([a-f0-9]{32})', path)
         if request.method == 'GET' and export_status:

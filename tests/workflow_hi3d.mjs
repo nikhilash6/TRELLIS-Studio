@@ -10,6 +10,7 @@ import {hi3dBudget, applyHi3dProfileMessages} from '../web/hi3d-workflow.js';
 
 const definitions = await Promise.all([1024, 1536].map(async resolution =>
   JSON.parse(await readFile(new URL(`../native_workflows/hi3d_comfy_${resolution}.json`, import.meta.url), 'utf8'))));
+const lowDefinition = JSON.parse(await readFile(new URL('../native_workflows/hi3d_comfy_lowpoly_1024.json', import.meta.url), 'utf8'));
 const defaults = schema => Object.fromEntries(schema.stages.map(stage => [stage.id,
   Object.fromEntries(stage.fields.map(field => [field.name, field.default]))]));
 
@@ -190,7 +191,7 @@ test('one atlas edit keeps UV preparation and baking coherent through form, grap
   globalThis.Option=class extends Element {constructor(label,value){super('option',registry);this.textContent=label;this.value=value;}};
   globalThis.ResizeObserver=class {observe(){}disconnect(){}};
   try {
-    for (const definition of definitions) {
+    for (const definition of [...definitions,lowDefinition]) {
       registry.length=0;
       const schema=structuredClone(definition);
       for(const stage of schema.stages)for(const field of stage.fields)delete field.hint;
@@ -208,6 +209,7 @@ test('one atlas edit keeps UV preparation and baking coherent through form, grap
         input.dispatchEvent(new Event(type));
         const expected=structuredClone(original);
         expected['374'].atlas_size=expected['377'].texture_size=value;
+        if(expected['341'])expected['341'].normal_map_resolution=value;
         assert.deepEqual(editor.read(),expected);
         assert.equal(size.choices[control('-374-atlas_size').selectedIndex].value,value);
         assert.equal(size.choices[control('-374-atlas_size-graph').selectedIndex].value,value);
@@ -235,7 +237,7 @@ test('real form and graph controls mirror edits, validate and serialize copied/r
   globalThis.Option=class extends Element {constructor(label,value){super('option',registry);this.textContent=label;this.value=value;}};
   globalThis.ResizeObserver=class {observe(){}disconnect(){}};
   try {
-    for (const definition of definitions) {
+    for (const definition of [...definitions,lowDefinition]) {
       registry.length=0;
       const schema=structuredClone(definition);
       for(const stage of schema.stages)for(const field of stage.fields)delete field.hint;
@@ -244,6 +246,10 @@ test('real form and graph controls mirror edits, validate and serialize copied/r
       const editor=createWorkflowFields(container,schema.stages,saved,{workspace,topology:schema.topology,profileName:'Hi3D'});
       assert.deepEqual(editor.read(),saved);
       const control=suffix=>registry.find(item=>item.id?.endsWith(suffix));
+      if(saved['335']){ const tris=control('-335-target_tris'), triPeer=control('-335-target_tris-graph');
+        assert.equal(tris.valueAsNumber,12000);triPeer.value='14000';triPeer.dispatchEvent(new Event('input'));
+        assert.equal(tris.valueAsNumber,14000);assert.equal(editor.read()['335'].target_tris,14000);
+        assert.equal(hi3dBudget({resolution:1024,texture_size:2048},editor.read()).triangles,14000); }
       const steps=control('-46-steps'),peer=control('-46-steps-graph');
       assert.ok(steps&&peer);assert.equal(steps.disabled,false);
       peer.value='19';peer.dispatchEvent(new Event('input'));

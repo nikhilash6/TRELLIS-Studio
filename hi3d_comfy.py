@@ -29,7 +29,13 @@ PINS = {
     'ComfyUI-GGUF': '4dfc025e4be06ba9c210bd1189546f7af67f445d',
     'ComfyUI-Memory-Cleaner': '3357282290278c96ffa0da180d43bc5eac5f2286',
 }
-PROFILES = {'hi3d_comfy_1024': 1024, 'hi3d_comfy_1536': 1536}
+LOW_POLY = 'hi3d_comfy_lowpoly_1024'
+PROFILES = {'hi3d_comfy_1024': 1024, 'hi3d_comfy_1536': 1536, LOW_POLY: 1024}
+LOW_POLY_PINS = {
+    'LODTailor-The-Mesh-Trimmer-ComfyuiNode': '3d25b7d4aa382fa5dac210eb5d8d0eadc4a4f183',
+    'LODTailor-Bake-Forger': 'f13589c22558e3ca49dfa87dce709233eb3cc86b',
+    'WTiVo-FastMergeByDistance': '5392949165ceed1e74448b1949d6e0dc9b34dd92',
+}
 MIN_FREE_RAM_GIB = 4
 STAGES = {
     '3': (8, 'Isolating the reference with BiRefNet'),
@@ -40,6 +46,9 @@ STAGES = {
     '42': (40, 'Refining the surface with Hi3D 512'),
     '46': (47, 'Refining the surface with Hi3D 1024'),
     '50': (54, 'Refining the surface with Hi3D 1536'),
+    '335': (58, 'Reducing the Hi3D mesh with LODTailor'),
+    '341': (61, 'Baking the low-poly normal map'),
+    '342': (63, 'Merging low-poly vertices without discarding UV seams'),
     '337': (60, 'Unwrapping the complete Hi3D surface'),
     '354': (69, 'Loading UltraTex diffusion weights'),
     '355': (69, 'Loading the UltraTex decoder'),
@@ -65,7 +74,8 @@ def _sha(path):
 def recipe_path(profile_id):
     if profile_id not in PROFILES:
         raise ValueError('Unknown Hi3D profile.')
-    return ROOT / 'comfy_workflows' / f'hi3d-ultratex-{PROFILES[profile_id]}.json'
+    return ROOT / 'comfy_workflows' / ('hi3d-lowpoly-1024.json' if profile_id == LOW_POLY
+                                    else f'hi3d-ultratex-{PROFILES[profile_id]}.json')
 
 
 def _revision(folder):
@@ -100,13 +110,25 @@ def _runtime(profile_id, config_path=None):
         comfy = Path(runtime['comfy'])
         if not (comfy / 'main.py').is_file():
             raise ValueError('The pinned Hi3D runtime is missing.')
-        for name, revision in PINS.items():
+        pins = dict(PINS)
+        if profile_id == LOW_POLY:
+            low = config.get('low_poly', {})
+            if not isinstance(low, dict) or type(low.get('blender')) is not str:
+                raise ValueError('Enable the local Hi3D Low Poly prototype and configure Blender first.')
+            blender = (path.parent / low['blender']).resolve()
+            if not blender.is_file() or blender.name.lower() not in ('blender', 'blender.exe'):
+                raise ValueError('The Hi3D Low Poly Blender executable was not found.')
+            runtime['blender'] = str(blender)
+            pins.update(LOW_POLY_PINS)
+        runtime['nodes'] = [name for name in pins if name != 'comfy']
+        for name, revision in pins.items():
             folder = comfy if name == 'comfy' else comfy / 'custom_nodes' / name
             if _revision(folder) != revision:
                 raise ValueError('The Hi3D component needs its pinned source revision. Repair the component.')
         manifest = _read(ROOT / 'installer' / 'comfy-hi3d-manifest.json')
-        pinned_recipe = next(item for item in manifest['recipes'] if item['profile_id'] == profile_id)
-        if _sha(recipe_path(profile_id)) != pinned_recipe['sha256']:
+        expected_recipe = ((ROOT / 'hi3d_lowpoly_recipe.sha256').read_text(encoding='utf-8').strip()
+            if profile_id == LOW_POLY else next(item['sha256'] for item in manifest['recipes'] if item['profile_id'] == profile_id))
+        if _sha(recipe_path(profile_id)) != expected_recipe:
             raise ValueError('The Hi3D workflow differs from its pinned recipe.')
         expected = {(path.parent.parent / item['path']).resolve(): item for item in manifest['models']}
         configured = {(path.parent / item['path']).resolve(): item for item in config['weights']}
@@ -119,7 +141,8 @@ def _runtime(profile_id, config_path=None):
             runtime['verified_weights'].append((str(weight), item['bytes'], weight.stat().st_mtime_ns,
                                                 expected[weight]['sha256']))
         runtime['weights'] = config['weights']
-        runtime['verification_cache'] = str(path.with_name('comfy-hi3d-verified.json'))
+        runtime['verification_cache'] = str(path.with_name('comfy-hi3d-verified.json') if config_path is None
+                                      else path.with_suffix('.verified.json'))
         return runtime
     except (OSError, KeyError, TypeError, StopIteration, json.JSONDecodeError) as error:
         raise ValueError('The Hi3D component configuration is incomplete.') from error
@@ -282,9 +305,13 @@ def _run_phase(profile_id, image_path, output_path, job_dir, progress=None, *, p
         reference = work / 'input' / ('reference' + source.suffix.lower())
         shutil.copyfile(source, reference)
         from hi3d_phases import build_phase
+        from hi3d_lowpoly import build_low_phase
         full_prompt = prepare_prompt(profile_id, reference.name, workflow_options)
+        # Log the logical graph without machine-private Blender paths.
+        phase_prompt = (build_low_phase(full_prompt, phase, job, runtime['blender']) if profile_id == LOW_POLY
+                        else build_phase(full_prompt, phase, job, PROFILES[profile_id]))
         task = {'runtime': runtime, 'profile_id': profile_id, 'phase': phase, 'job_dir': str(job),
-                'prompt': build_phase(full_prompt, phase, job, PROFILES[profile_id]),
+                'prompt': phase_prompt,
                 'validate_only': validate_only}
         if phase == 'materials':
             # This schema field is a locked resource binding, not a user knob.
@@ -373,6 +400,10 @@ def _run_phase(profile_id, image_path, output_path, job_dir, progress=None, *, p
             if not output.is_relative_to(work / 'output') or not output.is_file():
                 raise RuntimeError('The Hi3D graph did not produce its final textured GLB.')
             _validate_glb(output)
+            if profile_id == LOW_POLY:
+                from hi3d_lowpoly import inspect_low_result
+                receipt.update(inspect_low_result(output, full_prompt['335']['inputs']['target_tris'],
+                                                  full_prompt['341']['inputs']['bake_normal_detail']))
             # Keep the actual untextured Hi3D output for matched comparisons.
             geometry = work / 'output' / 'hi3d' / f'refined_{PROFILES[profile_id]}_00001_.glb'
             if geometry.is_file():
@@ -438,7 +469,7 @@ def _child(task_path):
         '--extra-model-paths-config', task['runtime']['model_paths'],
         '--reserve-vram', '3.0', '--fast-disk', '--cache-ram', '8', '8',
         '--disable-auto-launch', '--offline', '--disable-all-custom-nodes',
-        '--whitelist-custom-nodes', *[key for key in PINS if key != 'comfy']]
+        '--whitelist-custom-nodes', *task['runtime'].get('nodes', [key for key in PINS if key != 'comfy'])]
     import comfyui_version
     if comfyui_version.__version__ != COMFY_VERSION:
         raise RuntimeError('The Hi3D profile requires its pinned runtime version.')
@@ -453,6 +484,9 @@ def _child(task_path):
     import nodes
     from hi3d_phases import register_nodes
     register_nodes(nodes, Path(task['job_dir']))
+    if task['profile_id'] == LOW_POLY:
+        from hi3d_lowpoly import register_low_nodes
+        register_low_nodes(nodes, Path(task['job_dir']))
     # Do not open an HTTP listener: Studio owns the queue and cancellation.
     try:
         def announce(event, data, sid=None):
@@ -491,7 +525,8 @@ def _child(task_path):
         result = {'success': True, 'comfy_version': COMFY_VERSION, 'process_id': os.getpid(),
                   'graph_seconds': round(monotonic() - start, 3)}
         if task['phase'] == 'materials':
-            prefix = f'Studio_Hi3D01_{PROFILES[task["profile_id"]]}_UltraTex_HD'
+            prefix = ('Studio_Hi3D04_1024_LowPoly' if task['profile_id'] == LOW_POLY else
+                      f'Studio_Hi3D01_{PROFILES[task["profile_id"]]}_UltraTex_HD')
             files = list((work / 'output').rglob(prefix + '*.glb'))
             if len(files) != 1:
                 raise RuntimeError('The Hi3D graph did not produce exactly one textured model.')

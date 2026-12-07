@@ -1,4 +1,4 @@
-export const hi3dWorkflows = ['hi3d_comfy_1024', 'hi3d_comfy_1536'];
+export const hi3dWorkflows = ['hi3d_comfy_1024', 'hi3d_comfy_1536', 'hi3d_comfy_lowpoly_1024'];
 export const isHi3dWorkflow = id => hi3dWorkflows.includes(id);
 
 const stages = [
@@ -15,6 +15,9 @@ const stages = [
   ['Refining the surface with Hi3D 1024', '46'],
   ['Refining the surface with Hi3D 1536', '50'],
   ['Unwrapping the complete Hi3D surface', '337'],
+  ['Reducing the Hi3D mesh with LODTailor', '335'],
+  ['Baking the low-poly normal map', '341'],
+  ['Merging low-poly vertices without discarding UV seams', '342'],
   ['Loading UltraTex diffusion weights', '354'],
   ['Loading the UltraTex decoder', '355'],
   ['Loading the UltraTex text encoder', '356'],
@@ -32,7 +35,7 @@ export function hi3dRunningNode(label) {
 }
 
 export function hi3dBudget(workflow, values = {}) {
-  return {resolution: workflow.resolution, triangles: 0,
+  return {resolution: workflow.resolution, triangles: values['335']?.target_tris ?? (workflow.preserve_full_geometry === false ? workflow.target_faces : 0),
     texture_size: values['377']?.texture_size ?? workflow.texture_size};
 }
 
