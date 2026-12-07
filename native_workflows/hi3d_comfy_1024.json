@@ -1,0 +1,3767 @@
+{
+  "profile": "hi3d_comfy_1024",
+  "stages": [
+    {
+      "id": "1",
+      "title": "Reference image",
+      "phase": "Reference",
+      "type": "reference",
+      "fields": [
+        {
+          "name": "image",
+          "label": "Image",
+          "default": "reference.webp",
+          "kind": "choice",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "reference.webp",
+              "value": "reference.webp"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2",
+      "title": "Background removal model",
+      "phase": "Reference",
+      "type": "reference",
+      "fields": [
+        {
+          "name": "bg_removal_name",
+          "label": "Bg removal name",
+          "default": "birefnet.safetensors",
+          "kind": "choice",
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "locked": true,
+          "choices": [
+            {
+              "label": "birefnet.safetensors",
+              "value": "birefnet.safetensors"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3",
+      "title": "Subject isolation",
+      "phase": "Reference",
+      "type": "reference",
+      "fields": []
+    },
+    {
+      "id": "4",
+      "title": "Subject mask",
+      "phase": "Reference",
+      "type": "reference",
+      "fields": []
+    },
+    {
+      "id": "5",
+      "title": "Geometry reference crop",
+      "phase": "Reference",
+      "type": "reference",
+      "fields": [
+        {
+          "name": "width",
+          "label": "Width",
+          "default": 1024,
+          "kind": "integer",
+          "hint": "Output width in pixels.",
+          "min": 64,
+          "max": 4096,
+          "step": 8
+        },
+        {
+          "name": "height",
+          "label": "Height",
+          "default": 1024,
+          "kind": "integer",
+          "hint": "Output height in pixels.",
+          "min": 64,
+          "max": 4096,
+          "step": 8
+        },
+        {
+          "name": "pad_factor",
+          "label": "Pad factor",
+          "default": 1.1,
+          "kind": "number",
+          "hint": "Extra margin around the mask bounding box as a multiplier.",
+          "min": 1.0,
+          "max": 2.0,
+          "step": 0.01
+        },
+        {
+          "name": "grow_mask",
+          "label": "Grow mask",
+          "default": 0,
+          "kind": "integer",
+          "hint": "Grow or shrink the mask by this many pixels before cropping.",
+          "min": -32,
+          "max": 32,
+          "step": 1
+        },
+        {
+          "name": "background",
+          "label": "Background",
+          "default": "#000000",
+          "kind": "text",
+          "hint": "Background color behind the masked subject."
+        }
+      ]
+    },
+    {
+      "id": "6",
+      "title": "Reference preview",
+      "phase": "Reference",
+      "type": "reference",
+      "fields": []
+    },
+    {
+      "id": "7",
+      "title": "Geometry engine",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "value",
+          "label": "Use TRELLIS.2 geometry",
+          "default": true,
+          "kind": "boolean",
+          "hint": "On: TRELLIS.2. Off: PiXal3D. Both feed the same Hi3D refinement stages."
+        }
+      ]
+    },
+    {
+      "id": "8",
+      "title": "TRELLIS.2 weights",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "unet_name",
+          "label": "Unet name",
+          "default": "trellis_2_int8_convrot.safetensors",
+          "kind": "choice",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "trellis_2_int8_convrot.safetensors",
+              "value": "trellis_2_int8_convrot.safetensors"
+            }
+          ]
+        },
+        {
+          "name": "weight_dtype",
+          "label": "Weight dtype",
+          "default": "default",
+          "kind": "choice",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "default",
+              "value": "default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "9",
+      "title": "PiXal3D weights",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "unet_name",
+          "label": "Unet name",
+          "default": "pixal3d_int8_convrot.safetensors",
+          "kind": "choice",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "pixal3d_int8_convrot.safetensors",
+              "value": "pixal3d_int8_convrot.safetensors"
+            }
+          ]
+        },
+        {
+          "name": "weight_dtype",
+          "label": "Weight dtype",
+          "default": "default",
+          "kind": "choice",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "default",
+              "value": "default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "10",
+      "title": "Geometry model switch",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": []
+    },
+    {
+      "id": "11",
+      "title": "Shape decoder",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "vae_name",
+          "label": "Vae name",
+          "default": "trellis_2_shape_vae_bf16.safetensors",
+          "kind": "choice",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "trellis_2_shape_vae_bf16.safetensors",
+              "value": "trellis_2_shape_vae_bf16.safetensors"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "12",
+      "title": "Geometry image encoder",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "clip_name",
+          "label": "Clip name",
+          "default": "dino_v3_L_naf_fp32.safetensors",
+          "kind": "choice",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "dino_v3_L_naf_fp32.safetensors",
+              "value": "dino_v3_L_naf_fp32.safetensors"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "13",
+      "title": "TRELLIS.2 image conditioning",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": []
+    },
+    {
+      "id": "14",
+      "title": "Camera estimation weights",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "model_name",
+          "label": "Model name",
+          "default": "moge_2_vitl_normal_fp16.safetensors",
+          "kind": "choice",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "moge_2_vitl_normal_fp16.safetensors",
+              "value": "moge_2_vitl_normal_fp16.safetensors"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "15",
+      "title": "Camera estimation",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "resolution_level",
+          "label": "Resolution level",
+          "default": 9,
+          "kind": "integer",
+          "hint": "0 = fastest, 9 = most detail.",
+          "min": 0,
+          "max": 9
+        },
+        {
+          "name": "fov_x_degrees",
+          "label": "Fov x degrees",
+          "default": 0,
+          "kind": "number",
+          "hint": "Horizontal field of view of the source camera. Sets the focal length used to unproject the depth map into 3D. 0 = auto-recover from the predicted points.",
+          "min": 0.0,
+          "max": 170.0,
+          "step": 0.1
+        },
+        {
+          "name": "batch_size",
+          "label": "Batch size",
+          "default": 4,
+          "kind": "integer",
+          "hint": "Images per inference call. Lower if you OOM on a long video / image set.",
+          "min": 1,
+          "max": 64
+        },
+        {
+          "name": "force_projection",
+          "label": "Force projection",
+          "default": true,
+          "kind": "boolean"
+        },
+        {
+          "name": "apply_mask",
+          "label": "Apply mask",
+          "default": true,
+          "kind": "boolean",
+          "hint": "Set masked-out (sky / invalid) pixels to inf in points and depth so meshing culls them. Disable to keep the raw predicted geometry everywhere; the mask is still returned separately."
+        },
+        {
+          "name": "refine_steps",
+          "label": "Refine steps",
+          "default": 3,
+          "kind": "integer",
+          "hint": "MoGe-3 only: sparse volumetric refinement passes over the predicted depth. More passes sharpen fine detail and edges at a roughly linear cost. 0 disables refinement. Ignored by MoGe-1 / MoGe-2.",
+          "min": 0,
+          "max": 8
+        }
+      ]
+    },
+    {
+      "id": "16",
+      "title": "Camera field of view",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "axis",
+          "label": "Axis",
+          "default": "horizontal",
+          "kind": "choice",
+          "hint": "'vertical' (fov_y), 'horizontal' (fov_x), or 'diagonal'.",
+          "choices": [
+            {
+              "label": "vertical",
+              "value": "vertical"
+            },
+            {
+              "label": "horizontal",
+              "value": "horizontal"
+            },
+            {
+              "label": "diagonal",
+              "value": "diagonal"
+            }
+          ]
+        },
+        {
+          "name": "unit",
+          "label": "Unit",
+          "default": "degrees",
+          "kind": "choice",
+          "hint": "Output unit for the FOV.",
+          "choices": [
+            {
+              "label": "degrees",
+              "value": "degrees"
+            },
+            {
+              "label": "radians",
+              "value": "radians"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "17",
+      "title": "PiXal3D conditioning",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": []
+    },
+    {
+      "id": "18",
+      "title": "Positive conditioning switch",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": []
+    },
+    {
+      "id": "19",
+      "title": "Negative conditioning switch",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": []
+    },
+    {
+      "id": "20",
+      "title": "Structure guidance interval",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "cfg",
+          "label": "Cfg",
+          "default": 1,
+          "kind": "number",
+          "min": 0.0,
+          "max": 100.0,
+          "step": 0.1
+        },
+        {
+          "name": "start_percent",
+          "label": "Start percent",
+          "default": 0.667,
+          "kind": "number",
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.001
+        },
+        {
+          "name": "end_percent",
+          "label": "End percent",
+          "default": 1,
+          "kind": "number",
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.001
+        }
+      ]
+    },
+    {
+      "id": "21",
+      "title": "Structure guidance rescale",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "multiplier",
+          "label": "Multiplier",
+          "default": 0.7,
+          "kind": "number",
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01
+        }
+      ]
+    },
+    {
+      "id": "22",
+      "title": "Structure timestep shift",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "shift",
+          "label": "Shift",
+          "default": 5,
+          "kind": "number",
+          "min": 0.0,
+          "max": 100.0,
+          "step": 0.01
+        }
+      ]
+    },
+    {
+      "id": "23",
+      "title": "Initial structure",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "batch_size",
+          "label": "Batch size",
+          "default": 1,
+          "kind": "integer",
+          "hint": "The number of latent images in the batch.",
+          "min": 1,
+          "max": 4096
+        }
+      ]
+    },
+    {
+      "id": "24",
+      "title": "Structure sampling",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "seed",
+          "label": "Seed",
+          "default": "56",
+          "kind": "large_integer",
+          "hint": "The random seed used for creating the noise.",
+          "min": "0",
+          "max": "18446744073709551615"
+        },
+        {
+          "name": "steps",
+          "label": "Steps",
+          "default": 12,
+          "kind": "integer",
+          "hint": "The number of steps used in the denoising process.",
+          "min": 1,
+          "max": 10000
+        },
+        {
+          "name": "cfg",
+          "label": "Cfg",
+          "default": 7.5,
+          "kind": "number",
+          "hint": "The Classifier-Free Guidance scale balances creativity and adherence to the prompt. Higher values result in images more closely matching the prompt however too high values will negatively impact quality.",
+          "min": 0.0,
+          "max": 100.0,
+          "step": 0.1
+        },
+        {
+          "name": "sampler_name",
+          "label": "Sampler name",
+          "default": "euler",
+          "kind": "choice",
+          "hint": "The algorithm used when sampling, this can affect the quality, speed, and style of the generated output.",
+          "choices": [
+            {
+              "label": "euler",
+              "value": "euler"
+            },
+            {
+              "label": "euler_cfg_pp",
+              "value": "euler_cfg_pp"
+            },
+            {
+              "label": "euler_ancestral",
+              "value": "euler_ancestral"
+            },
+            {
+              "label": "euler_ancestral_cfg_pp",
+              "value": "euler_ancestral_cfg_pp"
+            },
+            {
+              "label": "heun",
+              "value": "heun"
+            },
+            {
+              "label": "heunpp2",
+              "value": "heunpp2"
+            },
+            {
+              "label": "exp_heun_2_x0",
+              "value": "exp_heun_2_x0"
+            },
+            {
+              "label": "exp_heun_2_x0_sde",
+              "value": "exp_heun_2_x0_sde"
+            },
+            {
+              "label": "dpm_2",
+              "value": "dpm_2"
+            },
+            {
+              "label": "dpm_2_ancestral",
+              "value": "dpm_2_ancestral"
+            },
+            {
+              "label": "lms",
+              "value": "lms"
+            },
+            {
+              "label": "dpm_fast",
+              "value": "dpm_fast"
+            },
+            {
+              "label": "dpm_adaptive",
+              "value": "dpm_adaptive"
+            },
+            {
+              "label": "dpmpp_2s_ancestral",
+              "value": "dpmpp_2s_ancestral"
+            },
+            {
+              "label": "dpmpp_2s_ancestral_cfg_pp",
+              "value": "dpmpp_2s_ancestral_cfg_pp"
+            },
+            {
+              "label": "dpmpp_sde",
+              "value": "dpmpp_sde"
+            },
+            {
+              "label": "dpmpp_sde_gpu",
+              "value": "dpmpp_sde_gpu"
+            },
+            {
+              "label": "dpmpp_2m",
+              "value": "dpmpp_2m"
+            },
+            {
+              "label": "dpmpp_2m_cfg_pp",
+              "value": "dpmpp_2m_cfg_pp"
+            },
+            {
+              "label": "dpmpp_2m_sde",
+              "value": "dpmpp_2m_sde"
+            },
+            {
+              "label": "dpmpp_2m_sde_gpu",
+              "value": "dpmpp_2m_sde_gpu"
+            },
+            {
+              "label": "dpmpp_2m_sde_heun",
+              "value": "dpmpp_2m_sde_heun"
+            },
+            {
+              "label": "dpmpp_2m_sde_heun_gpu",
+              "value": "dpmpp_2m_sde_heun_gpu"
+            },
+            {
+              "label": "dpmpp_3m_sde",
+              "value": "dpmpp_3m_sde"
+            },
+            {
+              "label": "dpmpp_3m_sde_gpu",
+              "value": "dpmpp_3m_sde_gpu"
+            },
+            {
+              "label": "ddpm",
+              "value": "ddpm"
+            },
+            {
+              "label": "lcm",
+              "value": "lcm"
+            },
+            {
+              "label": "ipndm",
+              "value": "ipndm"
+            },
+            {
+              "label": "ipndm_v",
+              "value": "ipndm_v"
+            },
+            {
+              "label": "deis",
+              "value": "deis"
+            },
+            {
+              "label": "cfgpp_ud10_ab",
+              "value": "cfgpp_ud10_ab"
+            },
+            {
+              "label": "res_multistep",
+              "value": "res_multistep"
+            },
+            {
+              "label": "res_multistep_cfg_pp",
+              "value": "res_multistep_cfg_pp"
+            },
+            {
+              "label": "res_multistep_ancestral",
+              "value": "res_multistep_ancestral"
+            },
+            {
+              "label": "res_multistep_ancestral_cfg_pp",
+              "value": "res_multistep_ancestral_cfg_pp"
+            },
+            {
+              "label": "gradient_estimation",
+              "value": "gradient_estimation"
+            },
+            {
+              "label": "gradient_estimation_cfg_pp",
+              "value": "gradient_estimation_cfg_pp"
+            },
+            {
+              "label": "er_sde",
+              "value": "er_sde"
+            },
+            {
+              "label": "seeds_2",
+              "value": "seeds_2"
+            },
+            {
+              "label": "seeds_3",
+              "value": "seeds_3"
+            },
+            {
+              "label": "sa_solver",
+              "value": "sa_solver"
+            },
+            {
+              "label": "sa_solver_pece",
+              "value": "sa_solver_pece"
+            },
+            {
+              "label": "ddim",
+              "value": "ddim"
+            },
+            {
+              "label": "uni_pc",
+              "value": "uni_pc"
+            },
+            {
+              "label": "uni_pc_bh2",
+              "value": "uni_pc_bh2"
+            }
+          ]
+        },
+        {
+          "name": "scheduler",
+          "label": "Scheduler",
+          "default": "normal",
+          "kind": "choice",
+          "hint": "The scheduler controls how noise is gradually removed to form the image.",
+          "choices": [
+            {
+              "label": "simple",
+              "value": "simple"
+            },
+            {
+              "label": "sgm_uniform",
+              "value": "sgm_uniform"
+            },
+            {
+              "label": "karras",
+              "value": "karras"
+            },
+            {
+              "label": "exponential",
+              "value": "exponential"
+            },
+            {
+              "label": "ddim_uniform",
+              "value": "ddim_uniform"
+            },
+            {
+              "label": "beta",
+              "value": "beta"
+            },
+            {
+              "label": "normal",
+              "value": "normal"
+            },
+            {
+              "label": "linear_quadratic",
+              "value": "linear_quadratic"
+            },
+            {
+              "label": "kl_optimal",
+              "value": "kl_optimal"
+            }
+          ]
+        },
+        {
+          "name": "denoise",
+          "label": "Denoise",
+          "default": 1,
+          "kind": "number",
+          "hint": "The amount of denoising applied, lower values will maintain the structure of the initial image allowing for image to image sampling.",
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01
+        }
+      ]
+    },
+    {
+      "id": "25",
+      "title": "Structure decoding",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "resolution",
+          "label": "Resolution",
+          "default": "32",
+          "kind": "choice",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "32",
+              "value": "32"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "26",
+      "title": "Shape guidance interval",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "cfg",
+          "label": "Cfg",
+          "default": 1,
+          "kind": "number",
+          "min": 0.0,
+          "max": 100.0,
+          "step": 0.1
+        },
+        {
+          "name": "start_percent",
+          "label": "Start percent",
+          "default": 0.769,
+          "kind": "number",
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.001
+        },
+        {
+          "name": "end_percent",
+          "label": "End percent",
+          "default": 1,
+          "kind": "number",
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.001
+        }
+      ]
+    },
+    {
+      "id": "27",
+      "title": "Shape guidance rescale",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "multiplier",
+          "label": "Multiplier",
+          "default": 0.5,
+          "kind": "number",
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01
+        }
+      ]
+    },
+    {
+      "id": "28",
+      "title": "Initial shape stage",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": []
+    },
+    {
+      "id": "29",
+      "title": "Shape sampling at 512",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "seed",
+          "label": "Seed",
+          "default": "42",
+          "kind": "large_integer",
+          "hint": "The random seed used for creating the noise.",
+          "min": "0",
+          "max": "18446744073709551615"
+        },
+        {
+          "name": "steps",
+          "label": "Steps",
+          "default": 20,
+          "kind": "integer",
+          "hint": "The number of steps used in the denoising process.",
+          "min": 1,
+          "max": 10000
+        },
+        {
+          "name": "cfg",
+          "label": "Cfg",
+          "default": 7.5,
+          "kind": "number",
+          "hint": "The Classifier-Free Guidance scale balances creativity and adherence to the prompt. Higher values result in images more closely matching the prompt however too high values will negatively impact quality.",
+          "min": 0.0,
+          "max": 100.0,
+          "step": 0.1
+        },
+        {
+          "name": "sampler_name",
+          "label": "Sampler name",
+          "default": "euler",
+          "kind": "choice",
+          "hint": "The algorithm used when sampling, this can affect the quality, speed, and style of the generated output.",
+          "choices": [
+            {
+              "label": "euler",
+              "value": "euler"
+            },
+            {
+              "label": "euler_cfg_pp",
+              "value": "euler_cfg_pp"
+            },
+            {
+              "label": "euler_ancestral",
+              "value": "euler_ancestral"
+            },
+            {
+              "label": "euler_ancestral_cfg_pp",
+              "value": "euler_ancestral_cfg_pp"
+            },
+            {
+              "label": "heun",
+              "value": "heun"
+            },
+            {
+              "label": "heunpp2",
+              "value": "heunpp2"
+            },
+            {
+              "label": "exp_heun_2_x0",
+              "value": "exp_heun_2_x0"
+            },
+            {
+              "label": "exp_heun_2_x0_sde",
+              "value": "exp_heun_2_x0_sde"
+            },
+            {
+              "label": "dpm_2",
+              "value": "dpm_2"
+            },
+            {
+              "label": "dpm_2_ancestral",
+              "value": "dpm_2_ancestral"
+            },
+            {
+              "label": "lms",
+              "value": "lms"
+            },
+            {
+              "label": "dpm_fast",
+              "value": "dpm_fast"
+            },
+            {
+              "label": "dpm_adaptive",
+              "value": "dpm_adaptive"
+            },
+            {
+              "label": "dpmpp_2s_ancestral",
+              "value": "dpmpp_2s_ancestral"
+            },
+            {
+              "label": "dpmpp_2s_ancestral_cfg_pp",
+              "value": "dpmpp_2s_ancestral_cfg_pp"
+            },
+            {
+              "label": "dpmpp_sde",
+              "value": "dpmpp_sde"
+            },
+            {
+              "label": "dpmpp_sde_gpu",
+              "value": "dpmpp_sde_gpu"
+            },
+            {
+              "label": "dpmpp_2m",
+              "value": "dpmpp_2m"
+            },
+            {
+              "label": "dpmpp_2m_cfg_pp",
+              "value": "dpmpp_2m_cfg_pp"
+            },
+            {
+              "label": "dpmpp_2m_sde",
+              "value": "dpmpp_2m_sde"
+            },
+            {
+              "label": "dpmpp_2m_sde_gpu",
+              "value": "dpmpp_2m_sde_gpu"
+            },
+            {
+              "label": "dpmpp_2m_sde_heun",
+              "value": "dpmpp_2m_sde_heun"
+            },
+            {
+              "label": "dpmpp_2m_sde_heun_gpu",
+              "value": "dpmpp_2m_sde_heun_gpu"
+            },
+            {
+              "label": "dpmpp_3m_sde",
+              "value": "dpmpp_3m_sde"
+            },
+            {
+              "label": "dpmpp_3m_sde_gpu",
+              "value": "dpmpp_3m_sde_gpu"
+            },
+            {
+              "label": "ddpm",
+              "value": "ddpm"
+            },
+            {
+              "label": "lcm",
+              "value": "lcm"
+            },
+            {
+              "label": "ipndm",
+              "value": "ipndm"
+            },
+            {
+              "label": "ipndm_v",
+              "value": "ipndm_v"
+            },
+            {
+              "label": "deis",
+              "value": "deis"
+            },
+            {
+              "label": "cfgpp_ud10_ab",
+              "value": "cfgpp_ud10_ab"
+            },
+            {
+              "label": "res_multistep",
+              "value": "res_multistep"
+            },
+            {
+              "label": "res_multistep_cfg_pp",
+              "value": "res_multistep_cfg_pp"
+            },
+            {
+              "label": "res_multistep_ancestral",
+              "value": "res_multistep_ancestral"
+            },
+            {
+              "label": "res_multistep_ancestral_cfg_pp",
+              "value": "res_multistep_ancestral_cfg_pp"
+            },
+            {
+              "label": "gradient_estimation",
+              "value": "gradient_estimation"
+            },
+            {
+              "label": "gradient_estimation_cfg_pp",
+              "value": "gradient_estimation_cfg_pp"
+            },
+            {
+              "label": "er_sde",
+              "value": "er_sde"
+            },
+            {
+              "label": "seeds_2",
+              "value": "seeds_2"
+            },
+            {
+              "label": "seeds_3",
+              "value": "seeds_3"
+            },
+            {
+              "label": "sa_solver",
+              "value": "sa_solver"
+            },
+            {
+              "label": "sa_solver_pece",
+              "value": "sa_solver_pece"
+            },
+            {
+              "label": "ddim",
+              "value": "ddim"
+            },
+            {
+              "label": "uni_pc",
+              "value": "uni_pc"
+            },
+            {
+              "label": "uni_pc_bh2",
+              "value": "uni_pc_bh2"
+            }
+          ]
+        },
+        {
+          "name": "scheduler",
+          "label": "Scheduler",
+          "default": "normal",
+          "kind": "choice",
+          "hint": "The scheduler controls how noise is gradually removed to form the image.",
+          "choices": [
+            {
+              "label": "simple",
+              "value": "simple"
+            },
+            {
+              "label": "sgm_uniform",
+              "value": "sgm_uniform"
+            },
+            {
+              "label": "karras",
+              "value": "karras"
+            },
+            {
+              "label": "exponential",
+              "value": "exponential"
+            },
+            {
+              "label": "ddim_uniform",
+              "value": "ddim_uniform"
+            },
+            {
+              "label": "beta",
+              "value": "beta"
+            },
+            {
+              "label": "normal",
+              "value": "normal"
+            },
+            {
+              "label": "linear_quadratic",
+              "value": "linear_quadratic"
+            },
+            {
+              "label": "kl_optimal",
+              "value": "kl_optimal"
+            }
+          ]
+        },
+        {
+          "name": "denoise",
+          "label": "Denoise",
+          "default": 1,
+          "kind": "number",
+          "hint": "The amount of denoising applied, lower values will maintain the structure of the initial image allowing for image to image sampling.",
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01
+        }
+      ]
+    },
+    {
+      "id": "30",
+      "title": "Shape upsampling",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "target_resolution",
+          "label": "Target resolution",
+          "default": 1024,
+          "kind": "integer",
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "locked": true,
+          "min": 1024,
+          "max": 2048,
+          "step": 128
+        }
+      ]
+    },
+    {
+      "id": "31",
+      "title": "Shape sampling at 1024",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "seed",
+          "label": "Seed",
+          "default": "42",
+          "kind": "large_integer",
+          "hint": "The random seed used for creating the noise.",
+          "min": "0",
+          "max": "18446744073709551615"
+        },
+        {
+          "name": "steps",
+          "label": "Steps",
+          "default": 12,
+          "kind": "integer",
+          "hint": "The number of steps used in the denoising process.",
+          "min": 1,
+          "max": 10000
+        },
+        {
+          "name": "cfg",
+          "label": "Cfg",
+          "default": 7.5,
+          "kind": "number",
+          "hint": "The Classifier-Free Guidance scale balances creativity and adherence to the prompt. Higher values result in images more closely matching the prompt however too high values will negatively impact quality.",
+          "min": 0.0,
+          "max": 100.0,
+          "step": 0.1
+        },
+        {
+          "name": "sampler_name",
+          "label": "Sampler name",
+          "default": "euler",
+          "kind": "choice",
+          "hint": "The algorithm used when sampling, this can affect the quality, speed, and style of the generated output.",
+          "choices": [
+            {
+              "label": "euler",
+              "value": "euler"
+            },
+            {
+              "label": "euler_cfg_pp",
+              "value": "euler_cfg_pp"
+            },
+            {
+              "label": "euler_ancestral",
+              "value": "euler_ancestral"
+            },
+            {
+              "label": "euler_ancestral_cfg_pp",
+              "value": "euler_ancestral_cfg_pp"
+            },
+            {
+              "label": "heun",
+              "value": "heun"
+            },
+            {
+              "label": "heunpp2",
+              "value": "heunpp2"
+            },
+            {
+              "label": "exp_heun_2_x0",
+              "value": "exp_heun_2_x0"
+            },
+            {
+              "label": "exp_heun_2_x0_sde",
+              "value": "exp_heun_2_x0_sde"
+            },
+            {
+              "label": "dpm_2",
+              "value": "dpm_2"
+            },
+            {
+              "label": "dpm_2_ancestral",
+              "value": "dpm_2_ancestral"
+            },
+            {
+              "label": "lms",
+              "value": "lms"
+            },
+            {
+              "label": "dpm_fast",
+              "value": "dpm_fast"
+            },
+            {
+              "label": "dpm_adaptive",
+              "value": "dpm_adaptive"
+            },
+            {
+              "label": "dpmpp_2s_ancestral",
+              "value": "dpmpp_2s_ancestral"
+            },
+            {
+              "label": "dpmpp_2s_ancestral_cfg_pp",
+              "value": "dpmpp_2s_ancestral_cfg_pp"
+            },
+            {
+              "label": "dpmpp_sde",
+              "value": "dpmpp_sde"
+            },
+            {
+              "label": "dpmpp_sde_gpu",
+              "value": "dpmpp_sde_gpu"
+            },
+            {
+              "label": "dpmpp_2m",
+              "value": "dpmpp_2m"
+            },
+            {
+              "label": "dpmpp_2m_cfg_pp",
+              "value": "dpmpp_2m_cfg_pp"
+            },
+            {
+              "label": "dpmpp_2m_sde",
+              "value": "dpmpp_2m_sde"
+            },
+            {
+              "label": "dpmpp_2m_sde_gpu",
+              "value": "dpmpp_2m_sde_gpu"
+            },
+            {
+              "label": "dpmpp_2m_sde_heun",
+              "value": "dpmpp_2m_sde_heun"
+            },
+            {
+              "label": "dpmpp_2m_sde_heun_gpu",
+              "value": "dpmpp_2m_sde_heun_gpu"
+            },
+            {
+              "label": "dpmpp_3m_sde",
+              "value": "dpmpp_3m_sde"
+            },
+            {
+              "label": "dpmpp_3m_sde_gpu",
+              "value": "dpmpp_3m_sde_gpu"
+            },
+            {
+              "label": "ddpm",
+              "value": "ddpm"
+            },
+            {
+              "label": "lcm",
+              "value": "lcm"
+            },
+            {
+              "label": "ipndm",
+              "value": "ipndm"
+            },
+            {
+              "label": "ipndm_v",
+              "value": "ipndm_v"
+            },
+            {
+              "label": "deis",
+              "value": "deis"
+            },
+            {
+              "label": "cfgpp_ud10_ab",
+              "value": "cfgpp_ud10_ab"
+            },
+            {
+              "label": "res_multistep",
+              "value": "res_multistep"
+            },
+            {
+              "label": "res_multistep_cfg_pp",
+              "value": "res_multistep_cfg_pp"
+            },
+            {
+              "label": "res_multistep_ancestral",
+              "value": "res_multistep_ancestral"
+            },
+            {
+              "label": "res_multistep_ancestral_cfg_pp",
+              "value": "res_multistep_ancestral_cfg_pp"
+            },
+            {
+              "label": "gradient_estimation",
+              "value": "gradient_estimation"
+            },
+            {
+              "label": "gradient_estimation_cfg_pp",
+              "value": "gradient_estimation_cfg_pp"
+            },
+            {
+              "label": "er_sde",
+              "value": "er_sde"
+            },
+            {
+              "label": "seeds_2",
+              "value": "seeds_2"
+            },
+            {
+              "label": "seeds_3",
+              "value": "seeds_3"
+            },
+            {
+              "label": "sa_solver",
+              "value": "sa_solver"
+            },
+            {
+              "label": "sa_solver_pece",
+              "value": "sa_solver_pece"
+            },
+            {
+              "label": "ddim",
+              "value": "ddim"
+            },
+            {
+              "label": "uni_pc",
+              "value": "uni_pc"
+            },
+            {
+              "label": "uni_pc_bh2",
+              "value": "uni_pc_bh2"
+            }
+          ]
+        },
+        {
+          "name": "scheduler",
+          "label": "Scheduler",
+          "default": "simple",
+          "kind": "choice",
+          "hint": "The scheduler controls how noise is gradually removed to form the image.",
+          "choices": [
+            {
+              "label": "simple",
+              "value": "simple"
+            },
+            {
+              "label": "sgm_uniform",
+              "value": "sgm_uniform"
+            },
+            {
+              "label": "karras",
+              "value": "karras"
+            },
+            {
+              "label": "exponential",
+              "value": "exponential"
+            },
+            {
+              "label": "ddim_uniform",
+              "value": "ddim_uniform"
+            },
+            {
+              "label": "beta",
+              "value": "beta"
+            },
+            {
+              "label": "normal",
+              "value": "normal"
+            },
+            {
+              "label": "linear_quadratic",
+              "value": "linear_quadratic"
+            },
+            {
+              "label": "kl_optimal",
+              "value": "kl_optimal"
+            }
+          ]
+        },
+        {
+          "name": "denoise",
+          "label": "Denoise",
+          "default": 1,
+          "kind": "number",
+          "hint": "The amount of denoising applied, lower values will maintain the structure of the initial image allowing for image to image sampling.",
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01
+        }
+      ]
+    },
+    {
+      "id": "32",
+      "title": "Surface decoding",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": []
+    },
+    {
+      "id": "33",
+      "title": "Coarse mesh checkpoint",
+      "phase": "Output",
+      "type": "output",
+      "fields": [
+        {
+          "name": "filename_prefix",
+          "label": "Filename prefix",
+          "default": "hi3d/coarse",
+          "kind": "text",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade."
+        }
+      ]
+    },
+    {
+      "id": "34",
+      "title": "Surface reconstruction — first pass",
+      "phase": "Mesh finishing",
+      "type": "mesh",
+      "fields": [
+        {
+          "name": "resolution",
+          "label": "Resolution",
+          "default": 1024,
+          "kind": "integer",
+          "hint": "Voxel grid resolution (output density). 256 ~ 100k faces, 512 ~ 1M. For an exact face count, follow with Decimate Mesh.",
+          "min": 32,
+          "max": 2048
+        },
+        {
+          "name": "sign_mode",
+          "label": "sign_mode",
+          "default": "solid",
+          "kind": "choice",
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "locked": true,
+          "choices": [
+            {
+              "label": "solid",
+              "value": "solid"
+            }
+          ]
+        },
+        {
+          "name": "sign_mode.fill",
+          "label": "Sign mode.fill",
+          "default": 20,
+          "kind": "number",
+          "hint": "Cost of closing an opening relative to following the surface. Lower closes larger openings (0 puts a lid on a cup); higher only closes small holes and cracks.",
+          "min": 0.0,
+          "max": 1000.0,
+          "step": 1.0
+        },
+        {
+          "name": "sign_mode.qef",
+          "label": "Sign mode.qef",
+          "default": false,
+          "kind": "boolean",
+          "hint": "QEF (Quadratic Error Function) vertex placement: sharp edges on hard-surface input, jagged creases on organic input."
+        },
+        {
+          "name": "band",
+          "label": "Band",
+          "default": 1,
+          "kind": "number",
+          "hint": "Narrow-band width in voxel units. In udf mode also offsets the surface; in solid mode it is the closing radius: creases are filleted and gaps bridged at this size, the surface sits half a voxel out.",
+          "min": 0.5,
+          "max": 4.0,
+          "step": 0.1
+        },
+        {
+          "name": "project_back",
+          "label": "Project back",
+          "default": 0,
+          "kind": "number",
+          "hint": "Linearly interpolate vertices toward the original surface (0 = pure DC, 1 = snapped).",
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.05
+        },
+        {
+          "name": "fix_poles",
+          "label": "Fix poles",
+          "default": false,
+          "kind": "boolean",
+          "hint": "Collapse valence-3 vertex pairs (DC T-junction artifact)."
+        },
+        {
+          "name": "smooth_iters",
+          "label": "Smooth iters",
+          "default": 0,
+          "kind": "integer",
+          "hint": "Taubin smoothing iterations (0 = off). 2-3 cleans DC staircase-like artifacts; higher over-smooth QEF edges.",
+          "min": 0,
+          "max": 20
+        },
+        {
+          "name": "drop_small_components",
+          "label": "Drop small components",
+          "default": 0.01,
+          "kind": "number",
+          "hint": "Drop components below this fraction of the largest's face count. 0 disables.",
+          "min": 0.0,
+          "max": 0.5,
+          "step": 0.005
+        },
+        {
+          "name": "precluster_max_verts",
+          "label": "Precluster max verts",
+          "default": 20000000,
+          "kind": "integer",
+          "hint": "Cap input vertex count before the field queries, inputs above this are cluster-decimated to it first. Prevents OOM on huge meshes.",
+          "min": 0,
+          "max": 100000000
+        }
+      ]
+    },
+    {
+      "id": "35",
+      "title": "Surface reconstruction — second pass",
+      "phase": "Mesh finishing",
+      "type": "mesh",
+      "fields": [
+        {
+          "name": "resolution",
+          "label": "Resolution",
+          "default": 1024,
+          "kind": "integer",
+          "hint": "Voxel grid resolution (output density). 256 ~ 100k faces, 512 ~ 1M. For an exact face count, follow with Decimate Mesh.",
+          "min": 32,
+          "max": 2048
+        },
+        {
+          "name": "sign_mode",
+          "label": "sign_mode",
+          "default": "solid",
+          "kind": "choice",
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "locked": true,
+          "choices": [
+            {
+              "label": "solid",
+              "value": "solid"
+            }
+          ]
+        },
+        {
+          "name": "sign_mode.fill",
+          "label": "Sign mode.fill",
+          "default": 20,
+          "kind": "number",
+          "hint": "Cost of closing an opening relative to following the surface. Lower closes larger openings (0 puts a lid on a cup); higher only closes small holes and cracks.",
+          "min": 0.0,
+          "max": 1000.0,
+          "step": 1.0
+        },
+        {
+          "name": "sign_mode.qef",
+          "label": "Sign mode.qef",
+          "default": false,
+          "kind": "boolean",
+          "hint": "QEF (Quadratic Error Function) vertex placement: sharp edges on hard-surface input, jagged creases on organic input."
+        },
+        {
+          "name": "band",
+          "label": "Band",
+          "default": 1,
+          "kind": "number",
+          "hint": "Narrow-band width in voxel units. In udf mode also offsets the surface; in solid mode it is the closing radius: creases are filleted and gaps bridged at this size, the surface sits half a voxel out.",
+          "min": 0.5,
+          "max": 4.0,
+          "step": 0.1
+        },
+        {
+          "name": "project_back",
+          "label": "Project back",
+          "default": 0,
+          "kind": "number",
+          "hint": "Linearly interpolate vertices toward the original surface (0 = pure DC, 1 = snapped).",
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.05
+        },
+        {
+          "name": "fix_poles",
+          "label": "Fix poles",
+          "default": false,
+          "kind": "boolean",
+          "hint": "Collapse valence-3 vertex pairs (DC T-junction artifact)."
+        },
+        {
+          "name": "smooth_iters",
+          "label": "Smooth iters",
+          "default": 0,
+          "kind": "integer",
+          "hint": "Taubin smoothing iterations (0 = off). 2-3 cleans DC staircase-like artifacts; higher over-smooth QEF edges.",
+          "min": 0,
+          "max": 20
+        },
+        {
+          "name": "drop_small_components",
+          "label": "Drop small components",
+          "default": 0.01,
+          "kind": "number",
+          "hint": "Drop components below this fraction of the largest's face count. 0 disables.",
+          "min": 0.0,
+          "max": 0.5,
+          "step": 0.005
+        },
+        {
+          "name": "precluster_max_verts",
+          "label": "Precluster max verts",
+          "default": 20000000,
+          "kind": "integer",
+          "hint": "Cap input vertex count before the field queries, inputs above this are cluster-decimated to it first. Prevents OOM on huge meshes.",
+          "min": 0,
+          "max": 100000000
+        }
+      ]
+    },
+    {
+      "id": "36",
+      "title": "Hi3D weights",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "ckpt_name",
+          "label": "Ckpt name",
+          "default": "hi3d_v1_int8.safetensors",
+          "kind": "choice",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "hi3d_v1_int8.safetensors",
+              "value": "hi3d_v1_int8.safetensors"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "37",
+      "title": "Hi3D DINO encoder",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "clip_name",
+          "label": "Clip name",
+          "default": "dinov2-large\\model.safetensors",
+          "kind": "choice",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "dinov2-large\\model.safetensors",
+              "value": "dinov2-large\\model.safetensors"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "38",
+      "title": "Hi3D CLIP encoder",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "clip_name",
+          "label": "Clip name",
+          "default": "clip-vit-large-patch14\\model.safetensors",
+          "kind": "choice",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "clip-vit-large-patch14\\model.safetensors",
+              "value": "clip-vit-large-patch14\\model.safetensors"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "39",
+      "title": "Hi3D reference crop",
+      "phase": "Reference",
+      "type": "reference",
+      "fields": [
+        {
+          "name": "width",
+          "label": "Width",
+          "default": 1024,
+          "kind": "integer",
+          "hint": "Output width in pixels.",
+          "min": 64,
+          "max": 4096,
+          "step": 8
+        },
+        {
+          "name": "height",
+          "label": "Height",
+          "default": 1024,
+          "kind": "integer",
+          "hint": "Output height in pixels.",
+          "min": 64,
+          "max": 4096,
+          "step": 8
+        },
+        {
+          "name": "pad_factor",
+          "label": "Pad factor",
+          "default": 1.2,
+          "kind": "number",
+          "hint": "Extra margin around the mask bounding box as a multiplier.",
+          "min": 1.0,
+          "max": 2.0,
+          "step": 0.01
+        },
+        {
+          "name": "grow_mask",
+          "label": "Grow mask",
+          "default": 0,
+          "kind": "integer",
+          "hint": "Grow or shrink the mask by this many pixels before cropping.",
+          "min": -32,
+          "max": 32,
+          "step": 1
+        },
+        {
+          "name": "background",
+          "label": "Background",
+          "default": "#ffffff",
+          "kind": "text",
+          "hint": "Background color behind the masked subject."
+        }
+      ]
+    },
+    {
+      "id": "40",
+      "title": "Hi3D conditioning",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": []
+    },
+    {
+      "id": "41",
+      "title": "Hi3D refinement at 512",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "resolution",
+          "label": "Resolution",
+          "default": "512",
+          "kind": "choice",
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "locked": true,
+          "choices": [
+            {
+              "label": "512",
+              "value": "512"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "42",
+      "title": "Hi3D sampling at 512",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "seed",
+          "label": "Seed",
+          "default": "42",
+          "kind": "large_integer",
+          "min": "0",
+          "max": "18446744073709551615"
+        },
+        {
+          "name": "steps",
+          "label": "Steps",
+          "default": 25,
+          "kind": "integer",
+          "min": 1,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "id": "43",
+      "title": "Hi3D surface decoding at 512",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": []
+    },
+    {
+      "id": "44",
+      "title": "Hi3D 512 checkpoint",
+      "phase": "Output",
+      "type": "output",
+      "fields": [
+        {
+          "name": "filename_prefix",
+          "label": "Filename prefix",
+          "default": "hi3d/refined_512",
+          "kind": "text",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade."
+        }
+      ]
+    },
+    {
+      "id": "45",
+      "title": "Hi3D refinement at 1024",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "resolution",
+          "label": "Resolution",
+          "default": "1024",
+          "kind": "choice",
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "locked": true,
+          "choices": [
+            {
+              "label": "1024",
+              "value": "1024"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "46",
+      "title": "Hi3D sampling at 1024",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": [
+        {
+          "name": "seed",
+          "label": "Seed",
+          "default": "42",
+          "kind": "large_integer",
+          "min": "0",
+          "max": "18446744073709551615"
+        },
+        {
+          "name": "steps",
+          "label": "Steps",
+          "default": 25,
+          "kind": "integer",
+          "min": 1,
+          "max": 1000
+        }
+      ]
+    },
+    {
+      "id": "47",
+      "title": "Hi3D surface decoding at 1024",
+      "phase": "Geometry",
+      "type": "geometry",
+      "fields": []
+    },
+    {
+      "id": "48",
+      "title": "Hi3D 1024 checkpoint",
+      "phase": "Output",
+      "type": "output",
+      "fields": [
+        {
+          "name": "filename_prefix",
+          "label": "Filename prefix",
+          "default": "hi3d/refined_1024",
+          "kind": "text",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade."
+        }
+      ]
+    },
+    {
+      "id": "337",
+      "title": "Dense surface UV layout",
+      "phase": "Mesh finishing",
+      "type": "mesh",
+      "fields": [
+        {
+          "name": "segmenter",
+          "label": "Segmenter",
+          "default": "pec",
+          "kind": "choice",
+          "hint": "pec: fast parallel-edge-collapse charting on GPU. adaptive: CPU, slower.",
+          "choices": [
+            {
+              "label": "pec",
+              "value": "pec"
+            },
+            {
+              "label": "adaptive",
+              "value": "adaptive"
+            }
+          ]
+        },
+        {
+          "name": "resolution",
+          "label": "Resolution",
+          "default": 1536,
+          "kind": "integer",
+          "hint": "Target atlas resolution for texel-density auto-scale (0 = fit-to-content).",
+          "min": 0,
+          "max": 8192,
+          "step": 256
+        },
+        {
+          "name": "padding",
+          "label": "Padding",
+          "default": 2,
+          "kind": "integer",
+          "hint": "Texel padding between charts.",
+          "min": 0,
+          "max": 16
+        },
+        {
+          "name": "weld_distance",
+          "label": "Weld distance",
+          "default": 0.0002,
+          "kind": "number",
+          "hint": "Coincident-vert merge radius as a fraction of mesh extent (0 = auto). Raise to ~0.001 if you get per-triangle charts (unwelded input).",
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.0001
+        }
+      ]
+    },
+    {
+      "id": "338",
+      "title": "Surface normals",
+      "phase": "Mesh finishing",
+      "type": "mesh",
+      "fields": [
+        {
+          "name": "crease_angle",
+          "label": "Crease angle",
+          "default": 180,
+          "kind": "number",
+          "hint": "Edges whose dihedral angle exceeds this value (degrees) stay hard (vertices are split). 180 = fully smooth; lower preserves sharp edges (e.g. ~30-60 for hard-surface).",
+          "min": 0.0,
+          "max": 180.0,
+          "step": 1.0
+        }
+      ]
+    },
+    {
+      "id": "354",
+      "title": "UltraTex diffusion weights",
+      "phase": "Texturing",
+      "type": "texture",
+      "fields": [
+        {
+          "name": "unet_name",
+          "label": "Unet Name",
+          "kind": "choice",
+          "default": "flux-2-klein-base-9b-Q4_0.gguf",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "flux-2-klein-base-9b-Q4_0.gguf",
+              "value": "flux-2-klein-base-9b-Q4_0.gguf"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "355",
+      "title": "UltraTex decoder weights",
+      "phase": "Texturing",
+      "type": "texture",
+      "fields": [
+        {
+          "name": "vae_name",
+          "label": "Vae name",
+          "default": "flux2-vae.safetensors",
+          "kind": "choice",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "flux2-vae.safetensors",
+              "value": "flux2-vae.safetensors"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "356",
+      "title": "UltraTex text encoder",
+      "phase": "Texturing",
+      "type": "texture",
+      "fields": [
+        {
+          "name": "clip_name",
+          "label": "Clip Name",
+          "kind": "choice",
+          "default": "Qwen3-8B-Q4_K_M.gguf",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "Qwen3-8B-Q4_K_M.gguf",
+              "value": "Qwen3-8B-Q4_K_M.gguf"
+            }
+          ]
+        },
+        {
+          "name": "type",
+          "label": "Encoder architecture",
+          "kind": "choice",
+          "default": "flux2",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "flux2",
+              "value": "flux2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "357",
+      "title": "Positive texture prompt",
+      "phase": "Texturing",
+      "type": "texture",
+      "fields": [
+        {
+          "name": "text",
+          "label": "Text",
+          "kind": "text",
+          "default": ""
+        }
+      ]
+    },
+    {
+      "id": "358",
+      "title": "UltraTex color views",
+      "phase": "Texturing",
+      "type": "texture",
+      "fields": [
+        {
+          "name": "lora_name",
+          "label": "LoRA checkpoint",
+          "kind": "choice",
+          "default": "ultratex_flux2.safetensors",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "ultratex_flux2.safetensors",
+              "value": "ultratex_flux2.safetensors"
+            }
+          ]
+        },
+        {
+          "name": "lora_strength",
+          "label": "LoRA strength",
+          "kind": "number",
+          "default": 1,
+          "min": 0.0,
+          "max": 2.0,
+          "step": 0.05
+        },
+        {
+          "name": "decoder_name",
+          "label": "Decoder Name",
+          "kind": "choice",
+          "default": "ultratex_flux2_decoder.pt",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "ultratex_flux2_decoder.pt",
+              "value": "ultratex_flux2_decoder.pt"
+            }
+          ]
+        },
+        {
+          "name": "task",
+          "label": "Task",
+          "kind": "choice",
+          "default": "albedo",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "albedo",
+              "value": "albedo"
+            }
+          ]
+        },
+        {
+          "name": "view_resolution",
+          "label": "View Resolution",
+          "kind": "integer",
+          "default": 1024,
+          "hint": "Must match the resolution chosen in Prepare.",
+          "enforce_step": true,
+          "min": 256,
+          "max": 4096,
+          "step": 16
+        },
+        {
+          "name": "view_count",
+          "label": "Number of views",
+          "kind": "choice",
+          "default": 12,
+          "hint": "Must match the view count chosen in Prepare.",
+          "choices": [
+            {
+              "label": "6",
+              "value": 6
+            },
+            {
+              "label": "10",
+              "value": 10
+            },
+            {
+              "label": "12",
+              "value": 12
+            }
+          ]
+        },
+        {
+          "name": "seed",
+          "label": "Seed",
+          "kind": "large_integer",
+          "default": "0",
+          "hint": "Controls random sampling in this stage. Keep it fixed when comparing another setting.",
+          "min": "0",
+          "max": "9223372036854775807"
+        },
+        {
+          "name": "steps",
+          "label": "Steps",
+          "kind": "integer",
+          "default": 4,
+          "hint": "Sets the number of sampling steps in this stage.",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "name": "guidance",
+          "label": "Guidance",
+          "kind": "number",
+          "default": 4,
+          "hint": "CFG scale: active only when a different negative CONDITIONING is connected. With no negative input, it does not change sampling.",
+          "min": 0.0,
+          "max": 20.0,
+          "step": 0.1
+        },
+        {
+          "name": "denoise",
+          "label": "Denoise",
+          "kind": "number",
+          "default": 1,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01
+        },
+        {
+          "name": "sparse_retention",
+          "label": "Sparse Retention",
+          "kind": "number",
+          "default": 0.2,
+          "hint": "Lower is lighter/faster; higher keeps more tokens in sparse attention.",
+          "min": 0.01,
+          "max": 1.0,
+          "step": 0.01
+        },
+        {
+          "name": "extra_angle_mode",
+          "label": "Extra Angle Mode",
+          "kind": "choice",
+          "default": "guided",
+          "hint": "For 10 or 12 views, use the first pass to guide the 45-degree pass. 10 views omits redundant rotated top/bottom.",
+          "choices": [
+            {
+              "label": "guided",
+              "value": "guided"
+            },
+            {
+              "label": "independent",
+              "value": "independent"
+            }
+          ]
+        },
+        {
+          "name": "extra_denoise",
+          "label": "Extra Denoise",
+          "kind": "number",
+          "default": 0.55,
+          "hint": "How freely the guided 45-degree pass can change already observed details.",
+          "min": 0.1,
+          "max": 1.0,
+          "step": 0.05
+        },
+        {
+          "name": "extra_steps",
+          "label": "Extra Steps",
+          "kind": "integer",
+          "default": 4,
+          "hint": "Separate iteration budget for the 45-degree pass.",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "name": "tiled_decode",
+          "label": "Tiled Decode",
+          "kind": "boolean",
+          "default": true,
+          "hint": "Tiled VAE for limited VRAM. Disable only if the VAE can decode without OOM."
+        }
+      ]
+    },
+    {
+      "id": "364",
+      "title": "UltraTex material views",
+      "phase": "Texturing",
+      "type": "texture",
+      "fields": [
+        {
+          "name": "lora_name",
+          "label": "LoRA checkpoint",
+          "kind": "choice",
+          "default": "ultratex_flux2_mr.safetensors",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "ultratex_flux2_mr.safetensors",
+              "value": "ultratex_flux2_mr.safetensors"
+            }
+          ]
+        },
+        {
+          "name": "lora_strength",
+          "label": "LoRA strength",
+          "kind": "number",
+          "default": 1,
+          "min": 0.0,
+          "max": 2.0,
+          "step": 0.05
+        },
+        {
+          "name": "decoder_name",
+          "label": "Decoder Name",
+          "kind": "choice",
+          "default": "ultratex_flux2_decoder.pt",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "ultratex_flux2_decoder.pt",
+              "value": "ultratex_flux2_decoder.pt"
+            }
+          ]
+        },
+        {
+          "name": "task",
+          "label": "Task",
+          "kind": "choice",
+          "default": "mr",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade.",
+          "choices": [
+            {
+              "label": "mr",
+              "value": "mr"
+            }
+          ]
+        },
+        {
+          "name": "view_resolution",
+          "label": "View Resolution",
+          "kind": "integer",
+          "default": 1024,
+          "hint": "Must match the resolution chosen in Prepare.",
+          "enforce_step": true,
+          "min": 256,
+          "max": 4096,
+          "step": 16
+        },
+        {
+          "name": "view_count",
+          "label": "Number of views",
+          "kind": "choice",
+          "default": 6,
+          "hint": "Must match the view count chosen in Prepare.",
+          "choices": [
+            {
+              "label": "6",
+              "value": 6
+            },
+            {
+              "label": "10",
+              "value": 10
+            },
+            {
+              "label": "12",
+              "value": 12
+            }
+          ]
+        },
+        {
+          "name": "seed",
+          "label": "Seed",
+          "kind": "large_integer",
+          "default": "0",
+          "hint": "Controls random sampling in this stage. Keep it fixed when comparing another setting.",
+          "min": "0",
+          "max": "9223372036854775807"
+        },
+        {
+          "name": "steps",
+          "label": "Steps",
+          "kind": "integer",
+          "default": 4,
+          "hint": "Sets the number of sampling steps in this stage.",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "name": "guidance",
+          "label": "Guidance",
+          "kind": "number",
+          "default": 4,
+          "hint": "CFG scale: active only when a different negative CONDITIONING is connected. With no negative input, it does not change sampling.",
+          "min": 0.0,
+          "max": 20.0,
+          "step": 0.1
+        },
+        {
+          "name": "denoise",
+          "label": "Denoise",
+          "kind": "number",
+          "default": 1,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.01
+        },
+        {
+          "name": "sparse_retention",
+          "label": "Sparse Retention",
+          "kind": "number",
+          "default": 0.2,
+          "hint": "Lower is lighter/faster; higher keeps more tokens in sparse attention.",
+          "min": 0.01,
+          "max": 1.0,
+          "step": 0.01
+        },
+        {
+          "name": "extra_angle_mode",
+          "label": "Extra Angle Mode",
+          "kind": "choice",
+          "default": "independent",
+          "hint": "For 10 or 12 views, use the first pass to guide the 45-degree pass. 10 views omits redundant rotated top/bottom.",
+          "choices": [
+            {
+              "label": "guided",
+              "value": "guided"
+            },
+            {
+              "label": "independent",
+              "value": "independent"
+            }
+          ]
+        },
+        {
+          "name": "extra_denoise",
+          "label": "Extra Denoise",
+          "kind": "number",
+          "default": 0.55,
+          "hint": "How freely the guided 45-degree pass can change already observed details.",
+          "min": 0.1,
+          "max": 1.0,
+          "step": 0.05
+        },
+        {
+          "name": "extra_steps",
+          "label": "Extra Steps",
+          "kind": "integer",
+          "default": 4,
+          "hint": "Separate iteration budget for the 45-degree pass.",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "name": "tiled_decode",
+          "label": "Tiled Decode",
+          "kind": "boolean",
+          "default": true,
+          "hint": "Tiled VAE for limited VRAM. Disable only if the VAE can decode without OOM."
+        }
+      ]
+    },
+    {
+      "id": "374",
+      "title": "UV atlas",
+      "phase": "Texturing",
+      "type": "texture",
+      "fields": [
+        {
+          "name": "atlas_size",
+          "label": "Atlas Size",
+          "kind": "choice",
+          "default": 2048,
+          "hint": "Uses the same size as the final texture atlas.",
+          "choices": [
+            {"label": "1024", "value": 1024},
+            {"label": "2048", "value": 2048},
+            {"label": "4096", "value": 4096},
+            {"label": "8192", "value": 8192}
+          ]
+        },
+        {
+          "name": "uv_mode",
+          "label": "UV mode",
+          "kind": "choice",
+          "default": "keep_existing",
+          "choices": [
+            {
+              "label": "comfy_gpu",
+              "value": "comfy_gpu"
+            },
+            {
+              "label": "xatlas",
+              "value": "xatlas"
+            },
+            {
+              "label": "keep_existing",
+              "value": "keep_existing"
+            }
+          ]
+        },
+        {
+          "name": "padding",
+          "label": "Padding",
+          "kind": "integer",
+          "default": 16,
+          "hint": "Adds a margin during this stage.",
+          "min": 0,
+          "max": 64,
+          "step": 1
+        }
+      ]
+    },
+    {
+      "id": "375",
+      "title": "Texture reference and cameras",
+      "phase": "Texturing",
+      "type": "texture",
+      "fields": [
+        {
+          "name": "alignment",
+          "label": "Alignment",
+          "kind": "choice",
+          "default": "front",
+          "choices": [
+            {
+              "label": "front",
+              "value": "front"
+            },
+            {
+              "label": "center",
+              "value": "center"
+            }
+          ]
+        },
+        {
+          "name": "mask_polarity",
+          "label": "Mask Polarity",
+          "kind": "choice",
+          "default": "foreground",
+          "hint": "BiRefNet foreground mask: foreground. Load Image MASK: background.",
+          "choices": [
+            {
+              "label": "background",
+              "value": "background"
+            },
+            {
+              "label": "foreground",
+              "value": "foreground"
+            }
+          ]
+        },
+        {
+          "name": "normal_mode",
+          "label": "Normal Mode",
+          "kind": "choice",
+          "default": "auto_smooth",
+          "choices": [
+            {
+              "label": "auto_smooth",
+              "value": "auto_smooth"
+            },
+            {
+              "label": "preserve",
+              "value": "preserve"
+            },
+            {
+              "label": "smooth",
+              "value": "smooth"
+            }
+          ]
+        },
+        {
+          "name": "normal_view_resolution",
+          "label": "Normal View Resolution",
+          "kind": "choice",
+          "default": 1024,
+          "hint": "Actual mesh normal/depth render size. Images are disk-cached; only a 512 preview goes to UI.",
+          "choices": [
+            {
+              "label": "1024",
+              "value": 1024
+            },
+            {
+              "label": "2048",
+              "value": 2048
+            },
+            {
+              "label": "4096",
+              "value": 4096
+            }
+          ]
+        },
+        {
+          "name": "camera_fit",
+          "label": "Camera Fit",
+          "kind": "choice",
+          "default": "native_mesh_fit",
+          "hint": "native_mesh_fit = ORIGINAL v0.4.2 auto_fit_94 cameras (safe shared fit); custom adjusts camera margins; NO image crop.",
+          "choices": [
+            {
+              "label": "native_mesh_fit",
+              "value": "native_mesh_fit"
+            },
+            {
+              "label": "original",
+              "value": "original"
+            },
+            {
+              "label": "custom",
+              "value": "custom"
+            }
+          ]
+        },
+        {
+          "name": "image_margin_percent",
+          "label": "Image Margin Percent",
+          "kind": "number",
+          "default": 0.0,
+          "hint": "Custom camera fit only: percent border EACH image side; not UV padding.",
+          "min": 0.0,
+          "max": 20.0,
+          "step": 0.25
+        },
+        {
+          "name": "image_padding_pixels",
+          "label": "Image Padding Pixels",
+          "kind": "integer",
+          "default": 0,
+          "hint": "Custom camera fit only: extra pixel safety border EACH image side; not UV padding.",
+          "min": 0,
+          "max": 256,
+          "step": 1
+        },
+        {
+          "name": "reference_zoom",
+          "label": "Reference zoom",
+          "kind": "number",
+          "default": 1.0,
+          "hint": "Optional aligned reference+mask zoom together (default 1.0 unchanged).",
+          "min": 0.5,
+          "max": 1.5,
+          "step": 0.05
+        }
+      ]
+    },
+    {
+      "id": "376",
+      "title": "Negative texture prompt",
+      "phase": "Texturing",
+      "type": "texture",
+      "fields": [
+        {
+          "name": "text",
+          "label": "Text",
+          "kind": "text",
+          "default": ""
+        }
+      ]
+    },
+    {
+      "id": "377",
+      "title": "Texture atlas bake",
+      "phase": "Texturing",
+      "type": "texture",
+      "fields": [
+        {
+          "name": "texture_size",
+          "label": "Texture Size",
+          "kind": "choice",
+          "default": 2048,
+          "linked_fields": [{"stage": "374", "name": "atlas_size"}],
+          "hint": "Final exported atlas size. Keeps UV atlas preparation at the same size. UTX2.5 target changes source views only. 8192 requires a sharp mode and takes more bake time and RAM.",
+          "choices": [
+            {
+              "label": "1024",
+              "value": 1024
+            },
+            {
+              "label": "2048",
+              "value": 2048
+            },
+            {
+              "label": "4096",
+              "value": 4096
+            },
+            {
+              "label": "8192",
+              "value": 8192
+            }
+          ]
+        },
+        {
+          "name": "completion",
+          "label": "Completion",
+          "kind": "choice",
+          "default": "surface_fill",
+          "hint": "surface_fill: texels no camera saw are completed along the mesh surface (seamless across UV seams, never copied from unrelated UV islands). off: leave unseen Base Color black to inspect raw camera coverage (unseen MR becomes a neutral rough dielectric).",
+          "choices": [
+            {
+              "label": "surface_fill",
+              "value": "surface_fill"
+            },
+            {
+              "label": "off",
+              "value": "off"
+            }
+          ]
+        },
+        {
+          "name": "upscale_mode",
+          "label": "Atlas upscaling",
+          "kind": "choice",
+          "default": "sharp_anchor_v2",
+          "hint": "fast_detail: detail-preserving cubic reconstruction and best-camera fine detail, baked directly at texture_size. off_direct: original v0.4.0 direct bake. detail_consistent: experimental UV-correct filter footprints, full mips and narrower mid-band view blending; can reduce ghosting but may expose mismatched source views. sharp_source: preserve source-scale edges/markings after enhancement; blend only coarse colour, with bounded correction and no mesh-scale low-pass. Disagreeing views can still show transitions. sharp_anchor: accepted rc3 front-view RGB; other views cover hidden/grazing areas. sharp_anchor_v2: same anchor with exact mip/cubic support checks at surface boundaries. sharp_coherent: experimental automatic spatial patch selection with bounded log-colour seam correction. Adds a CPU graph-cut guide pass; retained sharp_source is the rollback. Crop transforms from UTX 2.5 work with all modes. No AI required.",
+          "choices": [
+            {
+              "label": "fast_detail",
+              "value": "fast_detail"
+            },
+            {
+              "label": "off_direct",
+              "value": "off_direct"
+            },
+            {
+              "label": "detail_consistent",
+              "value": "detail_consistent"
+            },
+            {
+              "label": "sharp_source",
+              "value": "sharp_source"
+            },
+            {
+              "label": "sharp_coherent",
+              "value": "sharp_coherent"
+            },
+            {
+              "label": "sharp_anchor",
+              "value": "sharp_anchor"
+            },
+            {
+              "label": "sharp_anchor_v2",
+              "value": "sharp_anchor_v2"
+            }
+          ]
+        },
+        {
+          "name": "device",
+          "label": "Device",
+          "kind": "choice",
+          "default": "auto",
+          "choices": [
+            {
+              "label": "auto",
+              "value": "auto"
+            },
+            {
+              "label": "cpu",
+              "value": "cpu"
+            }
+          ],
+          "hint": "auto: attempt the configured ComfyUI CUDA device after model offload. No predicted-memory refusal or automatic CPU rerun; actual allocation errors propagate. cpu explicitly selects CPU execution."
+        }
+      ]
+    },
+    {
+      "id": "383",
+      "title": "Release geometry memory",
+      "phase": "Mesh finishing",
+      "type": "mesh",
+      "fields": [
+        {
+          "name": "enabled",
+          "label": "Enabled",
+          "default": true,
+          "kind": "boolean"
+        },
+        {
+          "name": "always_run",
+          "label": "Always run",
+          "default": true,
+          "kind": "boolean"
+        },
+        {
+          "name": "clean_vram",
+          "label": "Clean vram",
+          "default": true,
+          "kind": "boolean"
+        },
+        {
+          "name": "clean_ram",
+          "label": "Clean ram",
+          "default": true,
+          "kind": "boolean"
+        }
+      ]
+    },
+    {
+      "id": "384",
+      "title": "Material assembly",
+      "phase": "Texturing",
+      "type": "texture",
+      "fields": [
+        {
+          "name": "normal_convention",
+          "label": "Normal Convention",
+          "kind": "choice",
+          "default": "OpenGL",
+          "choices": [
+            {
+              "label": "OpenGL",
+              "value": "OpenGL"
+            },
+            {
+              "label": "DirectX",
+              "value": "DirectX"
+            }
+          ]
+        },
+        {
+          "name": "alpha_mode",
+          "label": "Alpha Mode",
+          "kind": "choice",
+          "default": "inherit",
+          "choices": [
+            {
+              "label": "inherit",
+              "value": "inherit"
+            },
+            {
+              "label": "OPAQUE",
+              "value": "OPAQUE"
+            },
+            {
+              "label": "MASK",
+              "value": "MASK"
+            },
+            {
+              "label": "BLEND",
+              "value": "BLEND"
+            }
+          ]
+        },
+        {
+          "name": "alpha_cutoff",
+          "label": "Alpha Cutoff",
+          "kind": "number",
+          "default": 0.5,
+          "min": 0.0,
+          "max": 1.0,
+          "step": 0.05
+        },
+        {
+          "name": "uv_convention",
+          "label": "UV convention",
+          "kind": "choice",
+          "default": "v_down",
+          "choices": [
+            {
+              "label": "v_down",
+              "value": "v_down"
+            },
+            {
+              "label": "v_up",
+              "value": "v_up"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "385",
+      "title": "Package textured surface",
+      "phase": "Output",
+      "type": "output",
+      "fields": []
+    },
+    {
+      "id": "386",
+      "title": "Model GLB",
+      "phase": "Output",
+      "type": "output",
+      "fields": [
+        {
+          "name": "filename_prefix",
+          "label": "Filename prefix",
+          "default": "3d/Studio_Hi3D01_1024_UltraTex_HD",
+          "kind": "text",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade."
+        },
+        {
+          "name": "viewport_state",
+          "label": "Viewport state",
+          "default": "",
+          "kind": "text",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade."
+        },
+        {
+          "name": "width",
+          "label": "Width",
+          "default": 1024,
+          "kind": "integer",
+          "hint": "Render width of the viewport in pixels.",
+          "min": 1,
+          "max": 4096,
+          "step": 1
+        },
+        {
+          "name": "height",
+          "label": "Height",
+          "default": 1024,
+          "kind": "integer",
+          "hint": "Render height of the viewport in pixels.",
+          "min": 1,
+          "max": 4096,
+          "step": 1
+        }
+      ]
+    },
+    {
+      "id": "387",
+      "title": "Texture memory and tiling",
+      "phase": "Texturing",
+      "type": "texture",
+      "fields": [
+        {
+          "name": "spill_directory",
+          "label": "Spill directory",
+          "default": "",
+          "kind": "text",
+          "locked": true,
+          "hint": "Pinned model, resource binding or cascade stage. Select the corresponding resolution profile to change the cascade."
+        },
+        {
+          "name": "ram_cache_mb",
+          "label": "RAM Cache Mb",
+          "kind": "integer",
+          "default": 256,
+          "min": 0,
+          "max": 2048,
+          "step": 64
+        },
+        {
+          "name": "disk_budget_gb",
+          "label": "Disk Budget Gb",
+          "kind": "number",
+          "default": 16.0,
+          "min": 1.0,
+          "max": 1024.0
+        },
+        {
+          "name": "system_headroom_mb",
+          "label": "System Headroom Mb",
+          "kind": "integer",
+          "default": 2048,
+          "hint": "RAM-cache trimming target, not a required extra 2 GiB allocation.",
+          "min": 256,
+          "max": 16384,
+          "step": 256
+        },
+        {
+          "name": "gpu_headroom_mb",
+          "label": "GPU Headroom Mb",
+          "kind": "integer",
+          "default": 768,
+          "min": 128,
+          "max": 8192,
+          "step": 128
+        },
+        {
+          "name": "token_chunk",
+          "label": "Token Chunk",
+          "kind": "integer",
+          "default": 4096,
+          "hint": "0 disables chunking. Smaller chunks can repeat GGUF dequantization; benchmark before tuning.",
+          "min": 0,
+          "max": 32768,
+          "step": 256
+        },
+        {
+          "name": "activation_factor",
+          "label": "Activation Factor",
+          "kind": "number",
+          "default": 12.0,
+          "hint": "Conservative initial activation estimate. Calibrate against measured GPU peaks.",
+          "min": 4.0,
+          "max": 64.0,
+          "step": 0.5
+        },
+        {
+          "name": "atlas_tile",
+          "label": "Atlas Tile",
+          "kind": "choice",
+          "default": 512,
+          "choices": [
+            {
+              "label": "256",
+              "value": 256
+            },
+            {
+              "label": "512",
+              "value": 512
+            },
+            {
+              "label": "1024",
+              "value": 1024
+            }
+          ]
+        },
+        {
+          "name": "decode_tile",
+          "label": "Decode Tile",
+          "kind": "choice",
+          "default": 64,
+          "choices": [
+            {
+              "label": "32",
+              "value": 32
+            },
+            {
+              "label": "64",
+              "value": 64
+            },
+            {
+              "label": "128",
+              "value": 128
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "388",
+      "title": "Release texture cache",
+      "phase": "Output",
+      "type": "output",
+      "fields": [
+        {
+          "name": "mode",
+          "label": "Mode",
+          "default": "delete_when_executed",
+          "kind": "choice",
+          "choices": [
+            {
+              "label": "scan_only",
+              "value": "scan_only"
+            },
+            {
+              "label": "delete_when_executed",
+              "value": "delete_when_executed"
+            }
+          ],
+          "hint": "Choose delete_when_executed to clean after upstream finishes. Delete Now button also works independently."
+        },
+        {
+          "name": "confirm_delete_on_run",
+          "label": "Confirm delete on run",
+          "default": true,
+          "kind": "boolean",
+          "hint": "Extra safety confirmation required for automatic workflow deletion."
+        }
+      ]
+    }
+  ],
+  "topology": {
+    "columns": [
+      [
+        "1",
+        "2",
+        "7",
+        "8",
+        "9",
+        "11",
+        "12",
+        "14",
+        "23",
+        "36",
+        "37",
+        "38",
+        "354",
+        "355",
+        "356",
+        "387"
+      ],
+      [
+        "3",
+        "10"
+      ],
+      [
+        "4",
+        "20",
+        "26",
+        "39"
+      ],
+      [
+        "5",
+        "21",
+        "27",
+        "40"
+      ],
+      [
+        "6",
+        "22"
+      ],
+      [
+        "13",
+        "15"
+      ],
+      [
+        "16"
+      ],
+      [
+        "17"
+      ],
+      [
+        "18",
+        "19"
+      ],
+      [
+        "24"
+      ],
+      [
+        "25"
+      ],
+      [
+        "28"
+      ],
+      [
+        "29"
+      ],
+      [
+        "30"
+      ],
+      [
+        "31"
+      ],
+      [
+        "32"
+      ],
+      [
+        "33",
+        "34"
+      ],
+      [
+        "35"
+      ],
+      [
+        "41"
+      ],
+      [
+        "42"
+      ],
+      [
+        "43"
+      ],
+      [
+        "44",
+        "45"
+      ],
+      [
+        "46"
+      ],
+      [
+        "47"
+      ],
+      [
+        "48",
+        "337"
+      ],
+      [
+        "338"
+      ],
+      [
+        "383"
+      ],
+      [
+        "357",
+        "374",
+        "376"
+      ],
+      [
+        "375"
+      ],
+      [
+        "358",
+        "364"
+      ],
+      [
+        "377"
+      ],
+      [
+        "384"
+      ],
+      [
+        "385"
+      ],
+      [
+        "388"
+      ],
+      [
+        "386"
+      ]
+    ],
+    "stages": {},
+    "links": [
+      [
+        "2",
+        "3",
+        "condition"
+      ],
+      [
+        "1",
+        "3",
+        "image"
+      ],
+      [
+        "3",
+        "4",
+        "image"
+      ],
+      [
+        "1",
+        "5",
+        "image"
+      ],
+      [
+        "4",
+        "5",
+        "image"
+      ],
+      [
+        "5",
+        "6",
+        "image"
+      ],
+      [
+        "7",
+        "10",
+        "condition"
+      ],
+      [
+        "9",
+        "10",
+        "model"
+      ],
+      [
+        "8",
+        "10",
+        "model"
+      ],
+      [
+        "12",
+        "13",
+        "model"
+      ],
+      [
+        "6",
+        "13",
+        "image"
+      ],
+      [
+        "14",
+        "15",
+        "condition"
+      ],
+      [
+        "6",
+        "15",
+        "image"
+      ],
+      [
+        "15",
+        "16",
+        "condition"
+      ],
+      [
+        "16",
+        "17",
+        "condition"
+      ],
+      [
+        "12",
+        "17",
+        "model"
+      ],
+      [
+        "6",
+        "17",
+        "image"
+      ],
+      [
+        "7",
+        "18",
+        "condition"
+      ],
+      [
+        "17",
+        "18",
+        "condition"
+      ],
+      [
+        "13",
+        "18",
+        "condition"
+      ],
+      [
+        "7",
+        "19",
+        "condition"
+      ],
+      [
+        "17",
+        "19",
+        "condition"
+      ],
+      [
+        "13",
+        "19",
+        "condition"
+      ],
+      [
+        "10",
+        "20",
+        "condition"
+      ],
+      [
+        "20",
+        "21",
+        "model"
+      ],
+      [
+        "21",
+        "22",
+        "model"
+      ],
+      [
+        "22",
+        "24",
+        "model"
+      ],
+      [
+        "18",
+        "24",
+        "condition"
+      ],
+      [
+        "19",
+        "24",
+        "condition"
+      ],
+      [
+        "23",
+        "24",
+        "latent"
+      ],
+      [
+        "24",
+        "25",
+        "latent"
+      ],
+      [
+        "11",
+        "25",
+        "model"
+      ],
+      [
+        "10",
+        "26",
+        "condition"
+      ],
+      [
+        "26",
+        "27",
+        "model"
+      ],
+      [
+        "18",
+        "28",
+        "condition"
+      ],
+      [
+        "19",
+        "28",
+        "condition"
+      ],
+      [
+        "25",
+        "28",
+        "condition"
+      ],
+      [
+        "27",
+        "29",
+        "model"
+      ],
+      [
+        "28",
+        "29",
+        "condition"
+      ],
+      [
+        "28",
+        "29",
+        "condition"
+      ],
+      [
+        "28",
+        "29",
+        "latent"
+      ],
+      [
+        "28",
+        "30",
+        "condition"
+      ],
+      [
+        "28",
+        "30",
+        "condition"
+      ],
+      [
+        "29",
+        "30",
+        "latent"
+      ],
+      [
+        "11",
+        "30",
+        "model"
+      ],
+      [
+        "27",
+        "31",
+        "model"
+      ],
+      [
+        "30",
+        "31",
+        "condition"
+      ],
+      [
+        "30",
+        "31",
+        "condition"
+      ],
+      [
+        "30",
+        "31",
+        "latent"
+      ],
+      [
+        "31",
+        "32",
+        "latent"
+      ],
+      [
+        "11",
+        "32",
+        "model"
+      ],
+      [
+        "32",
+        "33",
+        "mesh"
+      ],
+      [
+        "32",
+        "34",
+        "mesh"
+      ],
+      [
+        "34",
+        "35",
+        "mesh"
+      ],
+      [
+        "1",
+        "39",
+        "image"
+      ],
+      [
+        "3",
+        "39",
+        "image"
+      ],
+      [
+        "37",
+        "40",
+        "model"
+      ],
+      [
+        "38",
+        "40",
+        "model"
+      ],
+      [
+        "39",
+        "40",
+        "image"
+      ],
+      [
+        "40",
+        "41",
+        "condition"
+      ],
+      [
+        "40",
+        "41",
+        "condition"
+      ],
+      [
+        "35",
+        "41",
+        "mesh"
+      ],
+      [
+        "36",
+        "42",
+        "model"
+      ],
+      [
+        "41",
+        "42",
+        "condition"
+      ],
+      [
+        "41",
+        "42",
+        "condition"
+      ],
+      [
+        "41",
+        "42",
+        "latent"
+      ],
+      [
+        "42",
+        "43",
+        "latent"
+      ],
+      [
+        "36",
+        "43",
+        "model"
+      ],
+      [
+        "43",
+        "44",
+        "mesh"
+      ],
+      [
+        "40",
+        "45",
+        "condition"
+      ],
+      [
+        "40",
+        "45",
+        "condition"
+      ],
+      [
+        "43",
+        "45",
+        "mesh"
+      ],
+      [
+        "36",
+        "46",
+        "model"
+      ],
+      [
+        "45",
+        "46",
+        "condition"
+      ],
+      [
+        "45",
+        "46",
+        "condition"
+      ],
+      [
+        "45",
+        "46",
+        "latent"
+      ],
+      [
+        "46",
+        "47",
+        "latent"
+      ],
+      [
+        "36",
+        "47",
+        "model"
+      ],
+      [
+        "47",
+        "48",
+        "mesh"
+      ],
+      [
+        "47",
+        "337",
+        "mesh"
+      ],
+      [
+        "337",
+        "338",
+        "mesh"
+      ],
+      [
+        "383",
+        "357",
+        "condition"
+      ],
+      [
+        "375",
+        "358",
+        "condition"
+      ],
+      [
+        "354",
+        "358",
+        "condition"
+      ],
+      [
+        "355",
+        "358",
+        "model"
+      ],
+      [
+        "357",
+        "358",
+        "condition"
+      ],
+      [
+        "376",
+        "358",
+        "condition"
+      ],
+      [
+        "375",
+        "364",
+        "condition"
+      ],
+      [
+        "354",
+        "364",
+        "condition"
+      ],
+      [
+        "355",
+        "364",
+        "model"
+      ],
+      [
+        "357",
+        "364",
+        "condition"
+      ],
+      [
+        "376",
+        "364",
+        "condition"
+      ],
+      [
+        "383",
+        "374",
+        "condition"
+      ],
+      [
+        "374",
+        "375",
+        "condition"
+      ],
+      [
+        "1",
+        "375",
+        "image"
+      ],
+      [
+        "3",
+        "375",
+        "image"
+      ],
+      [
+        "387",
+        "375",
+        "condition"
+      ],
+      [
+        "383",
+        "376",
+        "condition"
+      ],
+      [
+        "358",
+        "377",
+        "condition"
+      ],
+      [
+        "358",
+        "377",
+        "condition"
+      ],
+      [
+        "364",
+        "377",
+        "condition"
+      ],
+      [
+        "364",
+        "377",
+        "condition"
+      ],
+      [
+        "338",
+        "383",
+        "mesh"
+      ],
+      [
+        "356",
+        "383",
+        "condition"
+      ],
+      [
+        "374",
+        "384",
+        "condition"
+      ],
+      [
+        "377",
+        "384",
+        "texture"
+      ],
+      [
+        "377",
+        "384",
+        "texture"
+      ],
+      [
+        "377",
+        "384",
+        "texture"
+      ],
+      [
+        "384",
+        "385",
+        "condition"
+      ],
+      [
+        "388",
+        "386",
+        "condition"
+      ],
+      [
+        "385",
+        "388",
+        "condition"
+      ]
+    ]
+  }
+}

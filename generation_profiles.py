@@ -24,6 +24,18 @@ PIXAL_MULTIVIEW_SAMPLING_FIELDS = {
 }
 MAX_CUSTOM_PROFILES = 100
 COMFY_INPUT_FILES = tuple('workflow-input' + extension for extension in ('.png', '.jpg', '.webp'))
+HI3D_COMFY_PROFILES = {
+    f'hi3d_comfy_{resolution}': dict(
+        name=f'High Detail · Hi3D {resolution}', label=f'Hi3D {resolution} · UltraTex 2K',
+        description=('Hi3D workflow with editable graph settings. Defaults: TRELLIS.2 INT8 12/20/12, two surface remeshes, '
+                     f'Hi3D INT8 {"512 → 1024" if resolution == 1024 else "512 → 1024 → 1536"}, '
+                     'UVs and UltraTex 2K. Keeps the high-detail surface without triangle reduction. '
+                     'Edit seeds, sampling and materials in the graph; save a personal recipe.'
+                     + (' Experimental: higher memory use; review the result.' if resolution == 1536 else '')),
+        resolution=resolution, target_faces=0, texture_size=2048, seed=None, texture_method='ultratex',
+        fixed_recipe=False, experimental=resolution == 1536,
+    ) for resolution in (1024, 1536)
+}
 COMFY_PROFILES = {
     'game_asset_comfy': dict(name='Game Asset · ComfyUI', label='PixelArtistry Character 05',
         description='Pixal3D 1536, a 12,000 triangle target, and UltraTex 2K with baked normals.',
@@ -31,6 +43,7 @@ COMFY_PROFILES = {
     'high_detail_comfy': dict(name='High Detail · ComfyUI', label='High Quality GGUF',
         description='TRELLIS.2 1024 cascade with two geometry passes, QuadDC and MeshLib, and TRELLIS.2 textures at 4K.',
         resolution=1024, target_faces=2_000_000, texture_size=4096, seed=12345, texture_method='trellis'),
+    **HI3D_COMFY_PROFILES,
 }
 STANDALONE_PROFILES = {
     'game_asset_native': dict(name='Game Asset', label='Character workflow',
@@ -41,6 +54,35 @@ STANDALONE_PROFILES = {
         resolution=1024, target_faces=2_000_000, texture_size=4096, seed=12345, texture_method='trellis'),
 }
 WORKFLOW_PROFILES = {**COMFY_PROFILES, **STANDALONE_PROFILES}
+
+
+def hi3d_workflow_settings(profile_id, overrides=None, *, saved=None):
+    from hi3d_workflow_options import settings
+    return settings(profile_id, overrides, saved=saved)
+
+
+def hi3d_workflow_summary(profile_id, options=None):
+    from hi3d_workflow_options import summary
+    return {**summary(profile_id, hi3d_workflow_settings(profile_id, saved=options)), 'fixed_recipe': False}
+
+
+def hi3d_workflow_descriptor(profile_id):
+    from copy import deepcopy
+    from hi3d_workflow_options import schema
+
+    recipe = HI3D_COMFY_PROFILES[profile_id]
+    graph = deepcopy(schema(profile_id))
+    return dict(label=recipe['label'], resolution=recipe['resolution'], texture_size=2048,
+                target_faces=0, advanced=graph['stages'], topology=graph['topology'],
+                custom_profiles=True, fixed_recipe=False,
+                preserve_full_geometry=True, experimental=recipe['experimental'],
+                recipe_note='Edit the graph settings and save a personal recipe. No triangle reduction.')
+
+
+# Internal compatibility for callers introduced with the first fixed presets.
+fixed_workflow_options = hi3d_workflow_settings
+fixed_workflow_summary = hi3d_workflow_summary
+fixed_workflow_descriptor = hi3d_workflow_descriptor
 
 
 def profile_options(overrides, steps):
@@ -97,6 +139,14 @@ def builtin_profiles():
                         texture_method=recipe['texture_method'], multiview_texture_refinement=False)
         profiles.append(dict(id=key, name=recipe['name'], builtin=True, settings=settings,
                              description=recipe['description'], workflow=workflow_descriptor(key)))
+    for key, recipe in HI3D_COMFY_PROFILES.items():
+        options = hi3d_workflow_settings(key)
+        profiles.append(dict(id=key, name=recipe['name'], builtin=True,
+                             experimental=recipe['experimental'], description=recipe['description'],
+                             settings=dict(preset=key, advanced={},
+                                           multiview_texture_refinement=False, workflow_options=options,
+                                           **hi3d_workflow_summary(key, options)),
+                             workflow=hi3d_workflow_descriptor(key)))
     # A character recipe shares the existing High Detail worker. Object seeds
     # remain per generation, and the original High Detail/startup recipes stay intact.
     options = workflow_settings('high_detail_native', {
@@ -105,7 +155,7 @@ def builtin_profiles():
     })
     for stage in options.values():
         stage.pop('seed', None)
-    profiles.append(dict(id=CHARACTERS_PROFILE, name='High Detail · Characters', builtin=True,
+    profiles.append(dict(id=CHARACTERS_PROFILE, name='High Detail · Characters', builtin=True, retired=True,
                          settings=dict(preset='high_detail_native', resolution=1024, triangles=2_000_000,
                                        texture_size=4096, remove_bg=True, advanced={}, texture_method='ultratex',
                                        multiview_texture_refinement=False, workflow_options=options),
@@ -149,6 +199,11 @@ def validate_recipe(data):
     if not isinstance(s, dict):
         raise ValueError('Incomplete or unknown profile settings.')
     preset = s.get('preset')
+    if isinstance(preset, str) and preset in HI3D_COMFY_PROFILES:
+        if set(s) != {'preset', 'workflow_options'} or not isinstance(s['workflow_options'], dict):
+            raise ValueError('Choose only the settings from the Hi3D workflow graph.')
+        return dict(name=name.strip(), settings=dict(preset=preset,
+                    workflow_options=hi3d_workflow_settings(preset, s['workflow_options'])))
     if isinstance(preset, str) and preset in STANDALONE_PROFILES:
         if not {'preset', 'workflow_options'} <= set(s) <= {'preset', 'workflow_options', 'multiview_only'} or not isinstance(s['workflow_options'], dict):
             raise ValueError('Choose only the settings from the workflow graph.')

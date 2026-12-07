@@ -1,6 +1,6 @@
-import {optionHelp} from './advanced-controls.js?v=workflow-visuals';
-import {createWorkflowGraph} from './workflow-graph.js?v=hd-character-inputs-1';
-import {createWorkflowVisuals, referenceVisuals} from './workflow-visuals.js';
+import {optionHelp} from './advanced-controls.js?v=hi3d-atlas-sync-1';
+import {createWorkflowGraph} from './workflow-graph.js?v=hi3d-editable-1';
+import {createWorkflowVisuals, referenceVisuals} from './workflow-visuals.js?v=hi3d-previews-1';
 
 const byId = id => document.getElementById(id);
 

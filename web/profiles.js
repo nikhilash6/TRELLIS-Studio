@@ -1,10 +1,11 @@
 // Recipes are persisted by the local server, independently from object history.
 import {detailRefinements} from './hd-master-finishing.js?v=detail-refinement-native';
 import {createProfileHistory} from './profile-history.js';
-import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=workflow-visuals';
-import {createStandardWorkflowGraph} from './standard-workflow-graph.js?v=workflow-visuals';
+import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=hi3d-atlas-sync-1';
+import {createStandardWorkflowGraph} from './standard-workflow-graph.js?v=hi3d-atlas-sync-1';
 import {highDetailMultiviewProfile, gameAssetMultiviewProfile, nativeMultiviewProfile, requiresMultiview} from './multiview-inputs.js?v=native-pixal-multiview';
 import {textureMethodChoices,textureMethodHelp,textureMethodOf,textureMethodRestriction} from './texture-methods.js?v=figure-master-ultratex';
+import {isHi3dWorkflow, hi3dBudget, applyHi3dProfileMessages} from './hi3d-workflow.js?v=hi3d-previews-1';
 
 const $=id=>document.getElementById(id);
 const steps={game_d:20,high_detail:20,humanoid_experimental:20,dense_master:20,fast:8,balanced:12,detail:20};
@@ -70,7 +71,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     removeStandardGraph();
     workflowFields?.closeGraph();
     workflowFields=createWorkflowFields(workflowBox,profile.workflow.advanced,values,
-      {workspace:$('workspace'),profileName:profile.name});
+      {workspace:$('workspace'),profileName:profile.name,topology:profile.workflow.topology});
   }
   const retexture=$('retextureAfterRefinement');
   const retextureField=$('detailTexturingField');
@@ -106,6 +107,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     const workflow=selected?.workflow;
     if(!recipe&&workflow){
       const values=workflowValues||workflowFields?.read();
+      if(isHi3dWorkflow(selected.settings.preset))return hi3dBudget(workflow,values);
       if(selected.settings.preset==='high_detail_native'&&values)return {
         resolution:parseInt(values['17'].pipeline_type,10)||workflow.resolution,
         texture_size:values['25'].texture_method==='ultratex' ? values['25'].ultratex_size :
@@ -194,18 +196,21 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     $('resetAdvanced').textContent=workflow?'Reset workflow settings':'Reset profile settings';
     $('seed').disabled=!!workflow&&!multi;
     $('seed').required=multi;
+    $('seed').closest('label').hidden=isHi3dWorkflow(selected?.settings.preset);
     if(!workflow)return;
     $('monoTrianglesField').hidden=true;
     const values=workflowFields?.read();
     const method=values?.['25']?.texture_method || selected.settings.texture_method;
     const texture=method==='ultratex'?'UltraTex':'TRELLIS.2 PBR';
     const status=$('generationProfileStatus');
-    const experimentalNotice=workflow.experimental&&workflow.qualified===false
+    const experimentalNotice=workflow.experimental&&(isHi3dWorkflow(selected.settings.preset)||workflow.qualified===false);
+    const extraNotice=workflow.experimental&&workflow.qualified===false
       ? 'Not qualified locally. '+(workflow.experimental_warning||'Review geometry and materials before keeping the result.') : '';
-    const message=[workflow.available===true ? selected.description : workflow.reason,experimentalNotice].filter(Boolean).join(' ');
+    const message=[workflow.available===true ? selected.description : workflow.reason,extraNotice].filter(Boolean).join(' ');
     status.classList.toggle('generation-method-notice',workflow.available!==true);
     if(status.textContent!==message)status.textContent=message;
     status.hidden=false;
+    applyHi3dProfileMessages(selected,[$('profilePurpose'),$('profileHint')],status);
     $('denseMasterRepairField').hidden=true;
     $('advancedMasterField').hidden=true;
     $('finishingSourceHelp').hidden=true;
@@ -214,7 +219,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     $('triangles').disabled=true;
     $('profileId').value=selected.id;
     const dirty=Object.entries(values||{}).some(([stage,fields])=>
-      Object.entries(fields).some(([name,value])=>name!=='seed'&&value!==savedWorkflowValues?.[stage]?.[name]));
+      Object.entries(fields).some(([name,value])=>(name!=='seed'||isHi3dWorkflow(selected.settings.preset))&&value!==savedWorkflowValues?.[stage]?.[name]));
     $('profileState').textContent=dirty?'MODIFIED':experimentalNotice?'EXPERIMENTAL':'';
     $('profileState').hidden=!dirty&&!experimentalNotice;
     $('profileState').classList.toggle('dirty',dirty);
@@ -414,7 +419,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
   function apply(id){
     const profile=profiles.find(p=>p.id===id);if(!profile)return;
     const sameWorkflow=profile.workflow&&selected?.workflow&&profile.settings.preset===selected.settings.preset;
-    const currentValues=sameWorkflow?workflowFields?.read():null;
+    const currentValues=sameWorkflow&&!isHi3dWorkflow(profile.settings.preset)?workflowFields?.read():null;
     selected=profile;
     $('profileChoice').querySelector('[data-variant]')?.remove();
     const s=selected.settings;
@@ -650,6 +655,8 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     budget,
     workflowStages: (id, settings) => profiles.find(profile => profile.id ===
       (settings?.view_mode === 'multi' && id === 'game_asset_native' ? nativeMultiviewProfile(id) : id))?.workflow?.advanced,
+    workflowTopology: (id, settings) => profiles.find(profile => profile.id ===
+      (settings?.view_mode === 'multi' && id === 'game_asset_native' ? nativeMultiviewProfile(id) : id))?.workflow?.topology,
     get workflow(){return selected?.workflow;},
     get usesPixalGeometry(){
       if(!selected?.workflow)return usePixal();
@@ -659,6 +666,11 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     },
     appendWorkflow(form){
       if(!workflowFields?.validate())return false;
+      if(isHi3dWorkflow(selected?.settings.preset)){
+        for(const field of ['seed','triangles','resolution','texture_size','advanced_settings','reference_edits',
+          'master_finishing','repair_surface','hd_reconstruction','reproject_face','retexture_after_refinement',
+          'multiview_texture_refinement','keep_finishing_source'])form.delete(field);
+      }
       form.set('workflow_options',JSON.stringify(workflowFields.read()));
       workflowFields.closeGraph();
       return true;

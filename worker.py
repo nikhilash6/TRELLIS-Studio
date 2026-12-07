@@ -627,21 +627,40 @@ def native_document_bounds(path):
 
 
 def generate_standalone_workflow():
-    from generation_profiles import COMFY_INPUT_FILES, STANDALONE_PROFILES
+    from generation_profiles import (COMFY_INPUT_FILES, STANDALONE_PROFILES, HI3D_COMFY_PROFILES,
+                                     hi3d_workflow_settings, hi3d_workflow_summary)
     from native_workflow_options import settings as workflow_settings, summary as workflow_summary
     import numpy as np
 
     profile_id = settings['workflow_id']
-    if profile_id not in STANDALONE_PROFILES:
+    hi3d = profile_id in HI3D_COMFY_PROFILES
+    if profile_id not in STANDALONE_PROFILES and not hi3d:
         raise ValueError('Choose an available standalone generation profile.')
-    if profile_id == 'game_asset_native':
+    if hi3d:
+        from comfy_profiles import run_profile as run_comfy_profile
+
+        def run_profile(image, output, job, recipe, progress=None, **extra):
+            if extra:
+                raise ValueError('This Hi3D workflow cannot use native recovery or multiple references.')
+            return run_comfy_profile(profile_id, image, output, job, progress=progress,
+                                     workflow_options=hi3d_workflow_settings(profile_id, recipe))
+    elif profile_id == 'game_asset_native':
         from native_game_profile import run_profile
     else:
         from native_high_detail import run_profile
 
     mode = settings.get('view_mode', 'single')
-    recipe = workflow_settings(profile_id, settings['workflow_options'], view_mode=mode)
-    summary = workflow_summary(profile_id, recipe, view_mode=mode)
+    if hi3d:
+        # Empty dictionaries from the original fixed-profile jobs hydrate to
+        # the same baseline. The saved graph, not historical summary metadata,
+        # is authoritative for edited and replayed jobs.
+        recipe = hi3d_workflow_settings(profile_id, saved=settings.get('workflow_options'))
+        summary = hi3d_workflow_summary(profile_id, recipe)
+        if mode != 'single':
+            raise ValueError('This Hi3D workflow uses one reference image.')
+    else:
+        recipe = workflow_settings(profile_id, settings['workflow_options'], view_mode=mode)
+        summary = workflow_summary(profile_id, recipe, view_mode=mode)
     filename = settings.get('workflow_input')
     if filename not in COMFY_INPUT_FILES:
         raise ValueError('The original workflow image is missing.')
@@ -711,8 +730,9 @@ def generate_standalone_workflow():
                   texture_size=summary['texture_size'], texture_method=summary['texture_method'],
                   seconds=round(time.time() - started, 1))
     status('done', 'Model ready', 100, result=result)
-    from native_recovery import clear_completed
-    clear_completed(JOB)
+    if not hi3d:
+        from native_recovery import clear_completed
+        clear_completed(JOB)
 
 
 def main():

@@ -27,7 +27,7 @@ with isolated_workspace('humanoid_profiles') as workspace:
     from PIL import Image
     import app
     from api_contract import Generation, MultiViewGeneration
-    from generation_profiles import PIXAL_MULTIVIEW_PROFILE, ProfileStore, builtin_profiles
+    from generation_profiles import CHARACTERS_PROFILE, PIXAL_MULTIVIEW_PROFILE, ProfileStore, builtin_profiles
     from generation_options import DENSE_MASTER, DEFAULT_GENERATION, DEFAULT_PROFILE, options_for_job
     from pixal3d_worker import sampling_options
     from server_runtime import PrivateStudio
@@ -78,7 +78,7 @@ with isolated_workspace('humanoid_profiles') as workspace:
 
     with patch.object(app,'status',return_value={'ready':True}), \
          patch.object(app,'generation_capabilities',return_value=([512,1024],[1024,2048])), \
-         patch.object(app,'pixal3d_runtime_status',return_value={'ready':True,'face_projection':{'ready':False}}), \
+         patch.object(app,'pixal3d_runtime_status',return_value={'ready':True,'message':'','face_projection':{'ready':False}}), \
          patch.object(app,'launch_worker') as launch, connection() as client:
         # No lifespan worker: each route writes only to the isolated queue.
         with patch.object(app, 'workflow_capability', return_value={'available': False, 'reason': 'Optional runtime missing.'}):
@@ -87,7 +87,7 @@ with isolated_workspace('humanoid_profiles') as workspace:
         assert profiles['startup_profile']=='high_detail'
         assert {'high_detail', 'figure_master', 'game_asset_native', 'high_detail_native', PIXAL_MULTIVIEW_PROFILE} <= {
             p['id'] for p in profiles['profiles'] if not p.get('retired')}
-        assert {p['id'] for p in profiles['profiles'] if p.get('retired')} == {'game_d', 'dense_master', 'detail_study'}
+        assert {p['id'] for p in profiles['profiles'] if p.get('retired')} == {'game_d', 'dense_master', 'detail_study', CHARACTERS_PROFILE}
         high = next(p for p in profiles['profiles'] if p['id'] == 'high_detail')
         assert high['keep_finishing_source'] is True
         assert high['settings']['triangles'] == 300_000 and high['settings']['texture_size'] == 2048

@@ -58,6 +58,15 @@ jobs:
           python -m pip install --no-deps opencv-python-headless==4.12.0.88
           python -m pip install --no-deps pydantic==2.14.1 pydantic_core==2.50.1 annotated-types==0.8.0 typing-inspection==0.4.4 typing_extensions==4.16.0
           python -B tests/native_high_detail.py
+          python -B tests/native_process.py
+          python -B tests/hi3d_comfy.py
+          python -B tests/hi3d_workflow_options.py
+          python -B tests/hi3d_handoff.py
+          python -B tests/hi3d_conditioning.py
+          python -B tests/hi3d_phases.py
+          python -B tests/hi3d_stage_previews.py
+          python -B tests/cpu_raster.py
+          python -B tests/workflow_previews.py
           python -B tests/native_generation_capture.py
           python -B tests/generation_support.py
           TRELLIS_MULTIVIEW_UNIT_ONLY=1 python -B tests/game_asset_multiview.py
@@ -89,6 +98,8 @@ jobs:
           python -B tests/sculpt_api.py
           python -B tests/generation_support_api.py
           python -B tests/native_reference_mask.py
+          python -B tests/hi3d_comfy_profiles.py
+          python -B tests/hi3d_preview_catalogue.py
           python -B tests/component_manager.py
 
       - name: Set up Node.js
@@ -103,6 +114,7 @@ jobs:
       - name: Check JavaScript syntax and viewer behavior
         run: |
           npm run check
+          node --test tests/workflow_hi3d.mjs
           node --check web/components.js
           node --check web/workflow-graph.js
           node --check web/standard-workflow-graph.js
@@ -128,3 +140,9 @@ jobs:
         run: |
           ./tests/component_install_state.ps1
           ./tests/windows_uninstall.ps1
+      - name: Set up Python for the filesystem regression
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.11'
+      - name: Test private Hi3D cache paths without models
+        run: python -S -B tests/hi3d_comfy.py CachePaths

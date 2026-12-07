@@ -66,9 +66,10 @@ const endpoints = {
 };
 
 export function workflowTopology(stages, recipe = stages.some(stage => stage.id === '316' && stage.multiview_only) ? gameMulti : stages.some(stage => stage.id === '316') ? game : detail) {
-  const nodes = new Map(Object.entries({...endpoints, ...recipe.stages}).map(([id, node]) => [id, {id, ...node}]));
-  for (const stage of stages) nodes.set(stage.id, stage);
   const placed = new Set(recipe.columns.flat());
+  const nodes = new Map(Object.entries({...Object.fromEntries(Object.entries(endpoints).filter(([id]) => placed.has(id))),
+    ...recipe.stages}).map(([id, node]) => [id, {id, ...node}]));
+  for (const stage of stages) nodes.set(stage.id, stage);
   const columns = recipe.columns.map(column => column.filter(id => nodes.has(id)));
   const remainder = [...nodes.keys()].filter(id => !placed.has(id));
   if (remainder.length) columns.push(remainder);

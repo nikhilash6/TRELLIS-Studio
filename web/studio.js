@@ -1,10 +1,10 @@
 import {faceSource, refinedFaceLabel} from './face-lineage.js';
-import {createStudioWorkbench} from './studio-workbench.js?v=sculpt-selective-1';
+import {createStudioWorkbench} from './studio-workbench.js?v=hi3d-atlas-sync-1';
 import {createViewerLighting,createViewerStage} from './viewer-lighting.js?v=visual-refresh-2';
 import {createMaterialPreview} from './material-preview.js?v=studio-timing';
 import {createHologramViewer} from './hologram-viewer.js?v=visual-refresh-2';
 import {createGenerationWait} from './generation-wait.js?v=studio-visual-refinement';
-import {createGenerationMonitor} from './workflow-run.js?v=hd-character-inputs-1';
+import {createGenerationMonitor} from './workflow-run.js?v=hi3d-atlas-sync-1';
 import {createStudioTools} from './studio-tools.js?v=hd-character-inputs-1';
 import {createAssetDetails,assetTypeName} from './asset-details.js?v=detail-study';
 import {createPrintCopy} from './print-copy.js?v=3.4.0';
@@ -21,8 +21,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { createAdvancedControls } from './advanced-controls.js?v=workflow-visuals';
-import { createProfileControls } from './profiles.js?v=guided-create';
+import { createAdvancedControls } from './advanced-controls.js?v=hi3d-atlas-sync-1';
+import { createProfileControls } from './profiles.js?v=hi3d-atlas-sync-1';
 import {createCreateGuide} from './create-guide.js?v=local-goal-polish';
 import { textureMethodAvailability, textureMethodChoices } from './texture-methods.js?v=figure-master-ultratex';
 import {createCardMenu,updateCardStatus,icon} from './card-menu.js?v=texture-variant';
@@ -144,6 +144,7 @@ createGuide=createCreateGuide({
 
 const generationMonitor = createGenerationMonitor($('workspace'), {
   getStages: (id, settings) => profileControls.workflowStages(id, settings), fields: advancedControls.fields,
+  getTopology: (id, settings) => profileControls.workflowTopology(id, settings),
   openModel: () => { setView(false); $('view3d').focus({preventScroll: true}); },
 });
 async function viewJobGraph(id, closeQueue) {
@@ -691,7 +692,14 @@ $('form').onsubmit=async event=>{
     revealNewCreation();
     setView(false);
     await refresh();
-  }catch(error){errorAt('notice',error);}
+  }catch(error){
+    errorAt('notice',error);
+    const notice=$('notice');
+    notice.setAttribute('role','alert');
+    notice.tabIndex=-1;
+    notice.focus({preventScroll:true});
+    notice.scrollIntoView({block:'nearest'});
+  }
   finally{submittingGeneration=false;updateButtons();}
 };
 $('cancel').onclick=async()=>{if(!activeId)return;try{await api(`/api/jobs/${activeId}/cancel`,{method:'POST'});await refresh();}catch(e){errorAt('notice',e);}};

@@ -1,20 +1,22 @@
-import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=hd-character-inputs-1';
-import {standardWorkflowDefinition} from './standard-workflow-graph.js?v=workflow-visuals';
-import {createWorkflowVisuals, generationVisualStages, generationVisuals} from './workflow-visuals.js?v=hd-reference-decoded';
+import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=hi3d-editable-1';
+import {standardWorkflowDefinition} from './standard-workflow-graph.js?v=hi3d-atlas-sync-1';
+import {createWorkflowVisuals, generationVisualStages, generationVisuals} from './workflow-visuals.js?v=hi3d-previews-1';
 import {timingSnapshot} from './workflow-timings.js';
 import {icon} from './card-menu.js';
 import {generationSupportDownload} from './diagnostics.js?v=hd-generation-support';
+import {hi3dWorkflows, isHi3dWorkflow, hi3dRunningNode} from './hi3d-workflow.js?v=hi3d-previews-1';
 
-const nativeProfiles = ['game_asset_native', 'high_detail_native'];
+const nativeProfiles = ['game_asset_native', 'high_detail_native', ...hi3dWorkflows];
 // Retired recipes remain valid for saved jobs and API requests, including the
 // historical API default. Their graphs use the same standard worker stages.
 const standardProfiles = ['game_d', 'high_detail', 'figure_master', 'humanoid_experimental',
   'dense_master', 'fast', 'balanced', 'detail', 'character_pixal'];
+const workflowId = settings => settings?.workflow_id || (isHi3dWorkflow(settings?.preset) ? settings.preset : undefined);
 
 export function hasGenerationGraph(job) {
   const settings = job?.settings;
   return Boolean(settings && !settings.source_kind && !job.operation &&
-    (settings.workflow_id ? nativeProfiles.includes(settings.workflow_id) : standardProfiles.includes(settings.preset)));
+    (workflowId(settings) ? nativeProfiles.includes(workflowId(settings)) : standardProfiles.includes(settings.preset)));
 }
 
 // Match reports emitted by the workers. Several operators share a percentage;
@@ -84,6 +86,7 @@ const highDetailPixalStages = [
 ];
 
 function reportNode(settings, {stage = '', progress}) {
+  if (isHi3dWorkflow(workflowId(settings))) return hi3dRunningNode(stage);
   if (/^(Finalizing model|Writing the Studio GLB)/.test(stage)) return 'export';
   if (settings.workflow_id === 'game_asset_native') {
     if (settings.view_mode === 'multi') {
@@ -163,21 +166,29 @@ function pixalSamplingValues(job) {
   ];
 }
 
-export function createRunGraph(workspace, job, nativeStages, fields, openModel) {
+export function savedWorkflowRows(stage, settings) {
+  return (stage.fields || []).map(field => {
+    const saved = settings.workflow_options?.[stage.id]?.[field.name];
+    // Historical Hi3D jobs used an exact fixed recipe and stored {}. Its
+    // schema defaults are that same recipe; newer saved overrides take priority.
+    const value = saved ?? (isHi3dWorkflow(workflowId(settings)) ? field.default : undefined);
+    const choice = field.choices?.find(item => Object.is(item.value, value));
+    return [field.label, choice?.label ?? value];
+  });
+}
+
+export function createRunGraph(workspace, job, nativeStages, fields, openModel, nativeTopology) {
   const settings = job.settings;
   const name = [job.metadata?.display_name || settings.name,
     settings.profile?.name || settings.profile_snapshot?.name ||
       ({high_detail: 'High Detail (Props)', figure_master: 'Figure Master', high_detail_native: 'High Detail', game_asset_native: 'Game Asset'})[settings.preset]
   ].filter(Boolean).join(' · ');
   let groups, topology, rows;
-  if (settings.workflow_id) {
+  if (workflowId(settings)) {
     if (!nativeStages?.length) return null;
     groups = groupWorkflowStages(nativeStages);
-    rows = stage => stage.fields.map(field => {
-      const value = settings.workflow_options?.[stage.id]?.[field.name];
-      const choice = field.choices?.find(item => Object.is(item.value, value));
-      return [field.label, choice?.label ?? value];
-    });
+    topology = nativeTopology;
+    rows = stage => savedWorkflowRows(stage, settings);
   } else {
     const standard = standardWorkflowDefinition(settings.preset, fields);
     const pixal = settings.engine === 'pixal3d' && standard.topology.stages.pixal3d;
@@ -217,7 +228,7 @@ export function createRunGraph(workspace, job, nativeStages, fields, openModel) 
   };
 }
 
-export function createGenerationMonitor(workspace, {getStages, fields, openModel}) {
+export function createGenerationMonitor(workspace, {getStages, getTopology = () => undefined, fields, openModel}) {
   const button = document.createElement('button');
   button.type = 'button';
   button.id = 'generationGraph';
@@ -234,7 +245,7 @@ export function createGenerationMonitor(workspace, {getStages, fields, openModel
     graph = null;
   }
   function available(job) {
-    return hasGenerationGraph(job) && (!job.settings.workflow_id || Boolean(getStages(job.settings.workflow_id, job.settings)?.length));
+    return hasGenerationGraph(job) && (!workflowId(job.settings) || Boolean(getStages(workflowId(job.settings), job.settings)?.length));
   }
   function update(job) {
     if (current?.id !== job?.id || !available(job)) close();
@@ -247,7 +258,8 @@ export function createGenerationMonitor(workspace, {getStages, fields, openModel
   }
   function open(trigger = button) {
     if (!available(current)) return;
-    graph = createRunGraph(workspace, current, getStages(current.settings.workflow_id, current.settings), fields, openModel);
+    graph = createRunGraph(workspace, current, getStages(workflowId(current.settings), current.settings), fields, openModel,
+      getTopology(workflowId(current.settings), current.settings));
     graph.setRun(current, runningNode(current), runTimings(current));
     graph.open(trigger);
   }

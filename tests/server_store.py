@@ -38,9 +38,12 @@ def check_finishing_reservations():
     profiles = next(node for node in profiles.body if isinstance(node, ast.Assign)
                     and any(isinstance(target, ast.Name) and target.id == 'STANDALONE_PROFILES'
                             for target in node.targets))
+    hi3d = next(node for node in ast.parse((root / 'generation_profiles.py').read_text(encoding='utf-8')).body
+                if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name)
+                    and target.id == 'HI3D_COMFY_PROFILES' for target in node.targets))
     mib = 1024**2
     scope = {'MIB': mib, 'RIG_REFINEMENT_WORKER': 'rig_refinement_worker.py'}
-    exec(compile(ast.Module(body=[profiles, estimator], type_ignores=[]), 'server_runtime.py', 'exec'), scope)
+    exec(compile(ast.Module(body=[profiles, hi3d, estimator], type_ignores=[]), 'server_runtime.py', 'exec'), scope)
     reserve = scope['reserve_bytes']
     with TemporaryDirectory(prefix='trellis-finishing-reservation-') as directory:
         folder = Path(directory)
