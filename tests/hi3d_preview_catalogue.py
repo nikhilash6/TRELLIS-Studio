@@ -33,9 +33,10 @@ def fixture(folder, workflow='hi3d_comfy_1536'):
         (folder / name).write_bytes(png())
     for preview in HI3D_PREVIEWS:
         (folder / preview['file']).write_bytes(png())
-    for phase in ('geometry', 'uv', 'materials'):
+    for phase in ('geometry', 'uv', 'prompts', 'materials'):
         (folder / f'hi3d-{phase}.log').write_text('Synthetic phase log.', encoding='utf-8')
         write(folder / f'hi3d-{phase}-phase-receipt.json', {'fixture': True})
+        write(folder / f'hi3d-{phase}-resources.json', {'peak_job_commit_bytes': 12345})
     (folder / 'hi3d-geometry.glb').write_bytes(b'Private checkpoint fixture, not a renderable GLB.')
     write(folder / 'hi3d-geometry-receipt.json', {'fixture': True})
     (folder / 'hi3d-handoff').mkdir()
@@ -123,9 +124,10 @@ class PreviewCatalogue(unittest.TestCase):
                     self.assertEqual((folder / 'hi3d-handoff' / 'donor.bin').exists(), keep)
                     self.assertFalse((folder / 'model.glb').exists())
                     self.assertFalse((folder / 'temporary-cache').exists())
-                    for phase in ('geometry', 'uv', 'materials'):
+                    for phase in ('geometry', 'uv', 'prompts', 'materials'):
                         self.assertTrue((folder / f'hi3d-{phase}.log').is_file())
                         self.assertTrue((folder / f'hi3d-{phase}-phase-receipt.json').is_file())
+                        self.assertEqual(read(folder / f'hi3d-{phase}-resources.json')['peak_job_commit_bytes'], 12345)
             finally:
                 sys.modules.pop(private.module_name, None)
         with isolated_workspace('hi3d-preview-trim') as root, patch('gpu_runtime.select_gpu'), \
