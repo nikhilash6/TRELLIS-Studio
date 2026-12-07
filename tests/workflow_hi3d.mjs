@@ -34,7 +34,7 @@ test('both editable graphs contain exactly the real API operators and data trans
 test('worker stage messages and recorded timings select actual graph nodes without percentage guesses', async () => {
   const worker = await readFile(new URL('../hi3d_comfy.py', import.meta.url), 'utf8');
   const reports = [...worker.matchAll(/^\s*'(\d+)': \(\d+, '([^']+)'\),$/gm)].map(([,id,label]) => [id,label]);
-  assert.ok(reports.length >= 12);
+  assert.ok(reports.length >= 17);
   for (const schema of definitions) {
     const settings = {workflow_id: schema.profile, profile: {id:'user_copy'}, workflow_options:{}};
     assert.equal(hasGenerationGraph({settings}), true);
@@ -46,6 +46,11 @@ test('worker stage messages and recorded timings select actual graph nodes witho
       assert.equal(runningNode({settings,state:'running',stage,progress:17}), node, stage);
     }
     assert.equal(runningNode({settings,state:'running',stage:'Checking the pinned Hi3D and UltraTex models',progress:47}),null);
+    for (const [stage,node] of [['Starting the Hi3D geometry runtime','1'],
+      ['Starting the surface UV runtime','337'],['Starting the UltraTex runtime','354']]) {
+      assert.equal(runningNode({settings,state:'running',stage,progress:60}),node);
+      assert.equal(runningNode({settings,state:'running',stage:stage+' · preparing',progress:60}),node);
+    }
     assert.equal(runningNode({settings,state:'running',stage:'Writing the Studio GLB',progress:99}),'386');
     for (const state of ['queued','done','error','cancelled']) {
       assert.equal(hasGenerationGraph({settings,state}),true);
@@ -57,6 +62,13 @@ test('worker stage messages and recorded timings select actual graph nodes witho
       {stage:'Baking the UltraTex atlas',start_s:10,duration_s:5},
     ]}});
     assert.deepEqual(measured.entries.map(entry=>[entry.node,entry.duration]),[['46',10],['377',5]]);
+    const materialHistory=runTimings({settings,state:'error',stage_timings:{version:1,elapsed_s:21,entries:[
+      {stage:'Starting the UltraTex runtime',start_s:0,duration_s:1},
+      ...reports.filter(([node])=>['354','355','356','357','375'].includes(node))
+        .map(([,stage],index)=>({stage,start_s:1+4*index,duration_s:4})),
+    ]}});
+    assert.deepEqual(materialHistory.entries.map(entry=>entry.node),['354','354','355','356','357','375']);
+    assert.ok(materialHistory.entries.every(entry=>entry.node!=='337'));
   }
 });
 
@@ -73,12 +85,57 @@ test('historical fixed jobs display recipe defaults while saved edits take prior
 
 test('Hi3D previews attach to real source/output nodes without inventing generated images', () => {
   const settings={workflow_id:'hi3d_comfy_1024'};
-  assert.deepEqual(generationVisualStages(settings),['1','386']);
+  assert.deepEqual(generationVisualStages(settings),['1','5','39','33','44','48','337','374','375','358','364','377','386']);
   const visuals=generationVisuals({id:'job',settings,state:'done'});
   assert.equal(visuals.reference,undefined);assert.equal(visuals.export,undefined);
   assert.equal(visuals['1'].groups[0].images[0].url,'/api/jobs/job/files/input.png');
   assert.equal(visuals['386'].openModel,true);
   assert.equal(visuals['47'],undefined);
+});
+
+test('real Hi3D intermediate manifests keep geometry, UV, generated views and atlas distinct after failure', () => {
+  const previews=[
+    ['5','workflow-hi3d-reference-coarse.png','Model input','Coarse geometry input'],
+    ['39','workflow-hi3d-reference-hi3d.png','Model input','Hi3D refinement input'],
+    ['33','workflow-hi3d-coarse.png','Geometry','Coarse geometry · clay'],
+    ['44','workflow-hi3d-512.png','Geometry','Hi3D 512 · clay'],
+    ['48','workflow-hi3d-1024.png','Geometry','Hi3D 1024 · clay'],
+    ['52','workflow-hi3d-1536.png','Geometry','Hi3D 1536 · clay'],
+    ['337','workflow-hi3d-uv.png','UV checker','Unwrapped surface · UV checker'],
+    ['374','workflow-hi3d-uv-prepared.png','UV checker','Prepared texture surface · UV checker'],
+    ['375','workflow-ultratex-reference-conditioning.png','Reference preparation','Aligned conditioning · actual input'],
+    ['358','workflow-ultratex-albedo-front.png','Base color','Front'],
+    ['364','workflow-ultratex-mr-front.png','Metallic & roughness','Front'],
+    ['377','workflow-base-color.png','Baked atlas','Baked base color atlas'],
+  ].map(([stage,file,group,label])=>({stage,file,group,label}));
+  for (const schema of definitions) {
+    const visuals=generationVisuals({id:'failed-dense',state:'error',progress:60,
+      settings:{workflow_id:schema.profile},workflow_previews:previews});
+    for (const preview of previews) {
+      if(preview.stage==='52'&&schema.profile.endsWith('1024')) {
+        assert.equal(visuals['52'],undefined);continue;
+      }
+      assert.ok(schema.stages.some(stage=>stage.id===preview.stage));
+      assert.deepEqual(visuals[preview.stage].groups,[{label:preview.group,images:[{
+        label:preview.label,url:'/api/jobs/failed-dense/files/'+preview.file}]}]);
+      assert.equal(visuals[preview.stage].openModel,undefined);
+    }
+    assert.equal(visuals['386'],undefined);
+  }
+});
+
+test('historical, partial and legacy-preset Hi3D previews never borrow another stage or final thumbnail', () => {
+  const settings={preset:'hi3d_comfy_1536'};
+  const job={id:'legacy',state:'error',settings,workflow_previews:[
+    {stage:'48',file:'workflow-hi3d-1024.png',label:'Hi3D 1024 · clay',group:'Geometry'},
+    {stage:'unknown',file:'workflow-hi3d-1536.png'},
+    {stage:'52',file:'../workflow-hi3d-1536.png'},
+    {stage:'337',file:'https://invalid.test/workflow-hi3d-uv.png'},
+  ],collection_preview:{textured_url:'/api/v1/models/legacy/collection-preview/textured.webp'}};
+  const visuals=generationVisuals(job);
+  assert.deepEqual(Object.keys(visuals),['1','48']);
+  assert.equal(visuals['48'].groups[0].images[0].label,'Hi3D 1024 · clay');
+  assert.deepEqual(Object.keys(generationVisuals({...job,workflow_previews:[]})),['1']);
 });
 
 test('Hi3D descriptions stay empty and hidden, including copies, but genuine unavailable reasons remain visible', () => {

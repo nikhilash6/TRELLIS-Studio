@@ -61,6 +61,11 @@ jobs:
           python -B tests/native_process.py
           python -B tests/hi3d_comfy.py
           python -B tests/hi3d_workflow_options.py
+          python -B tests/hi3d_handoff.py
+          python -B tests/hi3d_phases.py
+          python -B tests/hi3d_stage_previews.py
+          python -B tests/cpu_raster.py
+          python -B tests/workflow_previews.py
           python -B tests/native_generation_capture.py
           python -B tests/generation_support.py
           TRELLIS_MULTIVIEW_UNIT_ONLY=1 python -B tests/game_asset_multiview.py
@@ -93,6 +98,7 @@ jobs:
           python -B tests/generation_support_api.py
           python -B tests/native_reference_mask.py
           python -B tests/hi3d_comfy_profiles.py
+          python -B tests/hi3d_preview_catalogue.py
           python -B tests/component_manager.py
 
       - name: Set up Node.js

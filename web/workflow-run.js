@@ -1,10 +1,10 @@
 import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=hi3d-editable-1';
-import {standardWorkflowDefinition} from './standard-workflow-graph.js?v=workflow-visuals';
-import {createWorkflowVisuals, generationVisualStages, generationVisuals} from './workflow-visuals.js?v=hi3d-editable-1';
+import {standardWorkflowDefinition} from './standard-workflow-graph.js?v=hi3d-previews-1';
+import {createWorkflowVisuals, generationVisualStages, generationVisuals} from './workflow-visuals.js?v=hi3d-previews-1';
 import {timingSnapshot} from './workflow-timings.js';
 import {icon} from './card-menu.js';
 import {generationSupportDownload} from './diagnostics.js?v=hd-generation-support';
-import {hi3dWorkflows, isHi3dWorkflow, hi3dRunningNode} from './hi3d-workflow.js?v=hi3d-editable-1';
+import {hi3dWorkflows, isHi3dWorkflow, hi3dRunningNode} from './hi3d-workflow.js?v=hi3d-previews-1';
 
 const nativeProfiles = ['game_asset_native', 'high_detail_native', ...hi3dWorkflows];
 // Retired recipes remain valid for saved jobs and API requests, including the

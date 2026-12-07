@@ -1,6 +1,6 @@
 # Hi3D ComfyUI high detail component
 
-This optional component runs the pinned ComfyUI implementation of TRELLIS.2, Hi3D and UltraTex in a separate Python process. It keeps the complete refined surface for UV preparation and texturing. It does not use the older native Hi3D port, reduce the result to a low-poly target, or silently fall back to another generator.
+This optional component runs the pinned ComfyUI implementation of TRELLIS.2, Hi3D and UltraTex in three sequential Python processes: geometry, UV preparation, then materials. Each owned process tree must exit completely before the next starts. It keeps the complete refined surface for UV preparation and texturing. It does not use the older native Hi3D port, reduce the result to a low-poly target, or silently fall back to another generator.
 
 The two recipes are `hi3d_comfy_1024` and `hi3d_comfy_1536`. They use the actual ComfyUI nodes; the higher resolution has a larger memory and processing cost. Availability of a recipe is not a GPU qualification, a guarantee of anatomical fidelity, or evidence that every resolution has completed a full textured generation on the local machine. Source images with small faces, hidden fingers or ambiguous shapes still require review.
 
@@ -8,7 +8,9 @@ The two recipes are `hi3d_comfy_1024` and `hi3d_comfy_1536`. They use the actual
 
 Both profiles provide editable advanced settings and their full operator graph. Seeds, sampling steps, guidance, reference cropping, remeshing, UV layout, texture prompts, views, atlas baking and texture memory settings are validated and sent to the actual nodes. Model/resource paths and the profile's cascade stages remain pinned. Personal copies retain their named settings, and retrying an older job hydrates missing settings from its original defaults. Reset restores the upstream defaults without changing graph connections.
 
-The monitor follows the actual operator IDs and saved values, including historical jobs that stored an empty options dictionary. Complete geometry is checkpointed before UV/material execution and retained with diagnostic logs if a later stage fails, subject to the account's storage quota. This is a geometry checkpoint, not an automatic texture-resume feature.
+The monitor follows the actual operator IDs and saved values, including historical jobs that stored an empty options dictionary. Available previews come from the actual reference crops, decoded surfaces, UV layout, aligned reference, generated texture views and base-color atlas. They appear only after their nodes produce an image; a failed run keeps the previews it actually reached. Preview creation is optional and cannot fail the generation.
+
+Complete geometry is checkpointed before UV/material execution and retained with diagnostic logs if a later stage fails, subject to the account's storage quota. Cross-process transport uses validated, hashed NumPy tensor files without pickle, mesh conversion or normalization. Positions, indices, normals, UVs and reference image/mask tensors retain their values and dtypes across each handoff. Copy-on-write reads protect the checkpoint from later edits. Handoff files are removed after success and retained after failure, subject to quota cleanup. This is a checkpoint, not an automatic texture-resume feature.
 
 Windows workers keep up to 24 GiB committed memory, four CPU cores and below-normal priority. The free-RAM stop threshold is 4 GiB on a 32 GiB PC; a stop records the exact available and reserved bytes. The UV packer uses the pinned Numba CPU backend when installed; small packing fixtures validate compatibility, not full HD hardware capacity.
 
@@ -57,7 +59,7 @@ An administrator provides `config/comfy-hi3d-runtime.json`. Paths are resolved r
 
 This illustrates the path fields, not a ready configuration: **populate `weights` with every manifest model record**, using paths relative to `config`, and retain each record's exact `bytes` and `sha256`. Existing canonical runtime locations may be referenced directly instead of moving a working installation. Keep this configuration outside version control; do not put account information or credentials in it. A correct configuration points only to an installed, verified runtime and weights, never to private QA artifacts.
 
-The backend checks the configured executable, ComfyUI source revisions, model files and recipe before execution. Each generation uses separate temporary input, output, cache and scratch directories, logs the executable graph and publishes its own validated GLB. Cancellation terminates the owned process tree. Windows resource limits apply to that tree: four cores, below-normal priority and a memory ceiling up to 24 GiB, bounded further by installed RAM. A free-RAM guard can stop a run. These controls do not establish that a small GPU or a busy computer will complete every recipe.
+The backend checks the configured executable, ComfyUI source revisions, model files and recipe before execution. Each phase uses separate temporary input, output, cache and scratch directories and records its executable graph, log, process ID, completion and sampled resource usage. Only the successful material phase publishes a validated final GLB. Cancellation terminates the owned process tree. Windows resource limits apply to that tree: four cores, below-normal priority and a memory ceiling up to 24 GiB, bounded further by installed RAM. A free-RAM guard can stop a run. These controls do not establish that a small GPU or a busy computer will complete every recipe.
 
 ## Terms and attribution
 

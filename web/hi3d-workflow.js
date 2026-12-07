@@ -2,6 +2,9 @@ export const hi3dWorkflows = ['hi3d_comfy_1024', 'hi3d_comfy_1536'];
 export const isHi3dWorkflow = id => hi3dWorkflows.includes(id);
 
 const stages = [
+  ['Starting the Hi3D geometry runtime', '1'],
+  ['Starting the surface UV runtime', '337'],
+  ['Starting the UltraTex runtime', '354'],
   ['Isolating the reference with BiRefNet', '3'],
   ['Sampling the TRELLIS.2 structure', '24'],
   ['Sampling the TRELLIS.2 shape at 512', '29'],
@@ -11,6 +14,11 @@ const stages = [
   ['Refining the surface with Hi3D 1024', '46'],
   ['Refining the surface with Hi3D 1536', '50'],
   ['Unwrapping the complete Hi3D surface', '337'],
+  ['Loading UltraTex diffusion weights', '354'],
+  ['Loading the UltraTex decoder', '355'],
+  ['Loading the UltraTex text encoder', '356'],
+  ['Encoding the UltraTex reference prompts', '357'],
+  ['Preparing the UltraTex reference and cameras', '375'],
   ['Generating UltraTex color views', '358'],
   ['Generating UltraTex material views', '364'],
   ['Baking the UltraTex atlas', '377'],

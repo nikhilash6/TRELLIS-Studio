@@ -456,8 +456,11 @@ class ServerRuntime:
             if read(folder / 'settings.json', {}).get('workflow_id') in HI3D_COMFY_PROFILES:
                 preserved.update({'hi3d-comfy.log', 'hi3d-comfy-prompt.json', 'hi3d-comfy-history.json',
                                   'hi3d-comfy-receipt.json', 'hi3d-memory-stop.json'})
+                preserved.update(f'hi3d-{phase}{suffix}'
+                                 for phase in ('geometry', 'uv', 'materials')
+                                 for suffix in ('.log', '-prompt.json', '-history.json', '-receipt.json', '-phase-receipt.json'))
                 if preserve_recovery:
-                    preserved.update({'hi3d-geometry.glb', 'hi3d-geometry-receipt.json'})
+                    preserved.update({'hi3d-geometry.glb', 'hi3d-geometry-receipt.json', 'hi3d-handoff'})
             if preserve_recovery:
                 from native_recovery import DIRECTORY, availability, compact
                 if (await asyncio.to_thread(availability, folder, read(folder / 'settings.json', {})))['available']:

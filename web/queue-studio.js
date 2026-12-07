@@ -1,6 +1,6 @@
 import {button, dialog, el, field, input, select, action} from './workbench-ui.js?v=3.4.0';
 import {faceSource, refinedFaceLabel} from './face-lineage.js';
-import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=hi3d-editable-1';
+import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=hi3d-previews-1';
 import {nativeMultiviewProfile, requiresMultiview} from './multiview-inputs.js?v=native-pixal-multiview';
 import {textureMethodAvailability,textureMethodChoices,textureMethodHelp,textureMethodOf,textureMethodRestriction} from './texture-methods.js?v=figure-master-ultratex';
 

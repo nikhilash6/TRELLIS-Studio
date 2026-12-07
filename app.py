@@ -39,7 +39,7 @@ from reference_preparation import (BackgroundRemovalError, PREPARED_VIEWS, parse
 from rig_refinement_api import KIND as RIG_REFINEMENT
 from wtivo_runtime import wtivo_capability
 from hi3d_runtime import hi3d_status
-from workflow_previews import FILES as WORKFLOW_PREVIEW_FILES, available_previews
+from workflow_previews import FILES as WORKFLOW_PREVIEW_FILES, available_previews, hi3d_available_previews
 
 ROOT = Path(__file__).resolve().parent
 PIXAL_CHARACTER_PROFILE = dict(id='character_pixal', name='Character · Pixal3D',
@@ -217,7 +217,9 @@ def job_record(folder):
         data['geometry_stages'] = read_stages(folder)
         data['generation_support'] = dict(available=support_available(folder),
                                           url=f'/api/jobs/{folder.name}/support')
-        if settings.get('engine') == 'pixal3d':
+        if settings.get('workflow_id') in HI3D_COMFY_PROFILES:
+            data['workflow_previews'] = hi3d_available_previews(folder, settings['workflow_id'])
+        elif settings.get('engine') == 'pixal3d':
             data['workflow_previews'] = [preview for preview in available_previews(folder)
                                          if preview['stage'] in ('pixal3d', 'texture')]
         elif settings.get('workflow_id') == 'high_detail_native':

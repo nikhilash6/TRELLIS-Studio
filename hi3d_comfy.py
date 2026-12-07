@@ -41,6 +41,11 @@ STAGES = {
     '46': (47, 'Refining the surface with Hi3D 1024'),
     '50': (54, 'Refining the surface with Hi3D 1536'),
     '337': (60, 'Unwrapping the complete Hi3D surface'),
+    '354': (65, 'Loading UltraTex diffusion weights'),
+    '355': (66, 'Loading the UltraTex decoder'),
+    '356': (67, 'Loading the UltraTex text encoder'),
+    '357': (68, 'Encoding the UltraTex reference prompts'),
+    '375': (69, 'Preparing the UltraTex reference and cameras'),
     '358': (70, 'Generating UltraTex color views'),
     '364': (84, 'Generating UltraTex material views'),
     '377': (94, 'Baking the UltraTex atlas'),
@@ -204,9 +209,9 @@ def _checkpoint_geometry(profile_id, work, job):
         pending.unlink(missing_ok=True)
 
 
-def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
-                config_path=None, cancelled=None, validate_only=False, workflow_options=None):
-    """Publish a textured copy only after the actual graph has completed."""
+def _run_phase(profile_id, image_path, output_path, job_dir, progress=None, *, phase,
+               config_path=None, cancelled=None, validate_only=False, workflow_options=None):
+    """Run and completely drain one actual-runtime phase before returning."""
     import psutil
     from native_process import owned_process
     from comfy_profiles import _validate_glb, _read_progress
@@ -223,7 +228,9 @@ def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
     cancelled = cancelled or (lambda: False)
     if cancelled():
         raise InterruptedError('Hi3D generation cancelled.')
-    progress('Checking the pinned Hi3D and UltraTex models', 2)
+    initial = {'geometry': 3, 'uv': 58, 'materials': 64}[phase]
+    if phase == 'geometry':
+        progress('Checking the pinned Hi3D and UltraTex models', 2)
     verify_models(runtime, cancelled)
     job.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix='hi3d-comfy-', dir=job, ignore_cleanup_errors=True) as temporary:
@@ -232,55 +239,88 @@ def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
             (work / name).mkdir()
         reference = work / 'input' / ('reference' + source.suffix.lower())
         shutil.copyfile(source, reference)
-        task = {'runtime': runtime, 'profile_id': profile_id,
-                'prompt': prepare_prompt(profile_id, reference.name, workflow_options), 'validate_only': validate_only}
+        from hi3d_phases import build_phase
+        full_prompt = prepare_prompt(profile_id, reference.name, workflow_options)
+        task = {'runtime': runtime, 'profile_id': profile_id, 'phase': phase, 'job_dir': str(job),
+                'prompt': build_phase(full_prompt, phase, job, PROFILES[profile_id]),
+                'validate_only': validate_only}
         task_path = work / 'task.json'
         task_path.write_text(json.dumps(task), encoding='utf-8')
         # Retain exact executable parameters and source hash beside this job.
-        (job / 'hi3d-comfy-prompt.json').write_text(json.dumps(task['prompt'], indent=2), encoding='utf-8')
-        progress('Starting the pinned Hi3D runtime', 3)
+        (job / 'hi3d-comfy-prompt.json').write_text(json.dumps(full_prompt, indent=2), encoding='utf-8')
+        (job / f'hi3d-{phase}-prompt.json').write_text(json.dumps(task['prompt'], indent=2), encoding='utf-8')
+        progress({'geometry': 'Starting the Hi3D geometry runtime', 'uv': 'Starting the surface UV runtime',
+                  'materials': 'Starting the UltraTex runtime'}[phase], initial)
         command = [runtime['python'], '-I', '-B', '-u', '-X', 'utf8', str(Path(__file__).resolve()),
                    '--child', str(task_path)]
-        offset, percent = 0, 3
-        with (job / 'hi3d-comfy.log').open('wb') as log:
+        offset, percent = 0, initial
+        min_available, peak_rss = None, 0
+        with (job / f'hi3d-{phase}.log').open('wb') as log:
             options = dict(cwd=runtime['comfy'], env=_environment(work), stdout=log, stderr=subprocess.STDOUT)
             if os.name == 'nt':
                 options.update(memory_limit_bytes=min(24 * 1024**3, int(psutil.virtual_memory().total * .75)),
                                cores=4, below_normal=True)
             with owned_process(command, **options) as owned:
                 process = owned.process
-                while process.poll() is None:
+                try:
+                    while process.poll() is None:
+                        _checkpoint_geometry(profile_id, work, job)
+                        if cancelled():
+                            raise InterruptedError('Hi3D generation cancelled.')
+                        elapsed = monotonic() - started
+                        if elapsed > 7200 or elapsed > 180 and not (work / 'ready').is_file():
+                            raise TimeoutError('The Hi3D runtime timed out. See the generation log.')
+                        memory = psutil.virtual_memory()
+                        min_available = memory.available if min_available is None else min(min_available, memory.available)
+                        try:
+                            root_process = psutil.Process(process.pid)
+                            processes = [root_process, *root_process.children(recursive=True)]
+                        except psutil.NoSuchProcess:
+                            processes = []
+                        tree_rss = 0
+                        for child in processes:
+                            try:
+                                tree_rss += child.memory_info().rss
+                            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                                pass
+                        peak_rss = max(peak_rss, tree_rss)
+                        floor = MIN_FREE_RAM_GIB * 1024**3
+                        if memory.available < floor:
+                            record = dict(phase=phase, available_bytes=memory.available, threshold_bytes=floor,
+                                          total_bytes=memory.total, elapsed_seconds=round(elapsed, 3))
+                            (job / 'hi3d-memory-stop.json').write_text(json.dumps(record, indent=2), encoding='utf-8')
+                            raise RuntimeError(f'Hi3D stopped with {memory.available / 1024**3:.2f} GiB RAM available '
+                                               f'(reserved minimum: {floor / 1024**3:.2f} GiB). See the memory diagnostic.')
+                        offset, percent = _read_progress(work / 'progress.jsonl', offset, progress, percent)
+                        sleep(.5)
+                    process.wait(timeout=10)
                     _checkpoint_geometry(profile_id, work, job)
-                    if cancelled():
-                        raise InterruptedError('Hi3D generation cancelled.')
-                    elapsed = monotonic() - started
-                    if elapsed > 7200 or elapsed > 180 and not (work / 'ready').is_file():
-                        raise TimeoutError('The Hi3D runtime timed out. See the generation log.')
-                    memory = psutil.virtual_memory()
-                    floor = MIN_FREE_RAM_GIB * 1024**3
-                    if memory.available < floor:
-                        record = dict(available_bytes=memory.available, threshold_bytes=floor,
-                                      total_bytes=memory.total, elapsed_seconds=round(elapsed, 3))
-                        (job / 'hi3d-memory-stop.json').write_text(json.dumps(record, indent=2), encoding='utf-8')
-                        raise RuntimeError(f'Hi3D stopped with {memory.available / 1024**3:.2f} GiB RAM available '
-                                           f'(reserved minimum: {floor / 1024**3:.2f} GiB). See the memory diagnostic.')
-                    offset, percent = _read_progress(work / 'progress.jsonl', offset, progress, percent)
-                    sleep(.5)
-                process.wait(timeout=10)
-                _checkpoint_geometry(profile_id, work, job)
-                if not owned.wait_empty(2):
-                    raise RuntimeError('The Hi3D worker left a child process running.')
+                    if not owned.wait_empty(2):
+                        raise RuntimeError('The Hi3D worker left a child process running.')
+                finally:
+                    resources = dict(phase=phase, min_available_ram_bytes=min_available,
+                        peak_process_tree_rss_bytes=peak_rss, process_returncode=process.poll())
+                    if owned.job is not None:
+                        limits = owned.job.extended_limits_type()
+                        native = owned.job.ctypes
+                        if owned.job.query(owned.job.handle, 9, native.byref(limits), native.sizeof(limits), None):
+                            resources.update(peak_job_commit_bytes=limits.PeakJobMemoryUsed,
+                                             job_commit_limit_bytes=limits.JobMemoryLimit)
+                    (job / f'hi3d-{phase}-resources.json').write_text(
+                        json.dumps(resources, indent=2), encoding='utf-8')
         result = _read(work / 'result.json') if (work / 'result.json').is_file() else {}
         if process.returncode or not result.get('success'):
             raise RuntimeError(result.get('error', 'The Hi3D graph failed. See the generation log.'))
         receipt = {key: value for key, value in result.items() if key != 'glb'}
+        receipt.update(resources, process_tree_drained=True)
         receipt.update(profile=profile_id, recipe_sha256=_sha(recipe_path(profile_id)),
                        source_sha256=_sha(source), total_seconds=round(monotonic() - started, 3),
                        engine='Hi3D', resolution=PROFILES[profile_id],
-                       texture_size=task['prompt']['377']['inputs']['texture_size'],
+                       texture_size=full_prompt['377']['inputs']['texture_size'],
                        executed_prompt_sha256=_sha(job / 'hi3d-comfy-prompt.json'),
+                       phase_prompt_sha256=_sha(job / f'hi3d-{phase}-prompt.json'),
                        reserved_ram_gib=MIN_FREE_RAM_GIB)
-        if not validate_only:
+        if not validate_only and phase == 'materials':
             output = (work / 'output' / result['glb']).resolve()
             if not output.is_relative_to(work / 'output') or not output.is_file():
                 raise RuntimeError('The Hi3D graph did not produce its final textured GLB.')
@@ -296,8 +336,48 @@ def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
                 raise InterruptedError('Hi3D generation cancelled.')
             os.replace(staging, destination)
             receipt['glb_sha256'] = _sha(destination)
-        (job / 'hi3d-comfy-receipt.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
+        (job / f'hi3d-{phase}-phase-receipt.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
         return receipt
+
+
+def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
+                config_path=None, cancelled=None, validate_only=False, workflow_options=None):
+    """Execute geometry, UV and materials in separate, fully drained processes."""
+    started = monotonic()
+    phases = []
+    for phase in ('geometry', 'uv', 'materials'):
+        phases.append(_run_phase(profile_id, image_path, output_path, job_dir, progress, phase=phase,
+            config_path=config_path, cancelled=cancelled, validate_only=validate_only,
+            workflow_options=workflow_options))
+    receipt = {key: value for key, value in phases[-1].items()
+               if key not in {'phase', 'phase_prompt_sha256', 'process_id', 'process_returncode'}}
+    receipt.update(phases=phases, process_ids=[row['process_id'] for row in phases],
+                   total_seconds=round(monotonic() - started, 3),
+                   min_available_ram_bytes=min((row['min_available_ram_bytes'] for row in phases
+                                                if row['min_available_ram_bytes'] is not None), default=None),
+                   peak_process_tree_rss_bytes=max(row['peak_process_tree_rss_bytes'] for row in phases))
+    if all('graph_seconds' in row for row in phases):
+        receipt['graph_seconds'] = round(sum(row['graph_seconds'] for row in phases), 3)
+    if all('peak_job_commit_bytes' in row for row in phases):
+        receipt['peak_job_commit_bytes'] = max(row['peak_job_commit_bytes'] for row in phases)
+    raw = Path(job_dir) / 'hi3d-geometry-receipt.json'
+    if raw.is_file():
+        receipt['geometry_sha256'] = _read(raw)['sha256']
+    handoff = Path(job_dir).resolve() / 'hi3d-handoff'
+    if not validate_only and handoff.is_dir():
+        try:
+            if (handoff.resolve().parent != Path(job_dir).resolve() or handoff.is_symlink()
+                    or getattr(handoff, 'is_junction', lambda: False)()):
+                raise ValueError('The completed Hi3D handoff escaped its generation folder.')
+            shutil.rmtree(handoff)
+            receipt['handoff_cleanup'] = 'complete'
+        except (OSError, ValueError) as error:
+            # The final GLB is already validated and published. A delayed Windows
+            # file release must not turn it into a failed model subject to trim.
+            receipt['handoff_cleanup'] = 'retained'
+            print(f'Completed Hi3D checkpoint retained ({type(error).__name__}).', flush=True)
+    (Path(job_dir) / 'hi3d-comfy-receipt.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
+    return receipt
 
 
 def _child(task_path):
@@ -321,6 +401,10 @@ def _child(task_path):
     main = runpy.run_path(str(comfy_directory / 'main.py'), run_name='studio_comfy_hi3d',
                          init_globals={'cuda_malloc': cuda_malloc})
     loop, server, _unused_listener = main['start_comfyui']()
+    sys.path.insert(1, str(ROOT))
+    import nodes
+    from hi3d_phases import register_nodes
+    register_nodes(nodes, Path(task['job_dir']))
     # Do not open an HTTP listener: Studio owns the queue and cancellation.
     try:
         def announce(event, data, sid=None):
@@ -345,22 +429,26 @@ def _child(task_path):
             (task_path.parent.parent / 'hi3d-node-schema.json').write_text(
                 json.dumps(definitions, default=str), encoding='utf-8')
             return {'success': True, 'validated_only': True, 'comfy_version': COMFY_VERSION,
+                    'process_id': os.getpid(),
                     'node_count': len(graph), 'outputs': outputs}
         start = monotonic()
         server.prompt_queue.put((0, identifier, graph, {'client_id': 'trellis-studio-hi3d'},
                                  sorted(outputs, key=int), {}))
         while not (history := server.prompt_queue.get_history(prompt_id=identifier).get(identifier)):
             sleep(.25)
-        (task_path.parent.parent / 'hi3d-comfy-history.json').write_text(json.dumps(history, default=str), encoding='utf-8')
+        (task_path.parent.parent / f'hi3d-{task["phase"]}-history.json').write_text(json.dumps(history, default=str), encoding='utf-8')
         if history['status']['status_str'] != 'success':
             print(json.dumps(history['status'], default=str), flush=True)
             raise RuntimeError('The Hi3D graph stopped. See the generation log.')
-        prefix = f'Studio_Hi3D01_{PROFILES[task["profile_id"]]}_UltraTex_HD'
-        files = list((work / 'output').rglob(prefix + '*.glb'))
-        if len(files) != 1:
-            raise RuntimeError('The Hi3D graph did not produce exactly one textured model.')
-        return {'success': True, 'glb': files[0].relative_to(work / 'output').as_posix(),
-                'comfy_version': COMFY_VERSION, 'graph_seconds': round(monotonic() - start, 3)}
+        result = {'success': True, 'comfy_version': COMFY_VERSION, 'process_id': os.getpid(),
+                  'graph_seconds': round(monotonic() - start, 3)}
+        if task['phase'] == 'materials':
+            prefix = f'Studio_Hi3D01_{PROFILES[task["profile_id"]]}_UltraTex_HD'
+            files = list((work / 'output').rglob(prefix + '*.glb'))
+            if len(files) != 1:
+                raise RuntimeError('The Hi3D graph did not produce exactly one textured model.')
+            result['glb'] = files[0].relative_to(work / 'output').as_posix()
+        return result
     finally:
         server.asset_manager.shutdown()
         loop.close()

@@ -44,6 +44,21 @@ Materials are applied to the same UV-ready dense mesh and exported through the
 standard ComfyUI 3D exporter. The authored cache-cleaner node follows export;
 execution must use an isolated output/cache directory.
 
+Execution partitions the authored operators into geometry, UV and material
+processes without changing their scalar settings. Every original operator is
+retained exactly once. Cross-phase mesh/reference links use private checkpoint
+nodes; all other links stay unchanged. These nodes serialize the original tensor
+values and dtypes, not an intermediate GLB import or a resampled mesh. Internal
+preview nodes consume actual outputs without changing them. The canonical full
+prompt and each executed phase prompt are saved separately with SHA256 receipts.
+
+This process boundary is deliberate: unloading a model or emptying a GPU cache
+does not release CPU tensors still referenced by an execution cache or graph.
+The owned geometry process must drain before UV starts, and the UV process must
+drain before any material encoder or diffusion weights load. The memory-cleaner
+operator remains in the material graph for recipe parity; it is not the memory
+isolation guarantee.
+
 ## Geometry and resource limits
 
 UV seams can duplicate and reorder vertices. The authored nonzero UV weld can

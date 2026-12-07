@@ -23,8 +23,13 @@ from types import SimpleNamespace
 os.chdir(sys.argv[sys.argv.index('--base-directory')+1])
 def validate_prompt(identifier,graph,partial):
     async def check():
-        assert graph['1']['inputs']['image']=='reference.webp'
-        assert graph['31']['inputs']['steps']==12
+        if '24' in graph:
+            assert graph['1']['inputs']['image']=='reference.webp'
+            assert graph['31']['inputs']['steps']==12
+        elif '337' in graph:
+            assert graph['337']['inputs']['mesh']==['900',0]
+        else:
+            assert '354' in graph and '24' not in graph
         return True,None,['386'],{}
     return check()
 execution=SimpleNamespace(validate_prompt=validate_prompt)
@@ -45,8 +50,9 @@ def start_comfyui():
             glb=struct.pack('<4sIIII',b'glTF',2,20+len(content),len(content),0x4e4f534a)+content
             if data==b'invalid':glb=b'incomplete'
             (output/f'Studio_Hi3D01_{resolution}_UltraTex_HD_00001_.glb').write_bytes(glb)
-            geometry=Path('output/hi3d');geometry.mkdir()
-            (geometry/f'refined_{resolution}_00001_.glb').write_bytes(glb)
+            if '24' in item[2]:
+                geometry=Path('output/hi3d');geometry.mkdir()
+                (geometry/f'refined_{resolution}_00001_.glb').write_bytes(glb)
             histories[item[1]]={'status':{'status_str':'success'}}
         def get_history(self,*,prompt_id):return {prompt_id:histories[prompt_id]}
     server.prompt_queue=Queue()
@@ -92,6 +98,9 @@ class OwnedRunner(unittest.TestCase):
         (self.fake / 'comfy/options.py').write_text('def enable_args_parsing():pass')
         (self.fake / 'comfyui_version.py').write_text("__version__='0.45.4'")
         (self.fake / 'cuda_malloc.py').touch()
+        (self.fake / 'comfy_api').mkdir()
+        (self.fake / 'comfy_api/__init__.py').touch()
+        (self.fake / 'comfy_api/latest.py').write_text('class Types:pass')
         (self.fake / 'nodes.py').write_text('''
 class Node:
     RETURN_TYPES=[]
@@ -115,6 +124,12 @@ NODE_CLASS_MAPPINGS=Nodes()
     def test_real_child_validates_without_generation(self):
         result = self.run_recipe(validate_only=True)
         self.assertTrue(result['validated_only'])
+        self.assertEqual(len(result['phases']), 3)
+        self.assertEqual(len({phase['process_id'] for phase in result['phases']}), 3)
+        self.assertEqual(result['process_ids'], [phase['process_id'] for phase in result['phases']])
+        self.assertEqual(result['min_available_ram_bytes'], min(phase['min_available_ram_bytes'] for phase in result['phases']))
+        self.assertEqual(result['peak_process_tree_rss_bytes'], max(phase['peak_process_tree_rss_bytes'] for phase in result['phases']))
+        self.assertTrue(all(phase['process_tree_drained'] for phase in result['phases']))
         self.assertFalse(self.output.exists())
         self.assertFalse(list(self.root.glob('hi3d-comfy-*/')))
 
@@ -124,6 +139,13 @@ NODE_CLASS_MAPPINGS=Nodes()
         self.assertEqual(self.output.read_bytes()[:4], b'glTF')
         self.assertTrue((self.root / 'hi3d-geometry.glb').is_file())
         self.assertEqual(self.source.read_bytes(), b'valid')
+        self.assertEqual(result['graph_seconds'], round(sum(phase['graph_seconds'] for phase in result['phases']), 3))
+        for phase in ('geometry', 'uv', 'materials'):
+            resources = json.loads((self.root / f'hi3d-{phase}-resources.json').read_text())
+            self.assertEqual(resources['process_returncode'], 0)
+            if sys.platform == 'win32':
+                self.assertGreater(resources['peak_job_commit_bytes'], 0)
+                self.assertLessEqual(resources['peak_job_commit_bytes'], resources['job_commit_limit_bytes'])
 
     def test_receipt_reports_the_edited_atlas_and_exact_executed_prompt(self):
         result = self.run_recipe(workflow_options={'374': {'atlas_size': 4096},
@@ -132,6 +154,22 @@ NODE_CLASS_MAPPINGS=Nodes()
         prompt = json.loads((self.root / 'hi3d-comfy-prompt.json').read_text())
         self.assertEqual(prompt['377']['inputs']['texture_size'], 4096)
         self.assertEqual(result['executed_prompt_sha256'], runner._sha(self.root / 'hi3d-comfy-prompt.json'))
+
+    def test_windows_checkpoint_cleanup_failure_cannot_discard_a_published_model(self):
+        checkpoint = self.root / 'hi3d-handoff'
+        checkpoint.mkdir()
+        (checkpoint / 'proof').write_bytes(b'preserved')
+        original = runner.shutil.rmtree
+        def delayed_release(path, *args, **kwargs):
+            if Path(path) == checkpoint:
+                raise PermissionError('Simulated delayed Windows file release')
+            return original(path, *args, **kwargs)
+        with patch.object(runner.shutil, 'rmtree', side_effect=delayed_release):
+            result = self.run_recipe()
+        self.assertTrue(result['success'])
+        self.assertEqual(result['handoff_cleanup'], 'retained')
+        self.assertEqual(self.output.read_bytes()[:4], b'glTF')
+        self.assertEqual((checkpoint / 'proof').read_bytes(), b'preserved')
 
     def test_failure_or_incomplete_glb_cannot_publish(self):
         for mode in (b'failure', b'invalid'):

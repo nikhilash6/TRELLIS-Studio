@@ -562,6 +562,16 @@
 !/licenses/COMFY_HI3D_THIRD_PARTY_NOTICES.md
 !/comfy_profiles.py
 !/hi3d_comfy.py
+!/hi3d_handoff.py
+!/hi3d_phases.py
+!/hi3d_stage_previews.py
+!/cpu_raster.py
+!/tests/cpu_raster.py
+!/tests/hi3d_preview_catalogue.py
+!/tests/hi3d_handoff.py
+!/tests/hi3d_phases.py
+!/tests/hi3d_stage_previews.py
+!/tests/workflow_previews.py
 !/hi3d_workflow_options.py
 !/tests/hi3d_workflow_options.py
 !/tests/workflow_hi3d.mjs

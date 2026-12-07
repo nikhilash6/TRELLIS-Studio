@@ -1,11 +1,11 @@
 // Recipes are persisted by the local server, independently from object history.
 import {detailRefinements} from './hd-master-finishing.js?v=detail-refinement-native';
 import {createProfileHistory} from './profile-history.js';
-import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=hi3d-editable-1';
-import {createStandardWorkflowGraph} from './standard-workflow-graph.js?v=workflow-visuals';
+import {createWorkflowFields, optionHelp} from './advanced-controls.js?v=hi3d-previews-1';
+import {createStandardWorkflowGraph} from './standard-workflow-graph.js?v=hi3d-previews-1';
 import {highDetailMultiviewProfile, gameAssetMultiviewProfile, nativeMultiviewProfile, requiresMultiview} from './multiview-inputs.js?v=native-pixal-multiview';
 import {textureMethodChoices,textureMethodHelp,textureMethodOf,textureMethodRestriction} from './texture-methods.js?v=figure-master-ultratex';
-import {isHi3dWorkflow, hi3dBudget, applyHi3dProfileMessages} from './hi3d-workflow.js?v=hi3d-editable-1';
+import {isHi3dWorkflow, hi3dBudget, applyHi3dProfileMessages} from './hi3d-workflow.js?v=hi3d-previews-1';
 
 const $=id=>document.getElementById(id);
 const steps={game_d:20,high_detail:20,humanoid_experimental:20,dense_master:20,fast:8,balanced:12,detail:20};

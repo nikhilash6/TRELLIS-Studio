@@ -33,13 +33,39 @@ PREVIEWS = (
     *(dict(stage='ultratex', file=_view_file(task, index), label=label, group=group)
       for task, group in ULTRATEX_GROUPS.items() for index, label in ULTRATEX_VIEWS.items()),
 )
-FILES = tuple(preview['file'] for preview in PREVIEWS)
+# These images describe actual saved operators in the Hi3D graph.  They are
+# separate from PREVIEWS so older workflows keep their existing stage mapping.
+HI3D_PREVIEWS = (
+    dict(stage='5', file='workflow-hi3d-reference-coarse.png', label='Coarse geometry input', group='Model input'),
+    dict(stage='39', file='workflow-hi3d-reference-hi3d.png', label='Hi3D refinement input', group='Model input'),
+    dict(stage='33', file='workflow-hi3d-coarse.png', label='Coarse geometry · clay', group='Geometry'),
+    dict(stage='44', file='workflow-hi3d-512.png', label='Hi3D 512 · clay', group='Geometry'),
+    dict(stage='48', file='workflow-hi3d-1024.png', label='Hi3D 1024 · clay', group='Geometry'),
+    dict(stage='52', file='workflow-hi3d-1536.png', label='Hi3D 1536 · clay', group='Geometry'),
+    dict(stage='337', file='workflow-hi3d-uv.png', label='Unwrapped surface · UV checker', group='UV checker'),
+    dict(stage='374', file='workflow-hi3d-uv-prepared.png', label='Prepared texture surface · UV checker', group='UV checker'),
+    dict(stage='375', file='workflow-ultratex-reference-cutout.png', label='Reference cutout · preview', group='Reference preparation'),
+    dict(stage='375', file='workflow-ultratex-reference-conditioning.png', label='Aligned conditioning · actual input', group='Reference preparation'),
+    *(dict(stage='358' if task == 'albedo' else '364', file=_view_file(task, index), label=label, group=group)
+      for task, group in ULTRATEX_GROUPS.items() for index, label in ULTRATEX_VIEWS.items()),
+    dict(stage='377', file=BASE_COLOR_FILE, label='Baked base color atlas', group='Baked atlas'),
+)
+FILES = tuple(dict.fromkeys(preview['file'] for preview in (*PREVIEWS, *HI3D_PREVIEWS)))
 SIZE = 384
 
 
 def available_previews(folder):
     return [preview for preview in PREVIEWS
             if (path := folder / preview['file']).is_file() and not path.is_symlink()]
+
+
+def hi3d_available_previews(folder, workflow_id):
+    """List only completed images, including failed jobs; never infer readiness."""
+    if workflow_id not in ('hi3d_comfy_1024', 'hi3d_comfy_1536'):
+        return []
+    return [preview for preview in HI3D_PREVIEWS
+            if (preview['stage'] != '52' or workflow_id == 'hi3d_comfy_1536')
+            and (path := folder / preview['file']).is_file() and not path.is_symlink()]
 
 
 def save_preview(job, filename, render, *args):
@@ -62,7 +88,7 @@ def save_preview(job, filename, render, *args):
 def decoded_surface(vertices, triangles, *, uvs=None):
     import numpy as np
     from PIL import Image
-    from multiview_texture_fusion import _raster
+    from cpu_raster import _raster
 
     yaw, pitch = np.deg2rad([28, 17])
     right = np.array([np.cos(yaw), 0, -np.sin(yaw)], dtype=np.float32)

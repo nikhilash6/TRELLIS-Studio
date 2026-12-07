@@ -1,5 +1,5 @@
 import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=hi3d-editable-1';
-import {createWorkflowVisuals, referenceVisuals} from './workflow-visuals.js?v=hi3d-editable-1';
+import {createWorkflowVisuals, referenceVisuals} from './workflow-visuals.js?v=hi3d-previews-1';
 
 const element=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node;};
 const commonHelp={
