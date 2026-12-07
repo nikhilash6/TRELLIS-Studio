@@ -140,3 +140,9 @@ jobs:
         run: |
           ./tests/component_install_state.ps1
           ./tests/windows_uninstall.ps1
+      - name: Set up Python for the filesystem regression
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.11'
+      - name: Test private Hi3D cache paths without models
+        run: python -S -B tests/hi3d_comfy.py CachePaths

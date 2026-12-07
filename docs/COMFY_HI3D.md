@@ -61,6 +61,16 @@ This illustrates the path fields, not a ready configuration: **populate `weights
 
 The backend checks the configured executable, ComfyUI source revisions, model files and recipe before execution. Each phase uses separate temporary input, output, cache and scratch directories and records its executable graph, log, process ID, completion and sampled resource usage. Only the successful material phase publishes a validated final GLB. Cancellation terminates the owned process tree. Windows resource limits apply to that tree: four cores, below-normal priority and a memory ceiling up to 24 GiB, bounded further by installed RAM. A free-RAM guard can stop a run. These controls do not establish that a small GPU or a busy computer will complete every recipe.
 
+### Windows runtime path qualification
+
+A Server material run failed when UltraTex attempted to create an atomic workset JSON temporary file. The cache directory existed and RAM was available. A real Windows CPU filesystem reproduction isolated the long temporary filename at the legacy path-length boundary; this was not evidence of Server cleanup or a memory stop. The final JSON filename can fit while its added UUID and `.tmp` suffix do not.
+
+The material phase binds node 387's `spill_directory` internally to `c` inside its private phase workspace. This resource path is locked rather than inherited from editable profile settings. Cache files remain inside the job's storage boundary and Server quota accounting; model paths, sampling parameters and upstream node sources remain unchanged. No filesystem aliases or global Windows registry changes are required.
+
+Before qualifying a new or changed Windows runtime, reproduce its complete Server path on the real filesystem: the actual installation root, a 32-character account ID, a 32-character job ID, the real phase temporary directory, and the longest cache hash, metadata extension, UUID and atomic-write suffix. Exercise the same writer through a CPU regression before GPU inference, including a case where the final path fits but the temporary path does not. A short QA directory or successful Desktop run does not qualify the Server layout. The shorter cache directory is not a guarantee for arbitrarily long installation roots.
+
+The filesystem regression and an end-to-end textured generation are separate checks. The path correction still requires a fresh complete GPU run and visual review; neither successful recovery nor general hardware compatibility is claimed here.
+
 ## Terms and attribution
 
 **Powered by Hi3D 1.0.** Review the existing [Hi3D agreement](../licenses/Hi3D-1.0-LICENSE.md), [DINOv3 agreement](../licenses/DINOv3-LICENSE.md) and [FLUX.2 Klein non-commercial terms](../licenses/FLUX.2-klein-base-9B-LICENSE.md) before use. Hi3D's terms and the texture model's terms are separate. A permissive Studio licence does not replace them, and installing files does not establish a recorded consent.

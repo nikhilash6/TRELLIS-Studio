@@ -1,7 +1,7 @@
 """Execute the pinned PixelArtistry Hi3D graph in its actual ComfyUI runtime.
 
 No native sampler port, surface reduction, or implicit fallback is used here.
-Only the stored reference filename is bound at execution time.
+Only private reference and cache resource paths are bound at execution time.
 """
 from __future__ import annotations
 
@@ -210,6 +210,46 @@ def _checkpoint_geometry(profile_id, work, job):
         pending.unlink(missing_ok=True)
 
 
+def _preflight_cache(work, job):
+    """Exercise the longest UltraTex atomic filename before starting any child."""
+    work, job = Path(work), Path(job).resolve()
+    if work.resolve() != work or work.parent != job:
+        raise ValueError('The Hi3D cache must stay inside its private generation folder.')
+    cache = work / 'c'
+    if cache.resolve() != cache:
+        raise ValueError('The Hi3D cache must be an ordinary private directory.')
+    probe = cache / ('workset-' + '0'*64 + '.json.' + uuid4().hex + '.tmp')
+    try:
+        cache.mkdir()
+        with probe.open('x', encoding='utf-8') as stream:
+            stream.write('{}')
+        probe.unlink()
+    except OSError as error:
+        raise RuntimeError('The Hi3D temporary cache path cannot be written safely. '
+                           'Use a shorter Studio data folder and check its permissions and free space.') from error
+    finally:
+        try:
+            probe.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return cache
+
+
+def _execution_failure(history):
+    """Forward only the last node error, never tensor inputs or full history."""
+    for event in reversed(history.get('status', {}).get('messages', [])):
+        if (isinstance(event, (list, tuple)) and len(event) == 2 and event[0] == 'execution_error'
+                and isinstance(event[1], dict)):
+            details = event[1]
+            message = str(details.get('exception_message', '')).splitlines()
+            message = message[0].strip()[:700] if message else ''
+            node = str(details.get('node_id', '?'))[:40]
+            kind = str(details.get('node_type', 'operator'))[:100]
+            exception = str(details.get('exception_type', 'Error'))[:80]
+            return f'Hi3D node {node} ({kind}) failed: {exception}: {message}'
+    return 'The Hi3D graph stopped. See the generation log.'
+
+
 def _run_phase(profile_id, image_path, output_path, job_dir, progress=None, *, phase,
                config_path=None, cancelled=None, validate_only=False, workflow_options=None):
     """Run and completely drain one actual-runtime phase before returning."""
@@ -238,6 +278,7 @@ def _run_phase(profile_id, image_path, output_path, job_dir, progress=None, *, p
         work = Path(temporary)
         for name in ('input', 'output', 'temp', 'scratch', 'user', 'custom_nodes'):
             (work / name).mkdir()
+        cache = _preflight_cache(work, job)
         reference = work / 'input' / ('reference' + source.suffix.lower())
         shutil.copyfile(source, reference)
         from hi3d_phases import build_phase
@@ -245,6 +286,11 @@ def _run_phase(profile_id, image_path, output_path, job_dir, progress=None, *, p
         task = {'runtime': runtime, 'profile_id': profile_id, 'phase': phase, 'job_dir': str(job),
                 'prompt': build_phase(full_prompt, phase, job, PROFILES[profile_id]),
                 'validate_only': validate_only}
+        if phase == 'materials':
+            # This schema field is a locked resource binding, not a user knob.
+            if task['prompt']['387']['inputs']['spill_directory'] != '':
+                raise ValueError('The Hi3D cache resource binding was changed.')
+            task['prompt']['387']['inputs']['spill_directory'] = str(cache)
         task_path = work / 'task.json'
         task_path.write_text(json.dumps(task), encoding='utf-8')
         # Retain exact executable parameters and source hash beside this job.
@@ -441,7 +487,7 @@ def _child(task_path):
         (task_path.parent.parent / f'hi3d-{task["phase"]}-history.json').write_text(json.dumps(history, default=str), encoding='utf-8')
         if history['status']['status_str'] != 'success':
             print(json.dumps(history['status'], default=str), flush=True)
-            raise RuntimeError('The Hi3D graph stopped. See the generation log.')
+            raise RuntimeError(_execution_failure(history))
         result = {'success': True, 'comfy_version': COMFY_VERSION, 'process_id': os.getpid(),
                   'graph_seconds': round(monotonic() - start, 3)}
         if task['phase'] == 'materials':
@@ -462,8 +508,8 @@ if __name__ == '__main__':
     path = parser.parse_args().child
     try:
         outcome = _child(path)
-    except Exception:
+    except Exception as error:
         (path.parent / 'result.json').write_text(json.dumps({'success': False,
-            'error': 'The pinned Hi3D runtime failed. See the generation log.'}), encoding='utf-8')
+            'error': str(error).strip()[:1000] or 'The pinned Hi3D runtime failed. See the generation log.'}), encoding='utf-8')
         raise
     (path.parent / 'result.json').write_text(json.dumps(outcome), encoding='utf-8')
