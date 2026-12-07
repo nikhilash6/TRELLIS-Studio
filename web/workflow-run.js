@@ -1,5 +1,5 @@
 import {createWorkflowGraph, groupWorkflowStages} from './workflow-graph.js?v=hi3d-editable-1';
-import {standardWorkflowDefinition} from './standard-workflow-graph.js?v=hi3d-previews-1';
+import {standardWorkflowDefinition} from './standard-workflow-graph.js?v=hi3d-atlas-sync-1';
 import {createWorkflowVisuals, generationVisualStages, generationVisuals} from './workflow-visuals.js?v=hi3d-previews-1';
 import {timingSnapshot} from './workflow-timings.js';
 import {icon} from './card-menu.js';

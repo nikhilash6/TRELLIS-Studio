@@ -183,6 +183,51 @@ class Element {
   focus(){} querySelector(){return null;}
 }
 
+test('one atlas edit keeps UV preparation and baking coherent through form, graph, copy and reset', () => {
+  const previous={document:globalThis.document,Option:globalThis.Option,ResizeObserver:globalThis.ResizeObserver};
+  const registry=[];
+  globalThis.document={createElement:tag=>new Element(tag,registry),createElementNS:(_,tag)=>new Element(tag,registry),createTextNode:text=>String(text)};
+  globalThis.Option=class extends Element {constructor(label,value){super('option',registry);this.textContent=label;this.value=value;}};
+  globalThis.ResizeObserver=class {observe(){}disconnect(){}};
+  try {
+    for (const definition of definitions) {
+      registry.length=0;
+      const schema=structuredClone(definition);
+      for(const stage of schema.stages)for(const field of stage.fields)delete field.hint;
+      const container=new Element('div',registry),workspace=new Element('div',registry);
+      const original=defaults(schema);
+      const editor=createWorkflowFields(container,schema.stages,original,{workspace,topology:schema.topology});
+      const control=suffix=>registry.find(item=>item.id?.endsWith(suffix));
+      const size=schema.stages.find(stage=>stage.id==='377').fields.find(field=>field.name==='texture_size');
+      for (const [suffix,value,type] of [
+        ['-377-texture_size',4096,'change'], ['-374-atlas_size-graph',2048,'input'],
+        ['-377-texture_size-graph',4096,'change'], ['-374-atlas_size',2048,'input'],
+      ]) {
+        const input=control(suffix);
+        input.value=String(size.choices.findIndex(choice=>choice.value===value));
+        input.dispatchEvent(new Event(type));
+        const expected=structuredClone(original);
+        expected['374'].atlas_size=expected['377'].texture_size=value;
+        assert.deepEqual(editor.read(),expected);
+        assert.equal(size.choices[control('-374-atlas_size').selectedIndex].value,value);
+        assert.equal(size.choices[control('-374-atlas_size-graph').selectedIndex].value,value);
+        for(const suffix of ['-377-texture_size','-377-texture_size-graph'])
+          assert.equal(size.choices[control(suffix).selectedIndex].value,value);
+      }
+      control('-377-texture_size').value=String(size.choices.findIndex(choice=>choice.value===4096));
+      control('-377-texture_size').dispatchEvent(new Event('change'));
+      const saved=editor.read();
+      const copy=createWorkflowFields(container,schema.stages,saved);
+      assert.deepEqual(copy.read(),saved);
+      assert.equal(copy.validate(),true);
+      const reset=createWorkflowFields(container,schema.stages);
+      assert.deepEqual(reset.read(),original);
+      assert.equal(saved['377'].texture_size,4096);
+      assert.equal(original['377'].texture_size,2048);
+    }
+  } finally {for(const [key,value]of Object.entries(previous))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
+});
+
 test('real form and graph controls mirror edits, validate and serialize copied/reset recipes', () => {
   const previous={document:globalThis.document,Option:globalThis.Option,ResizeObserver:globalThis.ResizeObserver};
   const registry=[];

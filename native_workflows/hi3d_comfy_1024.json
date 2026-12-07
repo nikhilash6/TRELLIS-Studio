@@ -2471,11 +2471,15 @@
         {
           "name": "atlas_size",
           "label": "Atlas Size",
-          "kind": "integer",
+          "kind": "choice",
           "default": 2048,
-          "min": 512,
-          "max": 8192,
-          "step": 16
+          "hint": "Uses the same size as the final texture atlas.",
+          "choices": [
+            {"label": "1024", "value": 1024},
+            {"label": "2048", "value": 2048},
+            {"label": "4096", "value": 4096},
+            {"label": "8192", "value": 8192}
+          ]
         },
         {
           "name": "uv_mode",
@@ -2667,7 +2671,8 @@
           "label": "Texture Size",
           "kind": "choice",
           "default": 2048,
-          "hint": "Final exported atlas size. UTX2.5 target changes source views only. 8192 requires a sharp mode and takes more bake time and RAM.",
+          "linked_fields": [{"stage": "374", "name": "atlas_size"}],
+          "hint": "Final exported atlas size. Keeps UV atlas preparation at the same size. UTX2.5 target changes source views only. 8192 requires a sharp mode and takes more bake time and RAM.",
           "choices": [
             {
               "label": "1024",

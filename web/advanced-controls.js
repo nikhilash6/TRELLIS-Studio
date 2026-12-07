@@ -256,6 +256,36 @@ export function createWorkflowFields(container, stages, values = {}, {workspace,
     return grid;
   }, topology, {media});
   if (graph) container.prepend(graph.opener);
+  // Some stages expose the same physical setting through different controls.
+  // Mirror the typed value, rather than a select's option index, in both views.
+  const fieldsByKey = new Map([...controls].flatMap(([stage, entries]) =>
+    [...entries].map(([field, entry]) => [`${stage}.${field.name}`, {field, ...entry}])));
+  const linkedPairs = new Set();
+  for (const [key, entry] of fieldsByKey) for (const linked of entry.field.linked_fields || []) {
+    const otherKey = `${linked.stage}.${linked.name}`;
+    const other = fieldsByKey.get(otherKey);
+    if (!other) throw Error('A linked workflow field is unavailable.');
+    const pair = [key, otherKey].sort().join('|');
+    if (linkedPairs.has(pair)) continue;
+    linkedPairs.add(pair);
+    const mirror = (source, target) => {
+      if (source.control.disabled || target.control.disabled || !source.control.checkValidity()) return;
+      const value = source.field.kind === 'choice'
+        ? source.field.choices[source.control.selectedIndex]?.value
+        : source.control.valueAsNumber;
+      if (typeof value !== 'number' || !Number.isFinite(value)) return;
+      if (target.field.kind === 'choice') {
+        const index = target.field.choices.findIndex(choice => Object.is(choice.value, value));
+        if (index < 0 || target.field.choices[index].available === false) return;
+        target.control.selectedIndex = index;
+      } else target.control.value = String(value);
+      if (target.peer) target.peer.value = target.control.value;
+    };
+    for (const type of ['input', 'change']) {
+      entry.control.addEventListener(type, () => mirror(entry, other));
+      other.control.addEventListener(type, () => mirror(other, entry));
+    }
+  }
   const synchronize = () => {
     const choice = geometry?.field.choices[geometry.control.selectedIndex]?.value;
     const backend = typeof choice === 'boolean' ? (choice ? 'trellis2' : 'pixal3d') : choice;
