@@ -7,6 +7,23 @@ import {highDetailMultiviewProfile, gameAssetMultiviewProfile, nativeMultiviewPr
 import {textureMethodChoices,textureMethodHelp,textureMethodOf,textureMethodRestriction} from './texture-methods.js?v=figure-master-ultratex';
 import {isHi3dWorkflow, hi3dBudget, applyHi3dProfileMessages} from './hi3d-workflow.js?v=hi3d-previews-1';
 
+// Only hide these built-ins from the Create picker. Stored jobs, API recipes
+// and guided entry points still resolve their original profile IDs.
+const hiddenCreateProfileIds=new Set(['high_detail','figure_master','game_asset_native']);
+export function isSelectableCreateProfile(profile){
+  return !profile.retired&&!(profile.builtin&&hiddenCreateProfileIds.has(profile.id));
+}
+export function syncCreateProfileChoice(choice,profile){
+  choice.querySelector('[data-current-settings]')?.remove();
+  if(![...choice.options].some(option=>option.value===profile.id)){
+    const option=new Option('Current profile settings',profile.id);
+    option.disabled=true;
+    option.dataset.currentSettings='true';
+    choice.append(option);
+  }
+  choice.value=profile.id;
+}
+
 const $=id=>document.getElementById(id);
 const steps={game_d:20,high_detail:20,humanoid_experimental:20,dense_master:20,fast:8,balanced:12,detail:20};
 const figureSteps={structure_steps:30,shape_steps:35,texture_steps:12};
@@ -436,7 +453,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
       showWorkflowFields(selected,values);
       savedWorkflowValues=workflowFields.read();
       $('preset').value=s.preset;
-      $('profileChoice').value=id;
+      syncCreateProfileChoice($('profileChoice'),selected);
       $('profileNotice').textContent='';
       sync();
       return;
@@ -458,7 +475,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     for(const [key,value] of Object.entries({preset:s.preset,resolution:s.resolution,triangles:s.triangles,textureSize:s.texture_size}))$(key).value=String(value);
     const textureSeed=advanced.read().texture_seed;
     $('removeBg').checked=s.remove_bg;advanced.apply({...s.advanced,texture_seed:textureSeed});
-    $('profileChoice').value=id;$('profileId').value=id;
+    syncCreateProfileChoice($('profileChoice'),selected);$('profileId').value=id;
     if(s.preset==='humanoid_experimental')$('assetType').value='humanoid';
     if(!selected.workflow&&(detailRefinements[s.master_finishing]||s.preset==='figure_master')){setWorkflow(null);useNativeMethod();}
     $('profileNotice').textContent='';sync();
@@ -478,7 +495,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     $('profileChoice').replaceChildren();
     for(const builtin of [true,false]){
       const group=document.createElement('optgroup');group.label=builtin?'Built-in profiles':'My profiles';
-      for(const p of selectableProfiles().filter(x=>x.builtin===builtin)){
+      for(const p of profiles.filter(p=>isSelectableCreateProfile(p)&&p.builtin===builtin)){
         const name=(p.builtin&&profileNames[p.id])||p.name;
         const count=p.workflow?.target_faces??p.settings.triangles;
         const target=p.settings.master_finishing==='none'?'Full mesh':count>0
@@ -513,7 +530,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
       selected=updated||current;
       if(selected?.variant||!updated){
         const option=new Option('This model’s settings',current?.id||'');option.disabled=true;option.dataset.variant='true';$('profileChoice').append(option);$('profileChoice').value=current?.id||'';
-      }else $('profileChoice').value=selected.id;
+      }else syncCreateProfileChoice($('profileChoice'),selected);
       if(values&&selected?.workflow)showWorkflowFields(selected,values);
       sync();
     }catch(error){$('profileNotice').textContent=error.message;}
@@ -613,7 +630,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
     }catch(e){$('profileDialogError').textContent=e.message;}
     finally{saving=false;$('confirmProfile').disabled=false;}
   };
-  return {sync,updateHistory:history.update,reset:()=>apply(selected?.id||startupProfile),
+  return {sync,selectProfile:apply,updateHistory:history.update,reset:()=>apply(selected?.id||startupProfile),
     get catalogue(){return selectableProfiles();},
     setFinishingCapabilities(available, hdAvailable, methods, texturing, textureMethods){
       const supported=methods||{};
@@ -707,6 +724,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
       const matchingProfile=profiles.find(profile=>profile.id===sourceProfile&&profile.settings.preset===$('preset').value);
       selected={id:'',name:'Variant',builtin:true,variant:true,settings:profileRecipe(),sourceProfile:matchingProfile?.id};
       $('profileChoice').querySelector('[data-variant]')?.remove();
+      $('profileChoice').querySelector('[data-current-settings]')?.remove();
       const option=document.createElement('option');option.value='';option.textContent='This model’s settings';option.disabled=true;option.dataset.variant='true';$('profileChoice').append(option);$('profileChoice').value='';
       sync();$('profileNotice').textContent='Model settings restored. Save a copy to create a profile.';
     },
