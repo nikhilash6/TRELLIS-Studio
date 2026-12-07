@@ -1153,13 +1153,34 @@ class StudioServices:
                 write(self.output/source_id/'finishing-choice.json', dict(id=selected_id))
                 return dict(selected_id=selected_id)
 
+        @app.get('/api/jobs/{identifier}/prepare/reduce')
+        def reduction_support(identifier: str):
+            from studio_import import REDUCE_MIN_TARGET, reduction_mesh_info
+            folder, _ = self.available(identifier)
+            try:
+                info = reduction_mesh_info(folder / 'model.glb')
+                if info['triangles'] <= REDUCE_MIN_TARGET:
+                    raise ValueError('This model is already too small to reduce.')
+                if not self.g['find_blender']():
+                    raise ValueError('Install or configure Blender to reduce a mesh.')
+                return dict(supported=True, source_triangles=info['triangles'],
+                            min_target=REDUCE_MIN_TARGET, max_target=info['triangles'] - 1)
+            except (OSError, ValueError) as error:
+                return dict(supported=False, reason=str(error) if isinstance(error, ValueError)
+                            else 'The source model could not be read.')
+
         @app.post('/api/jobs/{identifier}/prepare/{operation}',status_code=202)
         async def prepare(identifier:str,operation:str,request:Request):
-            if operation not in ('lod','game','motion'):raise HTTPException(404)
+            if operation not in ('lod','game','motion','reduce'):raise HTTPException(404)
             raw=await request.json()
             try:
                 if not isinstance(raw,dict):raise ValueError('Provide preparation settings.')
-                if operation=='lod':
+                if operation=='reduce':
+                    from studio_import import REDUCE_MIN_TARGET, reduction_mesh_info
+                    if set(raw) != {'target_triangles'} or type(raw['target_triangles']) is not int or raw['target_triangles'] < REDUCE_MIN_TARGET:
+                        raise ValueError(f'Choose a whole number of at least {REDUCE_MIN_TARGET} triangles.')
+                    options = dict(target_triangles=raw['target_triangles'])
+                elif operation=='lod':
                     ratios=raw.get('ratios',[.5,.25,.125])
                     if not isinstance(ratios,list) or not 1<=len(ratios)<=4 or any(type(r) not in (int,float) or not .02<=r<1 for r in ratios) or ratios!=sorted(set(ratios),reverse=True):raise ValueError('Choose 1–4 decreasing detail ratios, from 2% to 99%.')
                     options=dict(ratios=ratios)
@@ -1177,6 +1198,34 @@ class StudioServices:
                 server_motion=operation=='motion' and bool(self.g.get('WORKSPACE_CONFIG'))
                 if not server_motion:self.g['require_idle']()
                 folder,record=self.available(identifier)
+                if operation=='reduce':
+                    try:
+                        info = reduction_mesh_info(folder/'model.glb')
+                        if options['target_triangles'] >= info['triangles']:
+                            raise ValueError('Choose a target below the original triangle count.')
+                    except (OSError, ValueError) as error:
+                        raise HTTPException(400, str(error) if isinstance(error, ValueError)
+                                            else 'The source model could not be read.') from error
+                    # Reuse the normal worker but stage only the mesh and lineage, not stale LODs/rigs.
+                    target=self.output/uuid.uuid4().hex
+                    with TemporaryDirectory(prefix='.reduce-', dir=self.output) as temp:
+                        staged=Path(temp)/target.name; staged.mkdir()
+                        shutil.copy2(folder/'model.glb',staged/'source.glb')
+                        settings={**record['settings'],'created':time.time(),'parent_id':identifier,
+                                  'source_kind':'reduce','asset_type':'imported','preparation':options}
+                        for key in ('finish_source_id','workflow_id','workflow_options'):
+                            settings.pop(key,None)
+                        metadata={**record['metadata'],'display_name':record['metadata'].get(
+                            'display_name',settings.get('name','Model'))[:70]+' - reduced','review_state':'review'}
+                        for filename,data in (
+                            ('settings.json',settings),('metadata.json',metadata),
+                            ('work-request.json',dict(operation='reduce',options=options,settings=settings,
+                                                      result=record.get('result') or {})),
+                            ('status.json',dict(state='queued',stage='Waiting to reduce mesh',progress=0,operation='reduce'))):
+                            write(staged/filename,data)
+                        staged.replace(target)
+                    self.g['launch_worker'](target,'asset_work.py')
+                    return dict(id=target.name)
                 cpu_orientation=False
                 if operation=='game' and options['collider']=='none' and not (folder/'LODs').exists():
                     from orientation_copy import supports_orientation_copy

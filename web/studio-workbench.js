@@ -1,7 +1,7 @@
 import {createQueueStudio} from './queue-studio.js?v=hi3d-atlas-sync-1';
 import {createWorkspaceLibrary} from './workspace-library.js?v=3.4.0';
 import {createVersionHistory} from './version-history.js?v=studio-timing';
-import {canOrientModel,createModelWorkbench} from './model-workbench.js?v=server-motion-workshop';
+import {canOrientModel,createModelWorkbench,createReduceMesh} from './model-workbench.js?v=reduce-mesh-1';
 import {createPresentationStudio} from './presentation-studio.js?v=3.4.0';
 import {createCollectionTransfer} from './collection-transfer.js?v=3.4.0';
 import {createFinishingBoard} from './finishing-board.js?v=hi3d-atlas-sync-1';
@@ -15,7 +15,7 @@ export async function createStudioWorkbench(context){
  const {getJob,tools}=context;
  const faceRefinement=createFaceRefinement(context);
  const retexture=createReferenceRetexture({...context,compare:context.tools.compare});
- const sculpt=createSculptWorkshop(context);
+ const sculpt=createSculptWorkshop(context), reduceMesh=createReduceMesh(context);
  const queue=createQueueStudio({...context,refineFace:job=>faceRefinement.open(job)});
  const workspace=createWorkspaceLibrary({...context,getSelection:()=>tools.selection.ids}),history=createVersionHistory({...context,compare:tools.compare}),prepare=createModelWorkbench({...context,compare:tools.compare}),presentation=createPresentationStudio(context),transfer=createCollectionTransfer({...context,getSelection:()=>tools.selection.ids,workspace,exports:tools.exports});
  const finishingBoard=createFinishingBoard({...context,compare:tools.compare});
@@ -36,6 +36,9 @@ export async function createStudioWorkbench(context){
    if(mode==='orientation'){orientationButton=entry;orientationHint=hint;entry.disabled=true;}
    menu.append(entry);
  }
+ const reduceButton=button('Reduce Mesh','layers','wb-menu-item',()=>{menu.hidePopover();reduceMesh.open(getJob());});
+ reduceButton.hidden=true;
+ reduceButton.append(el('small','','Create a lighter working copy at a triangle budget'));menu.append(reduceButton);
  const sculptButton=button('Sculpt workshop','sculpt','wb-menu-item',()=>{menu.hidePopover();sculpt.open(getJob());});
  sculptButton.id='prepareSculpt';sculptButton.hidden=true;
  sculptButton.append(el('small','','Brush the shape and save a separate copy'));menu.append(sculptButton);
@@ -66,6 +69,7 @@ export async function createStudioWorkbench(context){
  let queueTick=0, hasMasterFinishing=false;await workspace.init();return {
   queue,workspace,history,prepare,presentation,transfer,finishingBoard,textureProjection,bakedGameCopy,retexture,sculpt,
   setCapabilities(status){
+   reduceButton.hidden=!status.features?.includes('reduce_mesh');
    sculptButton.hidden=!status.features?.includes('sculpt_workshop');
    faceButton.hidden = !status.features?.includes('face_refinement');
    projectionButton.hidden=!status.features?.includes('texture_projection');
@@ -76,6 +80,7 @@ export async function createStudioWorkbench(context){
   update(job){
    for(const b of[prepareButton,historyButton,capture])b.disabled=!job||job.state!=='done';
    orientationButton.disabled=!canOrientModel(job);
+   reduceButton.disabled=!canOrientModel(job);
    sculptButton.disabled=!canOrientModel(job);
    retextureButton.disabled=!job||job.state!=='done'||Boolean(job.media?.bones)||Boolean(job.media?.animated);
    const orientationLabel=orientationButton.disabled?'Available for static models':'Rotate the model and place its pivot';

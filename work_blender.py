@@ -40,7 +40,7 @@ def bounds():
             raise ValueError('The model has no finite surface bounds.')
         return Vector(low),Vector(high)
     points=[o.matrix_world@Vector(c) for o in meshes for c in o.bound_box];return Vector([min(v[i] for v in points) for i in range(3)]),Vector([max(v[i] for v in points) for i in range(3)])
-def triangles():return sum(len(p.vertices)-2 for o in meshes for p in o.data.polygons)
+def triangles():return sum(len(o.data.loops)-2*len(o.data.polygons) for o in meshes)
 def export(path,animations=True):
     bpy.ops.object.select_all(action='DESELECT')
     for o in scene.objects:
@@ -58,7 +58,25 @@ def curves_linear(action):
                     for point in curve.keyframe_points:point.interpolation='LINEAR'
 
 lo,hi=bounds();report=dict(height_m=hi.z-lo.z,triangles=triangles(),bones=sum(len(a.data.bones) for a in arms))
-if operation=='lod':
+if operation=='reduce':
+    if len(meshes)!=1 or arms:
+        raise ValueError('Reduce Mesh needs a single static mesh.')
+    original=triangles()
+    target=options['target_triangles']
+    if not 100<=target<original:
+        raise ValueError('Choose a target below the original triangle count.')
+    print(f'Reducing {original:,} triangles to a budget of {target:,}.', flush=True)
+    obj=meshes[0]
+    bpy.context.view_layer.objects.active=obj
+    modifier=obj.modifiers.new('Studio Reduce Mesh','DECIMATE')
+    modifier.ratio=target/original
+    modifier.use_collapse_triangulate=True
+    bpy.ops.object.modifier_apply(modifier=modifier.name)
+    if not 0<triangles()<=target:
+        raise ValueError('Reduction did not produce a usable mesh within the target budget.')
+    export(JOB/'model.glb', animations=False)
+    report.update(triangles=triangles(),source_triangles=original,target_triangles=target)
+elif operation=='lod':
     folder=JOB/'LODs';folder.mkdir(exist_ok=True);levels=[];original=triangles()
     export(folder/'LOD0.glb');levels.append(dict(level=0,file='LOD0.glb',ratio=1,triangles=original))
     originals={o:o.data.copy() for o in meshes}

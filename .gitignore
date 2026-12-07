@@ -392,6 +392,7 @@
 
 !/tests/humanoid_profiles.py
 !/tests/builtin_multiview_profile.py
+!/tests/reduce_mesh.py
 !/tests/finishing_board.py
 !/tests/normal_donor.py
 !/tests/export_preflight.py

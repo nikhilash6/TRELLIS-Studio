@@ -80,3 +80,45 @@ export function createModelWorkbench({api,getJob,startJob,compare,labelAnimation
  };
  return {open};
 }
+
+export function createReduceMesh({api,startJob}){
+ const ui=dialog('reduceMeshDialog','Reduce Mesh','MODEL WORKBENCH',
+  'Create a lighter copy of this static model. The original is unchanged.');
+ const source=el('p','hint',''), target=input('number','',{min:100,step:1,required:''});
+ const submit=button('Create reduced copy','layers','primary');
+ ui.body.append(source,field('Target triangles',target,
+  'Keeps existing UVs and texture channels where possible. No new texture bake. Review seams and detail.'));
+ ui.foot.append(submit);
+ let revision=0,job=null,pending=false;
+ ui.element.addEventListener('close',()=>{if(!ui.element.open)++revision;});
+ submit.onclick=async()=>{
+  if(pending||submit.disabled||!target.reportValidity())return;
+  const token=revision;
+  pending=true;submit.disabled=true;target.disabled=true;ui.notice.textContent='Starting reduction...';
+  try{
+   const result=await api('/api/jobs/'+job.id+'/prepare/reduce',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({target_triangles:target.valueAsNumber})});
+   if(token===revision)ui.close();
+   await startJob(result.id);
+  }catch(error){
+   if(token===revision){ui.notice.textContent=error.message;target.disabled=false;submit.disabled=false;}
+  }finally{pending=false;}
+ };
+ return {async open(selected){
+  if(pending||!canOrientModel(selected))return;
+  const token=++revision;job=selected;
+  ui.show();source.textContent='';target.value='';target.disabled=submit.disabled=true;
+  ui.notice.textContent='Checking the source mesh...';
+  try{
+   const info=await api('/api/jobs/'+selected.id+'/prepare/reduce');
+   if(token!==revision)return;
+   ui.notice.textContent=info.supported?'':info.reason;
+   if(!info.supported)return;
+   source.textContent=Number(info.source_triangles).toLocaleString('en-US')+' source triangles';
+   target.min=info.min_target;target.max=info.max_target;
+   target.value=Math.max(info.min_target,Math.min(2000000,Math.floor(info.source_triangles*.5),info.max_target));
+   target.disabled=submit.disabled=false;
+  }catch(error){if(token===revision)ui.notice.textContent=error.message;}
+ }};
+}
