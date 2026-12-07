@@ -9,10 +9,11 @@ from native_workflow_options import _value
 from native_ultratex.options import validate_texture_options
 
 ROOT = Path(__file__).resolve().parent
-PROFILES = {'hi3d_comfy_1024': 1024, 'hi3d_comfy_1536': 1536}
+LOW_POLY = 'hi3d_comfy_lowpoly_1024'
+PROFILES = {'hi3d_comfy_1024': 1024, 'hi3d_comfy_1536': 1536, LOW_POLY: 1024}
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def schema(profile_id):
     if profile_id not in PROFILES:
         raise ValueError('Choose an available Hi3D profile.')
@@ -54,13 +55,15 @@ def settings(profile_id, overrides=None, *, saved=None):
         raise ValueError('Use the same view resolution for texture preparation, color and material views.')
     if result['374']['atlas_size'] != result['377']['texture_size']:
         raise ValueError('Use the same atlas size for UV preparation and texture baking.')
+    if profile_id == LOW_POLY and result['341']['normal_map_resolution'] != result['377']['texture_size']:
+        raise ValueError('Use the same size for the low-poly normal map and texture atlas.')
     return result
 
 
 def summary(profile_id, options=None):
     effective = settings(profile_id, options)
     return dict(resolution=PROFILES[profile_id], geometry_resolution=PROFILES[profile_id],
-                triangles=0, texture_size=effective['377']['texture_size'], texture_method='ultratex',
+                triangles=effective.get('335', {}).get('target_tris', 0), texture_size=effective['377']['texture_size'], texture_method='ultratex',
                 seed=int(effective['24']['seed']),
                 geometry_backend='trellis2_int8_hi3d' if effective['7']['value'] else 'pixal3d_int8_hi3d',
                 remove_bg=True)

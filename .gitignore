@@ -709,3 +709,11 @@
 !/tests/component_install_state.py
 !/tests/component_install_state.ps1
 !/tests/windows_uninstall.ps1
+
+# Experimental Hi3D Low Poly source (no runtime data or model weights).
+!/hi3d_lowpoly.py
+!/hi3d_lowpoly_recipe.sha256
+!/comfy_workflows/hi3d-lowpoly-1024.json
+!/native_workflows/hi3d_comfy_lowpoly_1024.json
+!/tests/hi3d_lowpoly.py
+!/comfy_workflows/PIXELARTISTRY-HI3D-MIT-LICENSE.txt

@@ -11,7 +11,7 @@ from hi3d_handoff import MAX_BYTES, MAX_MANIFEST_BYTES, _ordinary, _sha, load_me
 IMAGE_NAMES = {'workflow-hi3d-reference-coarse.png', 'workflow-hi3d-reference-hi3d.png',
                'workflow-ultratex-reference-conditioning.png', 'workflow-base-color.png'}
 MESH_NAMES = {'workflow-hi3d-coarse.png', 'workflow-hi3d-512.png', 'workflow-hi3d-1024.png',
-              'workflow-hi3d-1536.png', 'workflow-hi3d-uv.png', 'workflow-hi3d-uv-prepared.png'}
+              'workflow-hi3d-1536.png', 'workflow-hi3d-lowpoly.png', 'workflow-hi3d-uv.png', 'workflow-hi3d-uv-prepared.png'}
 
 
 def _node(kind, **inputs):

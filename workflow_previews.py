@@ -42,6 +42,7 @@ HI3D_PREVIEWS = (
     dict(stage='44', file='workflow-hi3d-512.png', label='Hi3D 512 · clay', group='Geometry'),
     dict(stage='48', file='workflow-hi3d-1024.png', label='Hi3D 1024 · clay', group='Geometry'),
     dict(stage='52', file='workflow-hi3d-1536.png', label='Hi3D 1536 · clay', group='Geometry'),
+    dict(stage='335', file='workflow-hi3d-lowpoly.png', label='Reduced mesh - clay', group='Geometry'),
     dict(stage='337', file='workflow-hi3d-uv.png', label='Unwrapped surface · UV checker', group='UV checker'),
     dict(stage='374', file='workflow-hi3d-uv-prepared.png', label='Prepared texture surface · UV checker', group='UV checker'),
     dict(stage='375', file='workflow-ultratex-reference-cutout.png', label='Reference cutout · preview', group='Reference preparation'),
@@ -61,10 +62,11 @@ def available_previews(folder):
 
 def hi3d_available_previews(folder, workflow_id):
     """List only completed images, including failed jobs; never infer readiness."""
-    if workflow_id not in ('hi3d_comfy_1024', 'hi3d_comfy_1536'):
+    if workflow_id not in ('hi3d_comfy_1024', 'hi3d_comfy_1536', 'hi3d_comfy_lowpoly_1024'):
         return []
     return [preview for preview in HI3D_PREVIEWS
             if (preview['stage'] != '52' or workflow_id == 'hi3d_comfy_1536')
+            and (preview['stage'] != '335' or workflow_id == 'hi3d_comfy_lowpoly_1024')
             and (path := folder / preview['file']).is_file() and not path.is_symlink()]
 
 

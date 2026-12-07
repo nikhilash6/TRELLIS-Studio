@@ -48,7 +48,8 @@ function sameJobCollectionImage(value, jobId) {
 export function generationVisualStages(settings) {
   const hi3d = settings.workflow_id || settings.preset;
   if (isHi3dWorkflow(hi3d)) return ['1', '5', '39', '33', '44', '48',
-    ...(hi3d === 'hi3d_comfy_1536' ? ['52'] : []), '337', '374', '375', '358', '364', '377', '386'];
+    ...(hi3d === 'hi3d_comfy_1536' ? ['52'] : []),
+    ...(hi3d === 'hi3d_comfy_lowpoly_1024' ? ['335'] : []), '337', '374', '375', '358', '364', '377', '386'];
   const stages = ['reference', 'export'];
   if (settings.workflow_id === 'high_detail_native') {
     stages.push('17', '14', '23', '25', 'hd-ultratex');

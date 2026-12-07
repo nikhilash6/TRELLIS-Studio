@@ -7,12 +7,12 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import hi3d_workflow_options as options
+from hi3d_comfy import recipe_path
 
 
 class WorkflowOptions(unittest.TestCase):
     def graph(self, profile):
-        return json.loads((options.ROOT / 'comfy_workflows' /
-            f'hi3d-ultratex-{options.PROFILES[profile]}.json').read_text())['prompt']
+        return json.loads(recipe_path(profile).read_text(encoding='utf-8'))['prompt']
 
     def test_reset_and_historical_empty_options_preserve_the_exact_upstream_graph(self):
         for profile in options.PROFILES:
@@ -27,6 +27,8 @@ class WorkflowOptions(unittest.TestCase):
             edits = {'24': {'steps': 27, 'seed': '18446744073709551615'}, '42': {'steps': 19},
                      '374': {'atlas_size': 4096}, '377': {'texture_size': 4096},
                      '357': {'text': 'Neutral studio material'}, '358': {'extra_denoise': .4}}
+            if profile == options.LOW_POLY:
+                edits['341'] = {'normal_map_resolution': 4096}
             result = options.apply(profile, graph, edits)
             self.assertEqual(result['24']['inputs']['steps'], 27)
             self.assertEqual(result['24']['inputs']['seed'], 2**64 - 1)

@@ -82,7 +82,8 @@ class ProfileContracts(unittest.TestCase):
         for key in HI3D_COMFY_PROFILES:
             baseline = hi3d_workflow_settings(key)
             edited = hi3d_workflow_settings(key, {'24': {'seed': 123456, 'steps': 13},
-                '42': {'steps': 26}, '374': {'atlas_size': 4096}, '377': {'texture_size': 4096}})
+                '42': {'steps': 26}, '374': {'atlas_size': 4096}, '377': {'texture_size': 4096},
+                **({'341': {'normal_map_resolution': 4096}} if key == 'hi3d_comfy_lowpoly_1024' else {})})
             self.assertEqual((int(edited['24']['seed']), edited['24']['steps'], edited['42']['steps'],
                               hi3d_workflow_summary(key, edited)['texture_size']), (123456, 13, 26, 4096))
             self.assertEqual(hi3d_workflow_settings(key), baseline)
@@ -201,6 +202,8 @@ class ApiContracts(unittest.TestCase):
                     self.assertTrue(profiles[key]['workflow']['available'])
                     overrides = {'24': {'seed': 765432, 'steps': 13},
                                  '374': {'atlas_size': 4096}, '377': {'texture_size': 4096}}
+                    if key == 'hi3d_comfy_lowpoly_1024':
+                        overrides.update({'335': {'target_tris': 14000}, '341': {'normal_map_resolution': 4096}})
                     payload = dict(upload_id=identifier, profile_id=key, name='Edited graph fixture', height_m=1.75,
                                    overrides={'workflow_options': overrides})
                     code, response = await request(module, 'POST', '/api/v1/generations', payload, server=server)
@@ -212,7 +215,8 @@ class ApiContracts(unittest.TestCase):
                     self.assertEqual(saved['workflow_options'], expected)
                     self.assertEqual(saved['height_m'], 1.75)
                     self.assertEqual(saved['seed'], 765432)
-                    self.assertEqual((saved['triangles'], saved['texture_size']), (0, 4096))
+                    self.assertEqual((saved['triangles'], saved['texture_size']),
+                                     (14000 if key == 'hi3d_comfy_lowpoly_1024' else 0, 4096))
                     before = (folder / 'settings.json').read_bytes()
                     revised, priority, sources = module.STUDIO.retry_recipe(folder, saved, 0,
                         {'height_m': 2, 'priority': 1, 'workflow_options': {'42': {'steps': 27}}})
@@ -282,6 +286,8 @@ class ApiContracts(unittest.TestCase):
             import app
             asyncio.run(verify(app, False))
             private = PrivateStudio(root / 'server' / ('a' * 32), 'a' * 32)
+            self.assertFalse(private.studio.low_poly_allowed())
+            private.studio.WORKSPACE_CONFIG['low_poly_access'] = True
             other = PrivateStudio(root / 'server' / ('b' * 32), 'b' * 32)
             try:
                 asyncio.run(verify(private.studio, True))

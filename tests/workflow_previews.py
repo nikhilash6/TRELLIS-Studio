@@ -19,7 +19,8 @@ class WorkflowPreviewTests(unittest.TestCase):
             for entry in previews.HI3D_PREVIEWS:
                 (folder / entry['file']).write_bytes(b'complete fixture image')
             actual = previews.hi3d_available_previews(folder, 'hi3d_comfy_1536')
-            self.assertEqual(actual, list(previews.HI3D_PREVIEWS))
+            self.assertEqual(actual, [item for item in previews.HI3D_PREVIEWS if item['stage'] != '335'])
+            self.assertIn('335', [item['stage'] for item in previews.hi3d_available_previews(folder, 'hi3d_comfy_lowpoly_1024')])
             self.assertEqual({entry['stage'] for entry in actual},
                              {'5', '39', '33', '44', '48', '52', '337', '374', '375', '358', '364', '377'})
             for entry in actual:

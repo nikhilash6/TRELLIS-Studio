@@ -1035,7 +1035,8 @@ def profiles_list():
         descriptions = {}
         availability = {}
         available = [profile_response(profile, descriptions, availability)
-                     for profile in PROFILES.list() if profile['id'] != HUMANOID_EXPERIMENTAL]
+                     for profile in PROFILES.list() if profile['id'] != HUMANOID_EXPERIMENTAL
+                     and (profile['settings']['preset'] != 'hi3d_comfy_lowpoly_1024' or low_poly_allowed())]
         startup = next(profile for profile in available if profile['id'] == STARTUP_PROFILE)
         startup_id = STARTUP_PROFILE if startup['workflow']['available'] else PROPS_PROFILE
         return {'default_profile': DEFAULT_PROFILE, 'startup_profile': startup_id, 'profiles': available}
@@ -1053,6 +1054,8 @@ def profile_response(profile, descriptions, availability):
                     'resolution': summary['resolution'], 'target_faces': summary['triangles'],
                     'texture_size': summary['texture_size'],
                     'label': f"Hi3D {summary['resolution']} · UltraTex {summary['texture_size'] // 1024}K"}
+        if preset == 'hi3d_comfy_lowpoly_1024':
+            workflow['label'] = f"Hi3D 1024 Low Poly / UltraTex {summary['texture_size'] // 1024}K"
         return {**profile, 'settings': {**settings, **summary, 'workflow_options': options}, 'workflow': workflow}
     if preset not in STANDALONE_PROFILES:
         return profile
@@ -1130,7 +1133,13 @@ def profile_response(profile, descriptions, availability):
     return {**profile, 'description': description, 'settings': settings, 'workflow': workflow}
 
 
+def low_poly_allowed():
+    return not WORKSPACE_CONFIG or WORKSPACE_CONFIG.get('low_poly_access') is True
+
+
 def workflow_capability(profile_id, backend=None, texture_method=None, *, view_mode='single'):
+    if profile_id == 'hi3d_comfy_lowpoly_1024' and not low_poly_allowed():
+        return dict(available=False, reason='The Low Poly prototype is available to the Studio administrator only.')
     if profile_id in HI3D_COMFY_PROFILES:
         if view_mode != 'single':
             return dict(available=False, reason='This Hi3D workflow uses one reference image.')

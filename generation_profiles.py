@@ -36,6 +36,11 @@ HI3D_COMFY_PROFILES = {
         fixed_recipe=False, experimental=resolution == 1536,
     ) for resolution in (1024, 1536)
 }
+HI3D_COMFY_PROFILES['hi3d_comfy_lowpoly_1024'] = dict(
+    name='Hi3D 1024 - Low Poly', label='PixelArtistry 04 - Low Poly',
+    description='Experimental Hi3D 1024, adjustable triangle target, normal bake and UltraTex on the reduced mesh.',
+    resolution=1024, target_faces=12000, texture_size=2048, seed=None,
+    texture_method='ultratex', fixed_recipe=False, experimental=True)
 COMFY_PROFILES = {
     'game_asset_comfy': dict(name='Game Asset · ComfyUI', label='PixelArtistry Character 05',
         description='Pixal3D 1536, a 12,000 triangle target, and UltraTex 2K with baked normals.',
@@ -73,10 +78,11 @@ def hi3d_workflow_descriptor(profile_id):
     recipe = HI3D_COMFY_PROFILES[profile_id]
     graph = deepcopy(schema(profile_id))
     return dict(label=recipe['label'], resolution=recipe['resolution'], texture_size=2048,
-                target_faces=0, advanced=graph['stages'], topology=graph['topology'],
+                target_faces=recipe['target_faces'], advanced=graph['stages'], topology=graph['topology'],
                 custom_profiles=True, fixed_recipe=False,
-                preserve_full_geometry=True, experimental=recipe['experimental'],
-                recipe_note='Edit the graph settings and save a personal recipe. No triangle reduction.')
+                preserve_full_geometry=not recipe['target_faces'], experimental=recipe['experimental'],
+                recipe_note=('Adjust the LODTailor target before UVs and texturing.' if recipe['target_faces']
+                             else 'Edit the graph settings and save a personal recipe. No triangle reduction.'))
 
 
 # Internal compatibility for callers introduced with the first fixed presets.

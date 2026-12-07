@@ -84,8 +84,11 @@ class RecipeParity(unittest.TestCase):
             original = {str(i): graph[str(i)] for i in range(1, 49)}
             digest = hashlib.sha256(json.dumps(original, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
             self.assertEqual(digest, GOLDEN_1024)
-            self.assertEqual(graph['337']['inputs']['mesh'], ['47' if key.endswith('1024') else '51', 0])
-            self.assertFalse(any('LOD' in n['class_type'] or 'Simplify' in n['class_type'] for n in graph.values()))
+            if key == runner.LOW_POLY:
+                self.assertEqual(graph['337']['inputs']['mesh'], ['335', 0])
+            else:
+                self.assertEqual(graph['337']['inputs']['mesh'], ['47' if key.endswith('1024') else '51', 0])
+                self.assertFalse(any('LOD' in n['class_type'] or 'Simplify' in n['class_type'] for n in graph.values()))
         self.assertNotIn('49', runner.prepare_prompt('hi3d_comfy_1024', 'reference.webp'))
         self.assertEqual(runner.prepare_prompt('hi3d_comfy_1536', 'reference.webp')['49']['inputs']['resolution'], '1536')
 

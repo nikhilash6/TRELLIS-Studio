@@ -84,3 +84,25 @@ The UltraTex branch uses the FLUX.2 Klein base 9B non-commercial model licence. 
 After local visual approval, integrate this component into Windows Setup. Download missing pinned weights (including the unified Hi3D INT8 checkpoint), verify their SHA-256 values, reuse already verified shared models, and support interrupted-download resume and repair. Keep component selection and model terms explicit.
 
 A supported installer still needs an install/repair/resume entrypoint with explicit terms review, complete source-archive and wheel hashes, absent-dependency and clean-install qualification, component status and selection wiring, payload verification, and release review. No automatic installation or repair action should be advertised until that path exists and is tested.
+
+
+## Experimental Hi3D 1024 Low Poly profile
+
+The separately named Low Poly profile reduces the generated mesh before UVs and UltraTex.
+It defaults to 12,000 target triangles and 2K textures; the target is editable in the
+profile and in the LODTailor node. The dense Hi3D profiles do not change. On Server,
+only administrators can use Low Poly. As with the dense profiles, Windows Setup does
+not provision the optional Hi3D runtime or download its dependencies.
+
+An existing Hi3D runtime must also have the three revisions pinned in
+[`LOW_POLY_PINS`](../hi3d_comfy.py) in its ComfyUI custom nodes: LODTailor Mesh
+Trimmer, LODTailor Bake Forger and WTiVo Fast Merge by Distance. Configure
+`low_poly.blender` in the private `config/comfy-hi3d-runtime.json` to point to a
+Blender executable, using a path relative to that configuration file or an
+absolute local path. Do not commit the runtime configuration.
+
+The reduction, normal baking and merge stages follow PixelArtistry Hi3D04, linked in
+[recipe provenance](COMFY_HI3D_PROVENANCE.md). The authored upstream changes
+retain their [MIT notice](../comfy_workflows/PIXELARTISTRY-HI3D-MIT-LICENSE.txt);
+external code and weights retain their own terms. A triangle target is not a
+guarantee of watertight geometry, rig readiness or engine compatibility.

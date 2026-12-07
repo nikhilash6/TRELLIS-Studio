@@ -60,6 +60,7 @@ jobs:
           python -B tests/native_high_detail.py
           python -B tests/native_process.py
           python -B tests/hi3d_comfy.py
+          python -B tests/hi3d_lowpoly.py
           python -B tests/hi3d_workflow_options.py
           python -B tests/hi3d_handoff.py
           python -B tests/hi3d_conditioning.py
