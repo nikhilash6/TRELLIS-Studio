@@ -4,6 +4,7 @@ export const isHi3dWorkflow = id => hi3dWorkflows.includes(id);
 const stages = [
   ['Starting the Hi3D geometry runtime', '1'],
   ['Starting the surface UV runtime', '337'],
+  ['Starting the UltraTex prompt runtime', '356'],
   ['Starting the UltraTex runtime', '354'],
   ['Isolating the reference with BiRefNet', '3'],
   ['Sampling the TRELLIS.2 structure', '24'],
@@ -18,6 +19,7 @@ const stages = [
   ['Loading the UltraTex decoder', '355'],
   ['Loading the UltraTex text encoder', '356'],
   ['Encoding the UltraTex reference prompts', '357'],
+  ['Encoding the UltraTex negative prompts', '376'],
   ['Preparing the UltraTex reference and cameras', '375'],
   ['Generating UltraTex color views', '358'],
   ['Generating UltraTex material views', '364'],

@@ -457,8 +457,8 @@ class ServerRuntime:
                 preserved.update({'hi3d-comfy.log', 'hi3d-comfy-prompt.json', 'hi3d-comfy-history.json',
                                   'hi3d-comfy-receipt.json', 'hi3d-memory-stop.json'})
                 preserved.update(f'hi3d-{phase}{suffix}'
-                                 for phase in ('geometry', 'uv', 'materials')
-                                 for suffix in ('.log', '-prompt.json', '-history.json', '-receipt.json', '-phase-receipt.json'))
+                                 for phase in ('geometry', 'uv', 'prompts', 'materials')
+                                 for suffix in ('.log', '-prompt.json', '-history.json', '-receipt.json', '-phase-receipt.json', '-resources.json'))
                 if preserve_recovery:
                     preserved.update({'hi3d-geometry.glb', 'hi3d-geometry-receipt.json', 'hi3d-handoff'})
             if preserve_recovery:

@@ -47,7 +47,8 @@ test('worker stage messages and recorded timings select actual graph nodes witho
     }
     assert.equal(runningNode({settings,state:'running',stage:'Checking the pinned Hi3D and UltraTex models',progress:47}),null);
     for (const [stage,node] of [['Starting the Hi3D geometry runtime','1'],
-      ['Starting the surface UV runtime','337'],['Starting the UltraTex runtime','354']]) {
+      ['Starting the surface UV runtime','337'],['Starting the UltraTex prompt runtime','356'],
+      ['Starting the UltraTex runtime','354']]) {
       assert.equal(runningNode({settings,state:'running',stage,progress:60}),node);
       assert.equal(runningNode({settings,state:'running',stage:stage+' · preparing',progress:60}),node);
     }

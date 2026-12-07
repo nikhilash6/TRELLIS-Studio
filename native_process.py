@@ -143,24 +143,68 @@ class _WindowsJob:
                 raise self.ctypes.WinError(self.ctypes.get_last_error())
 
 
+def _posix_group_active(group):
+    """Report live members of our session group, including an exited leader.
+
+    SIGKILL delivery is asynchronous. Zombies have stopped executing already;
+    an orphan's eventual reaping belongs to its new parent, not this caller.
+    """
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    import psutil
+    found = False; unobserved = False
+    for process in psutil.process_iter(['pid', 'status']):
+        try:
+            if os.getpgid(process.pid) != group:
+                continue
+            found = True
+            if process.info['status'] not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+                return True
+        except (ProcessLookupError, psutil.NoSuchProcess):
+            continue
+        except PermissionError:
+            unobserved = True
+    if found and not unobserved:
+        return False
+    # The group may disappear while its processes are being enumerated. An
+    # existing group with no observable members remains unproven, not drained.
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 class _Owner:
     def __init__(self, process, job):
         self.process = process; self.job = job; self.stopped = False
 
     def wait_empty(self, timeout):
         if self.job is not None: return self.job.wait_empty(timeout)
-        return self.process.poll() is not None
+        deadline = monotonic() + timeout
+        while True:
+            self.process.poll()  # Reap our direct child when it has exited.
+            if not _posix_group_active(self.process.pid): return True
+            remaining = deadline - monotonic()
+            if remaining <= 0: return False
+            sleep(min(.02, remaining))
 
     def stop(self):
         if self.stopped: return
         if self.job is not None:
             self.job.stop()
         else:
+            deadline = monotonic() + 10
             # The group was created by this Popen; never enumerate or signal an
             # unrelated process, including when its leader has already exited.
             try: os.killpg(self.process.pid, signal.SIGKILL)
             except ProcessLookupError: pass
-        self.process.wait(timeout=10); self.stopped = True
+        self.process.wait(timeout=10)
+        if self.job is None and not self.wait_empty(max(0, deadline - monotonic())):
+            raise RuntimeError('An owned native process group did not drain after termination.')
+        self.stopped = True
 
 
 @contextmanager

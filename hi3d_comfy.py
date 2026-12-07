@@ -41,10 +41,11 @@ STAGES = {
     '46': (47, 'Refining the surface with Hi3D 1024'),
     '50': (54, 'Refining the surface with Hi3D 1536'),
     '337': (60, 'Unwrapping the complete Hi3D surface'),
-    '354': (65, 'Loading UltraTex diffusion weights'),
-    '355': (66, 'Loading the UltraTex decoder'),
-    '356': (67, 'Loading the UltraTex text encoder'),
-    '357': (68, 'Encoding the UltraTex reference prompts'),
+    '354': (69, 'Loading UltraTex diffusion weights'),
+    '355': (69, 'Loading the UltraTex decoder'),
+    '356': (65, 'Loading the UltraTex text encoder'),
+    '357': (67, 'Encoding the UltraTex reference prompts'),
+    '376': (68, 'Encoding the UltraTex negative prompts'),
     '375': (69, 'Preparing the UltraTex reference and cameras'),
     '358': (70, 'Generating UltraTex color views'),
     '364': (84, 'Generating UltraTex material views'),
@@ -228,7 +229,7 @@ def _run_phase(profile_id, image_path, output_path, job_dir, progress=None, *, p
     cancelled = cancelled or (lambda: False)
     if cancelled():
         raise InterruptedError('Hi3D generation cancelled.')
-    initial = {'geometry': 3, 'uv': 58, 'materials': 64}[phase]
+    initial = {'geometry': 3, 'uv': 58, 'prompts': 64, 'materials': 69}[phase]
     if phase == 'geometry':
         progress('Checking the pinned Hi3D and UltraTex models', 2)
     verify_models(runtime, cancelled)
@@ -250,6 +251,7 @@ def _run_phase(profile_id, image_path, output_path, job_dir, progress=None, *, p
         (job / 'hi3d-comfy-prompt.json').write_text(json.dumps(full_prompt, indent=2), encoding='utf-8')
         (job / f'hi3d-{phase}-prompt.json').write_text(json.dumps(task['prompt'], indent=2), encoding='utf-8')
         progress({'geometry': 'Starting the Hi3D geometry runtime', 'uv': 'Starting the surface UV runtime',
+                  'prompts': 'Starting the UltraTex prompt runtime',
                   'materials': 'Starting the UltraTex runtime'}[phase], initial)
         command = [runtime['python'], '-I', '-B', '-u', '-X', 'utf8', str(Path(__file__).resolve()),
                    '--child', str(task_path)]
@@ -342,10 +344,10 @@ def _run_phase(profile_id, image_path, output_path, job_dir, progress=None, *, p
 
 def run_profile(profile_id, image_path, output_path, job_dir, progress=None, *,
                 config_path=None, cancelled=None, validate_only=False, workflow_options=None):
-    """Execute geometry, UV and materials in separate, fully drained processes."""
+    """Execute geometry, UV, prompt encoding and materials in drained processes."""
     started = monotonic()
     phases = []
-    for phase in ('geometry', 'uv', 'materials'):
+    for phase in ('geometry', 'uv', 'prompts', 'materials'):
         phases.append(_run_phase(profile_id, image_path, output_path, job_dir, progress, phase=phase,
             config_path=config_path, cancelled=cancelled, validate_only=validate_only,
             workflow_options=workflow_options))

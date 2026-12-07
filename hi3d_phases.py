@@ -22,10 +22,11 @@ def build_phase(full_prompt, phase, job_dir, final_resolution):
     """Copy original nodes/scalars; replace only cross-process dependencies."""
     if final_resolution not in (1024, 1536) or type(final_resolution) is not int:
         raise ValueError('Choose a supported Hi3D cascade.')
-    if phase not in ('geometry', 'uv', 'materials') or not isinstance(full_prompt, dict):
+    if phase not in ('geometry', 'uv', 'prompts', 'materials') or not isinstance(full_prompt, dict):
         raise ValueError('Choose a Hi3D execution phase.')
     job = Path(job_dir).resolve()
-    geometry, uv, reference = (str(job / 'hi3d-handoff' / name) for name in ('geometry', 'uv', 'reference'))
+    geometry, uv, reference, conditioning = (str(job / 'hi3d-handoff' / name)
+                                            for name in ('geometry', 'uv', 'reference', 'conditioning'))
     last = 48 if final_resolution == 1024 else 52
     decoded = '47' if final_resolution == 1024 else '51'
     if phase == 'geometry':
@@ -49,18 +50,36 @@ def build_phase(full_prompt, phase, job_dir, final_resolution):
         graph['337']['inputs']['mesh'] = ['900', 0]
         graph['902'] = _node('StudioHi3DSaveMesh', mesh=['338', 0], folder=uv)
         graph['1100'] = _node('StudioHi3DCaptureMesh', mesh=['337', 0], filename='workflow-hi3d-uv.png', uv=True)
+    elif phase == 'prompts':
+        graph = {key: copy.deepcopy(full_prompt[key]) for key in ('356', '357', '376', '383')}
+        expected = {'356': 'CLIPLoaderGGUF', '357': 'UTXTextEncode', '376': 'UTXTextEncode', '383': 'MemoryCleaner'}
+        if (any(graph[key]['class_type'] != kind for key, kind in expected.items())
+                or graph['383']['inputs']['input_1'] != ['338', 0]
+                or graph['383']['inputs']['input_2'] != ['356', 0]
+                or graph['357']['inputs']['clip'] != ['383', 1]
+                or graph['376']['inputs']['clip'] != ['383', 1]):
+            raise ValueError('The UltraTex prompt dependencies differ from the supported graph.')
+        graph['900'] = _node('StudioHi3DLoadMesh', folder=uv)
+        graph['383']['inputs']['input_1'] = ['900', 0]
+        graph['902'] = _node('StudioHi3DSaveConditioning', positive=['357', 0], negative=['376', 0], folder=conditioning)
     else:
-        graph = {key: copy.deepcopy(value) for key, value in full_prompt.items() if key.isdigit() and 354 <= int(key) <= 388}
+        graph = {key: copy.deepcopy(value) for key, value in full_prompt.items()
+                 if key.isdigit() and 354 <= int(key) <= 388 and key not in ('356', '357', '376', '383')}
+        crosslinks = {('338', 0): ['900', 0], ('383', 0): ['900', 0],
+                      ('1', 0): ['901', 0], ('3', 0): ['901', 1],
+                      ('357', 0): ['902', 0], ('376', 0): ['902', 1]}
         def replace(value):
             if isinstance(value, list) and len(value) == 2 and isinstance(value[0], str) and type(value[1]) is int:
-                if value[0] == '338': return ['900', value[1]]
-                if value[0] == '1': return ['901', 0]
-                if value[0] == '3': return ['901', 1]
+                if value[0] in ('338', '383', '1', '3', '357', '376'):
+                    if tuple(value) not in crosslinks:
+                        raise ValueError('Unsupported cross-process Hi3D output socket.')
+                    return list(crosslinks[tuple(value)])
             return value
         for node in graph.values():
             node['inputs'] = {name: replace(value) for name, value in node['inputs'].items()}
         graph['900'] = _node('StudioHi3DLoadMesh', folder=uv)
         graph['901'] = _node('StudioHi3DLoadReferences', folder=reference)
+        graph['902'] = _node('StudioHi3DLoadConditioning', folder=conditioning)
         graph['1100'] = _node('StudioHi3DCaptureMesh', mesh=['374', 0], filename='workflow-hi3d-uv-prepared.png', uv=True)
         graph['1101'] = _node('StudioHi3DCaptureImage', image=['375', 3], filename='workflow-ultratex-reference-conditioning.png')
         graph['1102'] = _node('StudioHi3DCaptureViews', views=['358', 0], task='albedo')
@@ -201,8 +220,28 @@ def register_nodes(nodes_module, job_dir):
         @classmethod
         def INPUT_TYPES(cls): return {'required': {'folder': ('STRING',)}}
         def execute(self, folder): return load_references(bound(folder, ('reference',)))
+    class SaveConditioning:
+        RETURN_TYPES = ()
+        FUNCTION = 'execute'
+        OUTPUT_NODE = True
+        @classmethod
+        def INPUT_TYPES(cls):
+            return {'required': {'positive': ('CONDITIONING',), 'negative': ('CONDITIONING',), 'folder': ('STRING',)}}
+        def execute(self, positive, negative, folder):
+            from hi3d_conditioning import save_conditioning
+            save_conditioning(positive, negative, bound(folder, ('conditioning',)))
+            return ()
+    class LoadConditioning:
+        RETURN_TYPES = ('CONDITIONING', 'CONDITIONING')
+        FUNCTION = 'execute'
+        @classmethod
+        def INPUT_TYPES(cls): return {'required': {'folder': ('STRING',)}}
+        def execute(self, folder):
+            from hi3d_conditioning import load_conditioning
+            return load_conditioning(bound(folder, ('conditioning',)))
     mapping = {'StudioHi3DSaveMesh': SaveMesh, 'StudioHi3DLoadMesh': LoadMesh,
-               'StudioHi3DSaveReferences': SaveReferences, 'StudioHi3DLoadReferences': LoadReferences}
+               'StudioHi3DSaveReferences': SaveReferences, 'StudioHi3DLoadReferences': LoadReferences,
+               'StudioHi3DSaveConditioning': SaveConditioning, 'StudioHi3DLoadConditioning': LoadConditioning}
     for kind, socket in (('Mesh', 'MESH'), ('Image', 'IMAGE'), ('Views', 'UTX_VIEW_COLLECTION'), ('Prepared', 'UTX_TEXTURE_SETUP')):
         def make_capture(kind=kind, socket=socket):
             argument = {'Mesh': 'mesh', 'Image': 'image', 'Views': 'views', 'Prepared': 'source'}[kind]

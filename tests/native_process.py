@@ -9,8 +9,9 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import psutil
 
@@ -38,10 +39,11 @@ class OwnedProcessTests(unittest.TestCase):
     def assert_family_stopped(self):
         self.assertTrue(self.pids.is_file())
         for pid in json.loads(self.pids.read_text()):
-            try: process = psutil.Process(pid)
+            try:
+                process = psutil.Process(pid)
+                stopped = not process.is_running() or process.status() == psutil.STATUS_ZOMBIE
             except psutil.NoSuchProcess: continue
-            self.assertTrue(not process.is_running() or process.status() == psutil.STATUS_ZOMBIE,
-                            'A synthetic owned process is still alive: ' + str(pid))
+            self.assertTrue(stopped, 'A synthetic owned process is still alive: ' + str(pid))
 
     def command(self, mode):
         return [sys.executable,'-I','-c',PARENT,str(self.pids),mode]
@@ -81,6 +83,16 @@ class OwnedProcessTests(unittest.TestCase):
             self.assertEqual(owned.process.wait(timeout=5),0)
             owned.stop(); owned.stop()
             self.assertTrue(owned.wait_empty(1))
+            self.assert_family_stopped()
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX process-group accounting')
+    def test_wait_empty_refuses_a_live_orphan_after_its_group_leader_exits(self):
+        with native.owned_process(self.command('exit'), cwd=self.folder, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT) as owned:
+            self.assertEqual(owned.process.wait(timeout=5), 0)
+            self.assertFalse(owned.wait_empty(.05), 'Leader exit does not prove that its group drained.')
+            owned.stop()
+            self.assertTrue(owned.wait_empty(0))
             self.assert_family_stopped()
 
     def test_pre_cancelled_call_does_not_launch(self):
@@ -181,6 +193,54 @@ class OwnedProcessTests(unittest.TestCase):
         native.run_logged([sys.executable,'-I','-c',code,str(ROOT)],cwd=self.folder,
                           environment=dict(os.environ),on_line=lines.append,timeout=10)
         self.assertEqual(lines,['123\n'])
+
+
+class PosixGroupDrainTests(unittest.TestCase):
+    def test_stop_waits_for_delayed_group_exit_then_remains_idempotent(self):
+        process = Mock(pid=401)
+        process.poll.return_value = 0
+        process.wait.return_value = 0
+        owner = native._Owner(process, None)
+        with patch.object(native.os, 'killpg', create=True) as kill, \
+             patch.object(native.signal, 'SIGKILL', 9, create=True), \
+             patch.object(native, '_posix_group_active', side_effect=[True, True, False]) as active, \
+             patch.object(native, 'sleep') as wait:
+            owner.stop(); owner.stop()
+            kill.assert_called_once_with(401, 9)
+            self.assertEqual(active.call_args_list, [((401,),)] * 3)
+            self.assertEqual(wait.call_count, 2)
+            self.assertTrue(owner.stopped)
+
+    def test_only_live_owned_group_members_block_drain_not_zombies_or_other_groups(self):
+        parent = SimpleNamespace(pid=401, info={'status': psutil.STATUS_ZOMBIE})
+        child = SimpleNamespace(pid=402, info={'status': psutil.STATUS_RUNNING})
+        other = SimpleNamespace(pid=999, info={'status': psutil.STATUS_RUNNING})
+        with patch.object(native.os, 'killpg', create=True), \
+             patch.object(native.os, 'getpgid', side_effect=lambda pid: 401 if pid in (401, 402) else 999, create=True), \
+             patch.object(psutil, 'process_iter', side_effect=lambda *args: iter((parent, child, other))):
+            self.assertTrue(native._posix_group_active(401))
+            child.info['status'] = psutil.STATUS_ZOMBIE
+            self.assertFalse(native._posix_group_active(401))
+            child.info['status'] = None
+            self.assertTrue(native._posix_group_active(401), 'An unknown status is not proof of termination.')
+        def denied(pid):
+            if pid == 401: return 401
+            raise PermissionError('Synthetic unobservable process')
+        with patch.object(native.os, 'killpg', create=True), \
+             patch.object(native.os, 'getpgid', side_effect=denied, create=True), \
+             patch.object(psutil, 'process_iter', side_effect=lambda *args: iter((parent, child))):
+            self.assertTrue(native._posix_group_active(401), 'Unobservable group membership is not proof of termination.')
+
+    def test_unobservable_existing_group_is_not_reported_empty_and_deadline_is_bounded(self):
+        with patch.object(native.os, 'killpg', create=True), patch.object(psutil, 'process_iter', return_value=iter(())):
+            self.assertTrue(native._posix_group_active(401))
+        with patch.object(native.os, 'killpg', side_effect=ProcessLookupError, create=True):
+            self.assertFalse(native._posix_group_active(401))
+        owner = native._Owner(Mock(pid=401), None)
+        with patch.object(native, '_posix_group_active', return_value=True), \
+             patch.object(native, 'monotonic', side_effect=[0, .1, .3]), patch.object(native, 'sleep') as wait:
+            self.assertFalse(owner.wait_empty(.25))
+            wait.assert_called_once_with(.02)
 
 
 if __name__ == '__main__':

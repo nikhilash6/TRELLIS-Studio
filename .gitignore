@@ -563,6 +563,8 @@
 !/comfy_profiles.py
 !/hi3d_comfy.py
 !/hi3d_handoff.py
+!/hi3d_conditioning.py
+!/tests/hi3d_conditioning.py
 !/hi3d_phases.py
 !/hi3d_stage_previews.py
 !/cpu_raster.py

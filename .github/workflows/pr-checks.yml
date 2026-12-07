@@ -62,6 +62,7 @@ jobs:
           python -B tests/hi3d_comfy.py
           python -B tests/hi3d_workflow_options.py
           python -B tests/hi3d_handoff.py
+          python -B tests/hi3d_conditioning.py
           python -B tests/hi3d_phases.py
           python -B tests/hi3d_stage_previews.py
           python -B tests/cpu_raster.py

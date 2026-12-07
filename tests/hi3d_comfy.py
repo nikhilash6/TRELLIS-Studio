@@ -28,6 +28,8 @@ def validate_prompt(identifier,graph,partial):
             assert graph['31']['inputs']['steps']==12
         elif '337' in graph:
             assert graph['337']['inputs']['mesh']==['900',0]
+        elif '356' in graph:
+            assert '383' in graph and '354' not in graph
         else:
             assert '354' in graph and '24' not in graph
         return True,None,['386'],{}
@@ -124,8 +126,8 @@ NODE_CLASS_MAPPINGS=Nodes()
     def test_real_child_validates_without_generation(self):
         result = self.run_recipe(validate_only=True)
         self.assertTrue(result['validated_only'])
-        self.assertEqual(len(result['phases']), 3)
-        self.assertEqual(len({phase['process_id'] for phase in result['phases']}), 3)
+        self.assertEqual(len(result['phases']), 4)
+        self.assertEqual(len({phase['process_id'] for phase in result['phases']}), 4)
         self.assertEqual(result['process_ids'], [phase['process_id'] for phase in result['phases']])
         self.assertEqual(result['min_available_ram_bytes'], min(phase['min_available_ram_bytes'] for phase in result['phases']))
         self.assertEqual(result['peak_process_tree_rss_bytes'], max(phase['peak_process_tree_rss_bytes'] for phase in result['phases']))
@@ -140,7 +142,7 @@ NODE_CLASS_MAPPINGS=Nodes()
         self.assertTrue((self.root / 'hi3d-geometry.glb').is_file())
         self.assertEqual(self.source.read_bytes(), b'valid')
         self.assertEqual(result['graph_seconds'], round(sum(phase['graph_seconds'] for phase in result['phases']), 3))
-        for phase in ('geometry', 'uv', 'materials'):
+        for phase in ('geometry', 'uv', 'prompts', 'materials'):
             resources = json.loads((self.root / f'hi3d-{phase}-resources.json').read_text())
             self.assertEqual(resources['process_returncode'], 0)
             if sys.platform == 'win32':
