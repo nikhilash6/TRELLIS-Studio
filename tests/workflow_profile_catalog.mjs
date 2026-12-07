@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {standardWorkflowDefinition} from '../web/standard-workflow-graph.js';
 import {hasGenerationGraph, runningNode} from '../web/workflow-run.js';
 import {workflowTopology} from '../web/workflow-topology.js';
-import {isSelectableCreateProfile, syncCreateProfileChoice} from '../web/profiles.js';
+import {defaultCreateProfile, isSelectableCreateProfile, syncCreateProfileChoice} from '../web/profiles.js';
 
 const highDetail = 'high_detail_native';
 const gameAsset = 'game_asset_native';
@@ -167,4 +167,12 @@ test('a guided or restored hidden preset can be displayed but never selected fro
     if (oldOption === undefined) delete globalThis.Option;
     else globalThis.Option = oldOption;
   }
+});
+
+test('Create starts on the ready Hi3D 1024 preset, otherwise keeps the server fallback', () => {
+  const native={id:'high_detail_native',builtin:true,workflow:{available:true}};
+  const hi3d={id:'hi3d_comfy_1024',builtin:true,workflow:{available:true}};
+  assert.equal(defaultCreateProfile([native,hi3d],native.id,'game_d'),hi3d.id);
+  assert.equal(defaultCreateProfile([native,{...hi3d,workflow:{available:false}}],native.id,'game_d'),native.id);
+  assert.equal(defaultCreateProfile([native],native.id,'game_d'),native.id);
 });

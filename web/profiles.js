@@ -13,6 +13,11 @@ const hiddenCreateProfileIds=new Set(['high_detail','figure_master','game_asset_
 export function isSelectableCreateProfile(profile){
   return !profile.retired&&!(profile.builtin&&hiddenCreateProfileIds.has(profile.id));
 }
+export function defaultCreateProfile(profiles, serverStartup, serverDefault){
+  const active=profiles.filter(profile=>!profile.retired);
+  const ready=id=>active.some(profile=>profile.id===id&&(!profile.workflow||profile.workflow.available===true));
+  return ['hi3d_comfy_1024',serverStartup,serverDefault,...active.map(profile=>profile.id)].find(ready);
+}
 export function syncCreateProfileChoice(choice,profile){
   choice.querySelector('[data-current-settings]')?.remove();
   if(![...choice.options].some(option=>option.value===profile.id)){
@@ -29,6 +34,7 @@ const steps={game_d:20,high_detail:20,humanoid_experimental:20,dense_master:20,f
 const figureSteps={structure_steps:30,shape_steps:35,texture_steps:12};
 const startupKey='trellis.studio.startup-profile.v2';
 const profileNames={game_d:'Game Asset (Standard)',dense_master:'HD Master',
+  hi3d_comfy_lowpoly_1024:'Low Poly · Hi3D',
   [highDetailMultiviewProfile]:'High Detail · Pixal3D Multi-view',
   [gameAssetMultiviewProfile]:'Game Asset · Pixal3D Multi-view'};
 const profilePurposes={
@@ -489,7 +495,7 @@ export async function createProfileControls(advanced,{changed=()=>{},usePixal=()
   };
   function loadCatalogue(data){
     profiles=data.profiles;
-    serverStartup=availableProfile(data.startup_profile,data.default_profile,...selectableProfiles().map(profile=>profile.id));
+    serverStartup=defaultCreateProfile(profiles,data.startup_profile,data.default_profile);
   }
   function options(){
     $('profileChoice').replaceChildren();

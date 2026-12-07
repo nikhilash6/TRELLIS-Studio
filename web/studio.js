@@ -22,7 +22,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createAdvancedControls } from './advanced-controls.js?v=hi3d-atlas-sync-1';
-import { createProfileControls } from './profiles.js?v=trim-create-picker-1';
+import { createProfileControls } from './profiles.js?v=hi3d-create-default-1';
 import {createCreateGuide} from './create-guide.js?v=local-goal-polish';
 import { textureMethodAvailability, textureMethodChoices } from './texture-methods.js?v=figure-master-ultratex';
 import {createCardMenu,updateCardStatus,icon} from './card-menu.js?v=texture-variant';
